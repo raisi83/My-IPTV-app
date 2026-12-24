@@ -22,7 +22,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
@@ -83,13 +87,15 @@ internal fun PlayerControlsOverlay(
     onUseMpv: () -> Unit,
     bufferMode: BufferMode = BufferMode.NORMAL,
     onOpenBufferDialog: () -> Unit = {},
+    sleepRemainingSeconds: Long = 0L,
+    onOpenSleepTimer: () -> Unit = {},
+    showPipButton: Boolean = false,
+    onEnterPip: () -> Unit = {},
+    onOpenMultiView: (() -> Unit)? = null,
+    onOpenCatchup: (() -> Unit)? = null,
     epgNowNext: EpgNowNext? = null,
 ) {
-    val resizeLabelRes = when (resizeMode) {
-        VideoResizeMode.FIT -> R.string.player_resize_fit
-        VideoResizeMode.ZOOM -> R.string.player_resize_zoom
-        VideoResizeMode.FILL -> R.string.player_resize_stretch
-    }
+    val resizeLabelRes = resizeModeLabelRes(resizeMode)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Top Gradient Chrome
@@ -179,6 +185,68 @@ internal fun PlayerControlsOverlay(
                 modifier = Modifier.dpadIconFocusRing(),
             ) {
                 Text(text = "mpv", color = Color.White)
+            }
+
+            if (onOpenCatchup != null) {
+                IconButton(
+                    onClick = onOpenCatchup,
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("player_catchup_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = stringResource(R.string.catchup_title),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            if (onOpenMultiView != null) {
+                IconButton(
+                    onClick = onOpenMultiView,
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("player_multiview_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = stringResource(R.string.multiview_button_cd),
+                        tint = Color.White,
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenSleepTimer,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("player_sleep_timer_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bedtime,
+                    contentDescription = stringResource(R.string.sleep_timer_title),
+                    tint = if (sleepRemainingSeconds > 0L) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        Color.White
+                    },
+                )
+            }
+
+            if (showPipButton) {
+                IconButton(
+                    onClick = onEnterPip,
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("player_pip_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureInPictureAlt,
+                        contentDescription = stringResource(R.string.player_pip_cd),
+                        tint = Color.White,
+                    )
+                }
             }
 
             IconButton(
@@ -332,6 +400,22 @@ internal fun PlayerControlsOverlay(
                         color = Color.White.copy(alpha = 0.72f),
                         maxLines = 1,
                     )
+                }
+                if (sleepRemainingSeconds > 0L) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = formatSleepRemaining(sleepRemainingSeconds),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                textDirection = TextDirection.Ltr,
+                            ),
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                 }
                 Surface(
                     color = Color.White.copy(alpha = 0.14f),

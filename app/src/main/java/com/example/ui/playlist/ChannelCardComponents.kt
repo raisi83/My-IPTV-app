@@ -94,6 +94,8 @@ fun ChannelRowCard(
     isTvDevice: Boolean = false,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
+    onMoveToTop: (() -> Unit)? = null,
+    onMoveToBottom: (() -> Unit)? = null,
     onConfirmMove: (() -> Unit)? = null,
     onCancelMove: (() -> Unit)? = null,
     epgNowNext: EpgNowNext? = null,
@@ -121,6 +123,8 @@ fun ChannelRowCard(
     val currentLongPressAction by rememberUpdatedState(longPressAction)
     val currentOnMoveUp by rememberUpdatedState(onMoveUp)
     val currentOnMoveDown by rememberUpdatedState(onMoveDown)
+    val currentOnMoveToTop by rememberUpdatedState(onMoveToTop)
+    val currentOnMoveToBottom by rememberUpdatedState(onMoveToBottom)
     val currentOnConfirmMove by rememberUpdatedState(onConfirmMove)
     val currentOnCancelMove by rememberUpdatedState(onCancelMove)
     val currentOnFocusChannel by rememberUpdatedState(onFocusChannel)
@@ -156,6 +160,16 @@ fun ChannelRowCard(
 
                         Key.DirectionDown -> {
                             if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveDown?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+
+                        Key.DirectionLeft -> {
+                            if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveToBottom?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+
+                        Key.DirectionRight -> {
+                            if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveToTop?.invoke()
                             return@onPreviewKeyEvent true
                         }
 

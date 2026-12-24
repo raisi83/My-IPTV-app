@@ -308,6 +308,13 @@ class XtreamApiClient(
                 ?: M3uParser.DEFAULT_GROUP
             val epgChannelId = obj.optString("epg_channel_id").trim()
                 .takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            val hasArchive = obj.optInt("tv_archive", 0) == 1 ||
+                obj.optString("tv_archive").trim() == "1"
+            val archiveDays = if (hasArchive) {
+                obj.optInt("tv_archive_duration", 0).coerceAtLeast(0)
+            } else {
+                0
+            }
 
             channels.add(
                 Channel(
@@ -319,6 +326,7 @@ class XtreamApiClient(
                     streamType = streamType,
                     fallbackIndex = fallbackIndex,
                     tvgId = epgChannelId,
+                    tvArchiveDurationDays = archiveDays,
                 )
             )
         }

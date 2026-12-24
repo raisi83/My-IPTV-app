@@ -24,6 +24,7 @@ data class Channel(
     val fallbackIndex: Int? = null,
     val tvgId: String? = null,
     val tvgName: String? = null,
+    val tvArchiveDurationDays: Int = 0,
 )
 
 data class ChannelGroup(

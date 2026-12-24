@@ -15,13 +15,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.BufferMode
+import com.example.model.Channel
 import com.example.model.EpgNowNext
 import com.example.model.HomeSection
 import com.example.model.LoginSourceMode
 import com.example.model.PlaylistUiState
 import com.example.model.VodContentType
+import com.example.model.VodPlaybackRequest
 import com.example.model.VodProgressEntry
+import com.example.ui.player.CatchupDialog
 import com.example.ui.player.MpvPlayerScreen
+import com.example.ui.player.MultiViewScreen
 import com.example.ui.player.PlayerScreen
 import com.example.ui.playlist.ChangePlaylistUrlOverlay
 import com.example.ui.playlist.LanguagePickerDialog
@@ -52,6 +56,9 @@ fun MyIptvApp(
     var bufferMode by remember {
         mutableStateOf(BufferMode.fromStorage(enginePrefs.getString("buffer_mode", null)))
     }
+    var showMultiView by remember { mutableStateOf(false) }
+    var catchupDialogChannel by remember { mutableStateOf<Channel?>(null) }
+    var activeCatchupPlayback by remember { mutableStateOf<VodPlaybackRequest?>(null) }
     fun selectMpv(value: Boolean) {
         useMpv = value
         enginePrefs.edit().putBoolean("use_mpv", value).apply()
@@ -73,8 +80,56 @@ fun MyIptvApp(
     val isXtreamLoaded = state.loadedSourceMode == LoginSourceMode.XTREAM &&
         state.playlistState is PlaylistUiState.Loaded
     val activeVodPlayback = vodState.activePlayback
+    val loadedChannels = (state.playlistState as? PlaylistUiState.Loaded)?.channels.orEmpty()
 
-    if (activeVodPlayback != null && isXtreamLoaded) {
+    if (activeCatchupPlayback != null) {
+        val catchupReq = activeCatchupPlayback!!
+        key(bufferMode, catchupReq.contentId, useMpv) {
+            if (useMpv) {
+                VodMpvPlayerScreen(
+                    request = catchupReq,
+                    bufferMode = bufferMode,
+                    onSelectBufferMode = { mode, pos ->
+                        activeCatchupPlayback = catchupReq.copy(startPositionMs = pos)
+                        selectBufferMode(mode)
+                    },
+                    onUseExoPlayer = { pos ->
+                        activeCatchupPlayback = catchupReq.copy(startPositionMs = pos)
+                        selectMpv(false)
+                    },
+                    onSaveProgress = { _, _, _, _ -> },
+                    onPlayNextEpisode = null,
+                    onBack = { activeCatchupPlayback = null },
+                )
+            } else {
+                VodPlayerScreen(
+                    request = catchupReq,
+                    bufferMode = bufferMode,
+                    onSelectBufferMode = { mode, pos ->
+                        activeCatchupPlayback = catchupReq.copy(startPositionMs = pos)
+                        selectBufferMode(mode)
+                    },
+                    onUseMpv = { pos ->
+                        activeCatchupPlayback = catchupReq.copy(startPositionMs = pos)
+                        selectMpv(true)
+                    },
+                    onSaveProgress = { _, _, _, _ -> },
+                    onPlayNextEpisode = null,
+                    onBack = { activeCatchupPlayback = null },
+                )
+            }
+        }
+    } else if (showMultiView && loadedChannels.isNotEmpty()) {
+        MultiViewScreen(
+            allChannels = loadedChannels,
+            initialChannel = activeChannel ?: loadedChannels.firstOrNull(),
+            onOpenFullscreen = { ch ->
+                showMultiView = false
+                viewModel.openChannel(ch)
+            },
+            onBack = { showMultiView = false },
+        )
+    } else if (activeVodPlayback != null && isXtreamLoaded) {
         key(bufferMode, activeVodPlayback.contentId) {
             if (useMpv) {
                 VodMpvPlayerScreen(
@@ -116,6 +171,20 @@ fun MyIptvApp(
         val activeEpg = remember(state.epgByChannelId, activeChannel.id, nowEpochMs) {
             EpgNowNext.compute(state.epgByChannelId[activeChannel.id], nowEpochMs)
         }
+        val catchupOpener: (() -> Unit)? = if (
+            isXtreamLoaded &&
+            xtreamCredentials != null &&
+            activeChannel.tvArchiveDurationDays > 0
+        ) {
+            { catchupDialogChannel = activeChannel }
+        } else {
+            null
+        }
+        val multiViewOpener: (() -> Unit)? = if (loadedChannels.size >= 2) {
+            { showMultiView = true }
+        } else {
+            null
+        }
         key(bufferMode) {
             if (useMpv) {
                 MpvPlayerScreen(
@@ -128,6 +197,8 @@ fun MyIptvApp(
                     bufferMode = bufferMode,
                     onSelectBufferMode = ::selectBufferMode,
                     epgNowNext = activeEpg,
+                    onOpenMultiView = multiViewOpener,
+                    onOpenCatchup = catchupOpener,
                 )
             } else PlayerScreen(
                 channel = activeChannel,
@@ -139,6 +210,30 @@ fun MyIptvApp(
                 bufferMode = bufferMode,
                 onSelectBufferMode = ::selectBufferMode,
                 epgNowNext = activeEpg,
+                onOpenMultiView = multiViewOpener,
+                onOpenCatchup = catchupOpener,
+            )
+        }
+        val dialogCh = catchupDialogChannel
+        val creds = xtreamCredentials
+        if (dialogCh != null && creds != null) {
+            CatchupDialog(
+                channel = dialogCh,
+                credentials = creds,
+                onPlayCatchup = { prog, url ->
+                    catchupDialogChannel = null
+                    activeCatchupPlayback = VodPlaybackRequest(
+                        contentType = VodContentType.MOVIE,
+                        contentId = "catchup_${dialogCh.id}_${prog.id}",
+                        title = prog.title,
+                        subtitle = dialogCh.name,
+                        posterUrl = dialogCh.logoUrl,
+                        streamUrl = url,
+                        containerExtension = "ts",
+                        startPositionMs = 0L,
+                    )
+                },
+                onDismiss = { catchupDialogChannel = null },
             )
         }
     } else if (isXtreamLoaded && vodState.activeSection != HomeSection.LIVE) {
@@ -295,6 +390,12 @@ fun MyIptvApp(
             onStartMoveChannel = viewModel::startMoveChannel,
             onStartMoveCategory = viewModel::startMoveCategory,
             onMoveActiveItem = viewModel::moveActiveItem,
+            onMoveActiveItemToEdge = viewModel::moveActiveItemToEdge,
+            onOpenMultiView = {
+                if (loadedChannels.size >= 2) {
+                    showMultiView = true
+                }
+            },
             onConfirmMove = viewModel::confirmMove,
             onCancelMove = viewModel::cancelMove,
             onHideChannel = viewModel::hideChannel,

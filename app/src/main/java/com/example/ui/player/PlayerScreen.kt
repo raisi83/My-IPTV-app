@@ -21,6 +21,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -88,6 +90,8 @@ fun PlayerScreen(
     bufferMode: BufferMode = BufferMode.NORMAL,
     onSelectBufferMode: (BufferMode) -> Unit = {},
     epgNowNext: EpgNowNext? = null,
+    onOpenMultiView: (() -> Unit)? = null,
+    onOpenCatchup: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -95,6 +99,9 @@ fun PlayerScreen(
     val configuration = LocalConfiguration.current
     val activity = remember(context) { context.findActivity() }
     val isTvDevice = rememberIsTvDevice()
+    val isInPipMode = LocalIsInPipMode.current
+    val pipState = LocalPipPlaybackState.current
+    val showPipButton = remember(context) { canUsePictureInPicture(context) }
 
     val controller = remember(context, bufferMode) {
         PlayerController(context.applicationContext, bufferMode)
@@ -106,6 +113,10 @@ fun PlayerScreen(
     var resizeMode by remember { mutableStateOf(VideoResizeMode.FIT) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
+    var sleepRemainingSeconds by remember { mutableLongStateOf(0L) }
+    var gestureHud by remember { mutableStateOf<GestureHudState?>(null) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val currentChannel by rememberUpdatedState(channel)
@@ -113,6 +124,23 @@ fun PlayerScreen(
     val playPauseFocusRequester = remember { FocusRequester() }
     val errorRetryFocusRequester = remember { FocusRequester() }
     var rootIsDirectlyFocused by remember { mutableStateOf(false) }
+
+    DisposableEffect(pipState) {
+        pipState.isVideoActive = true
+        onDispose { pipState.isVideoActive = false }
+    }
+
+    LaunchedEffect(sleepRemainingSeconds) {
+        if (sleepRemainingSeconds > 0L) {
+            delay(1_000L)
+            val next = sleepRemainingSeconds - 1L
+            sleepRemainingSeconds = next
+            if (next <= 0L) {
+                sleepSelectedMinutes = 0
+                controller.pauseForBackground()
+            }
+        }
+    }
 
     // Keep back gesture / button cleanly releasing the player and returning to the list
     BackHandler {
@@ -192,8 +220,8 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls while playing smoothly
-    LaunchedEffect(controlsVisible, showBufferDialog, playbackStatus, interactionTick) {
-        if (controlsVisible && !showBufferDialog && playbackStatus is PlaybackStatus.Playing) {
+    LaunchedEffect(controlsVisible, showBufferDialog, showSleepDialog, playbackStatus, interactionTick) {
+        if (controlsVisible && !showBufferDialog && !showSleepDialog && playbackStatus is PlaybackStatus.Playing) {
             delay(4_000L)
             controlsVisible = false
         }
@@ -201,10 +229,12 @@ fun PlayerScreen(
 
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val errorState = playbackStatus as? PlaybackStatus.Error
-    val showOverlay = controlsVisible ||
-        playbackStatus is PlaybackStatus.Paused ||
-        errorState != null ||
-        playbackStatus is PlaybackStatus.Ended
+    val showOverlay = !isInPipMode && (
+        controlsVisible ||
+            playbackStatus is PlaybackStatus.Paused ||
+            errorState != null ||
+            playbackStatus is PlaybackStatus.Ended
+        )
 
     Box(
         modifier = Modifier
@@ -246,18 +276,32 @@ fun PlayerScreen(
                 }
             }
             .focusable()
+            .playerTouchGestures(
+                enabled = !isTvDevice && !isInPipMode && errorState == null,
+                activity = activity,
+                onGestureHudChange = { gestureHud = it },
+                onSeekBySeconds = null,
+            )
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
             ) {
-                controlsVisible = !controlsVisible
-                interactionTick++
+                if (!isInPipMode) {
+                    controlsVisible = !controlsVisible
+                    interactionTick++
+                }
             },
     ) {
-        // Media3 Video Surface
+        // Media3 Video Surface (applies 16:9 letterbox/stretch box when RATIO_16_9 is selected)
         AndroidView(
             modifier = Modifier
-                .fillMaxSize()
+                .then(
+                    if (resizeMode == VideoResizeMode.RATIO_16_9) {
+                        Modifier.aspectRatio(16f / 9f).align(Alignment.Center)
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+                )
                 .testTag("media3_player_view"),
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -288,9 +332,15 @@ fun PlayerScreen(
             },
         )
 
+        // Gesture Brightness / Volume HUD
+        GestureHudOverlay(
+            hudState = gestureHud,
+            modifier = Modifier.align(Alignment.Center),
+        )
+
         // Buffering Indicator
         AnimatedVisibility(
-            visible = playbackStatus is PlaybackStatus.Buffering,
+            visible = playbackStatus is PlaybackStatus.Buffering && !isInPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center),
@@ -369,6 +419,15 @@ fun PlayerScreen(
                     interactionTick++
                     showBufferDialog = true
                 },
+                sleepRemainingSeconds = sleepRemainingSeconds,
+                onOpenSleepTimer = {
+                    interactionTick++
+                    showSleepDialog = true
+                },
+                showPipButton = showPipButton,
+                onEnterPip = { enterPlayerPip(activity) },
+                onOpenMultiView = onOpenMultiView,
+                onOpenCatchup = onOpenCatchup,
                 epgNowNext = epgNowNext,
                 playbackStatus = playbackStatus,
                 isMuted = isMuted,
@@ -422,6 +481,23 @@ fun PlayerScreen(
                 },
                 onDismiss = {
                     showBufferDialog = false
+                    interactionTick++
+                },
+            )
+        }
+
+        if (showSleepDialog) {
+            SleepTimerDialog(
+                selectedMinutes = sleepSelectedMinutes,
+                remainingSeconds = sleepRemainingSeconds,
+                onSelectMinutes = { mins ->
+                    sleepSelectedMinutes = mins
+                    sleepRemainingSeconds = mins * 60L
+                    showSleepDialog = false
+                    interactionTick++
+                },
+                onDismiss = {
+                    showSleepDialog = false
                     interactionTick++
                 },
             )

@@ -71,18 +71,43 @@ fun MpvPlayerScreen(
     bufferMode: BufferMode = BufferMode.NORMAL,
     onSelectBufferMode: (BufferMode) -> Unit = {},
     epgNowNext: EpgNowNext? = null,
+    onOpenMultiView: (() -> Unit)? = null,
+    onOpenCatchup: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isInPipMode = LocalIsInPipMode.current
+    val pipState = LocalPipPlaybackState.current
+    val showPipButton = remember(context) { canUsePictureInPicture(context) }
     val controller = remember(bufferMode) { MpvController(context.applicationContext, bufferMode) }
     val rootFocus = remember { FocusRequester() }
     val switchFocus = remember { FocusRequester() }
     var rootFocused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
+    var sleepRemainingSeconds by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
     val failed = controller.status == MpvStatus.ERROR
+
+    DisposableEffect(pipState) {
+        pipState.isVideoActive = true
+        onDispose { pipState.isVideoActive = false }
+    }
+
+    LaunchedEffect(sleepRemainingSeconds) {
+        if (sleepRemainingSeconds > 0L) {
+            delay(1_000L)
+            val next = sleepRemainingSeconds - 1L
+            sleepRemainingSeconds = next
+            if (next <= 0L) {
+                sleepSelectedMinutes = 0
+                controller.pause(true)
+            }
+        }
+    }
 
     fun showControls() {
         controlsVisible = true
@@ -125,7 +150,7 @@ fun MpvPlayerScreen(
         }
     }
 
-    val showBar = controlsVisible || failed || controller.paused
+    val showBar = !isInPipMode && (controlsVisible || failed || controller.paused)
 
     LaunchedEffect(showBar, failed) {
         delay(80L)
@@ -230,6 +255,36 @@ fun MpvPlayerScreen(
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
+                if (onOpenCatchup != null) {
+                    Button(onClick = onOpenCatchup, modifier = Modifier.dpadIconFocusRing()) {
+                        Text(text = stringResource(R.string.catchup_title))
+                    }
+                }
+                if (onOpenMultiView != null) {
+                    Button(onClick = onOpenMultiView, modifier = Modifier.dpadIconFocusRing()) {
+                        Text(text = stringResource(R.string.multiview_button_short))
+                    }
+                }
+                Button(
+                    onClick = { showSleepDialog = true; showControls() },
+                    modifier = Modifier.dpadIconFocusRing(),
+                ) {
+                    Text(
+                        text = if (sleepRemainingSeconds > 0L) {
+                            formatSleepRemaining(sleepRemainingSeconds)
+                        } else {
+                            stringResource(R.string.sleep_timer_short)
+                        }
+                    )
+                }
+                if (showPipButton) {
+                    Button(
+                        onClick = { enterPlayerPip(activity) },
+                        modifier = Modifier.dpadIconFocusRing(),
+                    ) {
+                        Text(text = "PiP")
+                    }
+                }
                 Button(
                     onClick = { showBufferDialog = true; showControls() },
                     modifier = Modifier
@@ -266,6 +321,23 @@ fun MpvPlayerScreen(
                 },
                 onDismiss = {
                     showBufferDialog = false
+                    showControls()
+                },
+            )
+        }
+
+        if (showSleepDialog) {
+            SleepTimerDialog(
+                selectedMinutes = sleepSelectedMinutes,
+                remainingSeconds = sleepRemainingSeconds,
+                onSelectMinutes = { mins ->
+                    sleepSelectedMinutes = mins
+                    sleepRemainingSeconds = mins * 60L
+                    showSleepDialog = false
+                    showControls()
+                },
+                onDismiss = {
+                    showSleepDialog = false
                     showControls()
                 },
             )

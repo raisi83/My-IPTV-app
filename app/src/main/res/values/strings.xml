@@ -159,7 +159,7 @@
     <string name="move_to_category_empty">No other categories available.</string>
     <string name="move_mode_channel_title">Moving channel</string>
     <string name="move_mode_category_title">Moving %1$s</string>
-    <string name="move_mode_tv_hint">Up/Down to move • OK to save • Back to cancel</string>
+    <string name="move_mode_tv_hint">Up/Down move • Left bottom • Right top • OK save • Back cancel</string>
     <string name="move_mode_phone_hint">Drag handle or use arrows, then tap check to save</string>
     <string name="move_up_cd">Move up</string>
     <string name="move_down_cd">Move down</string>
@@ -210,4 +210,20 @@
     <string name="live_preview_watch_fullscreen">Watch fullscreen</string>
     <string name="live_preview_now">NOW</string>
     <string name="live_preview_channel_cd">Preview %1$s</string>
+    <string name="player_resize_16_9">16:9</string>
+    <string name="player_pip_cd">Picture in Picture</string>
+    <string name="sleep_timer_title">Sleep timer</string>
+    <string name="sleep_timer_short">Sleep</string>
+    <string name="sleep_timer_off">Off</string>
+    <string name="sleep_timer_minutes_format">%1$d minutes</string>
+    <string name="sleep_timer_remaining_format">Stops in %1$s</string>
+    <string name="multiview_title">Multi-View</string>
+    <string name="multiview_button_cd">Multi-View</string>
+    <string name="multiview_button_short">Multi</string>
+    <string name="multiview_audio_active_cd">Active audio</string>
+    <string name="multiview_change_channel_cd">Change channel</string>
+    <string name="multiview_pick_channel">Choose a channel</string>
+    <string name="catchup_title">Catch-up TV</string>
+    <string name="catchup_empty">No archived programmes available for this channel.</string>
+    <string name="catchup_error">Could not load archive listings.</string>
 </resources>

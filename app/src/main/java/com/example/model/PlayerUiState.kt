@@ -24,12 +24,14 @@ enum class VideoResizeMode {
     FIT,
     ZOOM,
     FILL,
+    RATIO_16_9,
     ;
 
     fun next(): VideoResizeMode = when (this) {
         FIT -> ZOOM
         ZOOM -> FILL
-        FILL -> FIT
+        FILL -> RATIO_16_9
+        RATIO_16_9 -> FIT
     }
 
     @OptIn(UnstableApi::class)
@@ -37,6 +39,7 @@ enum class VideoResizeMode {
         FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
         ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        RATIO_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
     }
 }
 

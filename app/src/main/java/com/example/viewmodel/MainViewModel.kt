@@ -792,6 +792,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun moveActiveItemToEdge(toTop: Boolean) {
+        val state = _uiState.value
+        val target = state.activeMoveTarget ?: return
+        val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return
+
+        val nextLayout = when (target) {
+            is MoveTarget.ChannelMove -> {
+                val group = loaded.groups.firstOrNull { it.title == target.groupTitle } ?: return
+                PlaylistLayoutHelper.moveChannelToEdge(
+                    layout = currentLayout,
+                    visibleChannelsInGroup = group.channels,
+                    hashOf = preferences::favoriteKey,
+                    channelHash = target.channelHash,
+                    groupTitle = target.groupTitle,
+                    toTop = toTop,
+                )
+            }
+
+            is MoveTarget.CategoryMove -> {
+                PlaylistLayoutHelper.moveCategoryToEdge(
+                    layout = currentLayout,
+                    visibleCategories = state.visibleCategories,
+                    groupTitle = target.groupTitle,
+                    toTop = toTop,
+                )
+            }
+        }
+        if (nextLayout != currentLayout) {
+            currentLayout = nextLayout
+            applyCurrentLayout()
+        }
+    }
+
     fun confirmMove() {
         if (_uiState.value.activeMoveTarget == null) return
         val layoutToSave = currentLayout

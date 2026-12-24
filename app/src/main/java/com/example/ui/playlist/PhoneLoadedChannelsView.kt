@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
@@ -98,6 +99,9 @@ internal fun PhoneLoadedChannelsView(
     onOpenCategoryMenu: (String) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
+    onMoveToTop: () -> Unit = {},
+    onMoveToBottom: () -> Unit = {},
+    onOpenMultiView: () -> Unit = {},
     onConfirmMove: () -> Unit,
     onCancelMove: () -> Unit,
     onChannelFocusRestored: () -> Unit,
@@ -223,6 +227,18 @@ internal fun PhoneLoadedChannelsView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(
+                onClick = onOpenMultiView,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("multiview_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = stringResource(R.string.multiview_button_cd),
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
             IconButton(
@@ -417,6 +433,8 @@ internal fun PhoneLoadedChannelsView(
                             isMoving = isMovingGroup,
                             onMoveUp = onMoveUp,
                             onMoveDown = onMoveDown,
+                            onMoveToTop = onMoveToTop,
+                            onMoveToBottom = onMoveToBottom,
                             onConfirmMove = onConfirmMove,
                             onCancelMove = onCancelMove,
                         )
@@ -456,6 +474,8 @@ internal fun PhoneLoadedChannelsView(
                                 isTvDevice = false,
                                 onMoveUp = onMoveUp,
                                 onMoveDown = onMoveDown,
+                                onMoveToTop = onMoveToTop,
+                                onMoveToBottom = onMoveToBottom,
                                 onConfirmMove = onConfirmMove,
                                 onCancelMove = onCancelMove,
                                 epgNowNext = remember(epgByChannelId, channel.id, nowEpochMs) {

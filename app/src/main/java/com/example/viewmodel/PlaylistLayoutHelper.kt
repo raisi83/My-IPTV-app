@@ -61,6 +61,35 @@ internal object PlaylistLayoutHelper {
         return layout.copy(channelOrderByCategory = updatedMap)
     }
 
+    fun moveCategoryToEdge(
+        layout: PlaylistLayout,
+        visibleCategories: List<String>,
+        groupTitle: String,
+        toTop: Boolean,
+    ): PlaylistLayout {
+        val currentIdx = visibleCategories.indexOf(groupTitle)
+        if (currentIdx == -1 || visibleCategories.size < 2) return layout
+        val targetIdx = if (toTop) 0 else visibleCategories.lastIndex
+        val delta = targetIdx - currentIdx
+        return moveCategory(layout, visibleCategories, groupTitle, delta)
+    }
+
+    fun moveChannelToEdge(
+        layout: PlaylistLayout,
+        visibleChannelsInGroup: List<Channel>,
+        hashOf: (String) -> String,
+        channelHash: String,
+        groupTitle: String,
+        toTop: Boolean,
+    ): PlaylistLayout {
+        val currentHashes = visibleChannelsInGroup.map { hashOf(it.streamUrl) }
+        val currentIdx = currentHashes.indexOf(channelHash)
+        if (currentIdx == -1 || currentHashes.size < 2) return layout
+        val targetIdx = if (toTop) 0 else currentHashes.lastIndex
+        val delta = targetIdx - currentIdx
+        return moveChannel(layout, visibleChannelsInGroup, hashOf, channelHash, groupTitle, delta)
+    }
+
     fun hideCategory(layout: PlaylistLayout, groupTitle: String): PlaylistLayout {
         if (groupTitle == FAVORITES_GROUP_KEY) return layout
         return layout.copy(hiddenCategories = layout.hiddenCategories + groupTitle)

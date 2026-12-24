@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
@@ -103,6 +104,9 @@ internal fun TvLoadedChannelsView(
     onOpenCategoryMenu: (String) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
+    onMoveToTop: () -> Unit = {},
+    onMoveToBottom: () -> Unit = {},
+    onOpenMultiView: () -> Unit = {},
     onConfirmMove: () -> Unit,
     onCancelMove: () -> Unit,
     onChannelFocusRestored: () -> Unit,
@@ -290,6 +294,19 @@ internal fun TvLoadedChannelsView(
             }
 
             IconButton(
+                onClick = onOpenMultiView,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("multiview_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = stringResource(R.string.multiview_button_cd),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            IconButton(
                 onClick = onToggleLivePreview,
                 modifier = Modifier
                     .dpadIconFocusRing()
@@ -442,6 +459,8 @@ internal fun TvLoadedChannelsView(
                                 isMoving = isMovingGroup,
                                 onMoveUp = onMoveUp,
                                 onMoveDown = onMoveDown,
+                                onMoveToTop = onMoveToTop,
+                                onMoveToBottom = onMoveToBottom,
                                 onConfirmMove = onConfirmMove,
                                 onCancelMove = onCancelMove,
                             )
@@ -530,6 +549,8 @@ internal fun TvLoadedChannelsView(
                                     isTvDevice = isTvDevice,
                                     onMoveUp = onMoveUp,
                                     onMoveDown = onMoveDown,
+                                    onMoveToTop = onMoveToTop,
+                                    onMoveToBottom = onMoveToBottom,
                                     onConfirmMove = onConfirmMove,
                                     onCancelMove = onCancelMove,
                                     epgNowNext = remember(epgByChannelId, channel.id, nowEpochMs) {

@@ -63,6 +63,12 @@ import com.example.model.PlaybackStatus
 import com.example.model.VodPlaybackRequest
 import com.example.player.PlayerController
 import com.example.ui.player.BufferSettingsDialog
+import com.example.ui.player.GestureHudOverlay
+import com.example.ui.player.GestureHudState
+import com.example.ui.player.LocalIsInPipMode
+import com.example.ui.player.LocalPipPlaybackState
+import com.example.ui.player.playerTouchGestures
+import com.example.ui.playlist.rememberIsTvDevice
 import com.example.ui.playlist.dpadIconFocusRing
 import kotlinx.coroutines.delay
 
@@ -91,9 +97,18 @@ fun VodPlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    val isTvDevice = rememberIsTvDevice()
+    val isInPipMode = LocalIsInPipMode.current
+    val pipState = LocalPipPlaybackState.current
+    var gestureHud by remember { mutableStateOf<GestureHudState?>(null) }
     var audioTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var rootFocused by remember { mutableStateOf(false) }
+
+    DisposableEffect(pipState) {
+        pipState.isVideoActive = true
+        onDispose { pipState.isVideoActive = false }
+    }
 
     val rootFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
@@ -199,7 +214,7 @@ fun VodPlayerScreen(
 
     val isEnded = playbackStatus is PlaybackStatus.Ended
     val isError = playbackStatus is PlaybackStatus.Error
-    val showOverlay = controlsVisible || playbackStatus is PlaybackStatus.Paused
+    val showOverlay = !isInPipMode && (controlsVisible || playbackStatus is PlaybackStatus.Paused)
 
     Box(
         modifier = Modifier
@@ -234,12 +249,24 @@ fun VodPlayerScreen(
                 }
             }
             .focusable()
+            .playerTouchGestures(
+                enabled = !isTvDevice && !isInPipMode && !isEnded && !isError,
+                activity = activity,
+                onGestureHudChange = { gestureHud = it },
+                onSeekBySeconds = { deltaSec ->
+                    controller.seekBy(deltaSec * 1000L)
+                    positionMs = controller.getCurrentPositionMs()
+                    interactionTick++
+                },
+            )
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
             ) {
-                controlsVisible = !controlsVisible
-                interactionTick++
+                if (!isInPipMode) {
+                    controlsVisible = !controlsVisible
+                    interactionTick++
+                }
             },
     ) {
         AndroidView(
@@ -268,7 +295,12 @@ fun VodPlayerScreen(
             },
         )
 
-        if (playbackStatus is PlaybackStatus.Buffering) {
+        GestureHudOverlay(
+            hudState = gestureHud,
+            modifier = Modifier.align(Alignment.Center),
+        )
+
+        if (playbackStatus is PlaybackStatus.Buffering && !isInPipMode) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 

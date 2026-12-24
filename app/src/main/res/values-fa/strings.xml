@@ -159,7 +159,7 @@
     <string name="move_to_category_empty">دسته دیگری موجود نیست.</string>
     <string name="move_mode_channel_title">در حال جابه‌جایی شبکه</string>
     <string name="move_mode_category_title">در حال جابه‌جایی %1$s</string>
-    <string name="move_mode_tv_hint">بالا/پایین جابه‌جایی • OK ذخیره • بازگشت انصراف</string>
+    <string name="move_mode_tv_hint">بالا/پایین جابه‌جایی • چپ آخرین پایین • راست بالاترین • OK ذخیره • بازگشت انصراف</string>
     <string name="move_mode_phone_hint">بکشید یا از دکمه‌های بالا/پایین استفاده کنید و سپس تأیید را بزنید</string>
     <string name="move_up_cd">انتقال به بالا</string>
     <string name="move_down_cd">انتقال به پایین</string>
@@ -210,4 +210,20 @@
     <string name="live_preview_watch_fullscreen">تماشای تمام‌صفحه</string>
     <string name="live_preview_now">اکنون</string>
     <string name="live_preview_channel_cd">پیش‌نمایش %1$s</string>
+    <string name="player_resize_16_9">16:9</string>
+    <string name="player_pip_cd">تصویر در تصویر</string>
+    <string name="sleep_timer_title">تایمر خواب</string>
+    <string name="sleep_timer_short">تایمر</string>
+    <string name="sleep_timer_off">خاموش</string>
+    <string name="sleep_timer_minutes_format">%1$d دقیقه</string>
+    <string name="sleep_timer_remaining_format">توقف خودکار تا %1$s</string>
+    <string name="multiview_title">چند تصویر همزمان</string>
+    <string name="multiview_button_cd">چند تصویر همزمان</string>
+    <string name="multiview_button_short">چندتصویر</string>
+    <string name="multiview_audio_active_cd">صدای فعال</string>
+    <string name="multiview_change_channel_cd">تعویض شبکه</string>
+    <string name="multiview_pick_channel">انتخاب شبکه</string>
+    <string name="catchup_title">بازپخش</string>
+    <string name="catchup_empty">برنامه آرشیوی برای این شبکه موجود نیست.</string>
+    <string name="catchup_error">دریافت فهرست بازپخش ناموفق بود.</string>
 </resources>

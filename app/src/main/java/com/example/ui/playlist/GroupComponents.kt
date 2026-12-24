@@ -211,6 +211,8 @@ fun TvGroupListItem(
     isMoving: Boolean = false,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
+    onMoveToTop: (() -> Unit)? = null,
+    onMoveToBottom: (() -> Unit)? = null,
     onConfirmMove: (() -> Unit)? = null,
     onCancelMove: (() -> Unit)? = null,
 ) {
@@ -221,6 +223,8 @@ fun TvGroupListItem(
     val currentOnLongPressMenu by rememberUpdatedState(onLongPressMenu)
     val currentOnMoveUp by rememberUpdatedState(onMoveUp)
     val currentOnMoveDown by rememberUpdatedState(onMoveDown)
+    val currentOnMoveToTop by rememberUpdatedState(onMoveToTop)
+    val currentOnMoveToBottom by rememberUpdatedState(onMoveToBottom)
     val currentOnConfirmMove by rememberUpdatedState(onConfirmMove)
     val currentOnCancelMove by rememberUpdatedState(onCancelMove)
     var okLongPressJob by remember { mutableStateOf<Job?>(null) }
@@ -254,6 +258,16 @@ fun TvGroupListItem(
 
                         Key.DirectionDown -> {
                             if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveDown?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+
+                        Key.DirectionLeft -> {
+                            if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveToBottom?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+
+                        Key.DirectionRight -> {
+                            if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveToTop?.invoke()
                             return@onPreviewKeyEvent true
                         }
 
@@ -440,6 +454,8 @@ fun GroupHeaderRow(
     isMoving: Boolean = false,
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
+    onMoveToTop: (() -> Unit)? = null,
+    onMoveToBottom: (() -> Unit)? = null,
     onConfirmMove: (() -> Unit)? = null,
     onCancelMove: (() -> Unit)? = null,
 ) {
@@ -459,6 +475,10 @@ fun GroupHeaderRow(
     val dragStepPx = remember(density) { with(density) { 52.dp.toPx() } }
     val currentOnMoveUp by rememberUpdatedState(onMoveUp)
     val currentOnMoveDown by rememberUpdatedState(onMoveDown)
+    val currentOnMoveToTop by rememberUpdatedState(onMoveToTop)
+    val currentOnMoveToBottom by rememberUpdatedState(onMoveToBottom)
+    val currentOnConfirmMove by rememberUpdatedState(onConfirmMove)
+    val currentOnCancelMove by rememberUpdatedState(onCancelMove)
     val menuLabel = stringResource(R.string.category_options_action)
 
     val focusModifier = if (focusRequester != null) {
@@ -471,6 +491,36 @@ fun GroupHeaderRow(
         modifier = modifier
             .fillMaxWidth()
             .then(focusModifier)
+            .onPreviewKeyEvent { keyEvent ->
+                if (!isMoving) return@onPreviewKeyEvent false
+                when (keyEvent.key) {
+                    Key.DirectionUp -> {
+                        if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveUp?.invoke()
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveDown?.invoke()
+                        true
+                    }
+                    Key.DirectionLeft -> {
+                        if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveToBottom?.invoke()
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveToTop?.invoke()
+                        true
+                    }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (keyEvent.type == KeyEventType.KeyUp) currentOnConfirmMove?.invoke()
+                        true
+                    }
+                    Key.Back, Key.Escape -> {
+                        if (keyEvent.type == KeyEventType.KeyUp) currentOnCancelMove?.invoke()
+                        true
+                    }
+                    else -> false
+                }
+            }
             .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
             .combinedClickable(
                 onClick = { if (isMoving) onConfirmMove?.invoke() else onToggle() },
