@@ -77,6 +77,7 @@ internal fun PlayerControlsOverlay(
     onPreviousChannel: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNextChannel: () -> Unit,
+    onUseMpv: () -> Unit,
 ) {
     val resizeLabelRes = when (resizeMode) {
         VideoResizeMode.FIT -> R.string.player_resize_fit
@@ -165,6 +166,13 @@ internal fun PlayerControlsOverlay(
                         }
                     }
                 }
+            }
+
+            androidx.compose.material3.TextButton(
+                onClick = onUseMpv,
+                modifier = Modifier.dpadIconFocusRing(),
+            ) {
+                Text(text = "mpv", color = Color.White)
             }
 
             IconButton(

@@ -65,6 +65,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import com.example.ui.playlist.dpadIconFocusRing
 import com.example.R
 import com.example.model.Channel
 import com.example.model.PlaybackStatus
@@ -81,6 +82,7 @@ fun PlayerScreen(
     onPreviousChannel: () -> Unit,
     onNextChannel: () -> Unit,
     onBack: () -> Unit,
+    onUseMpv: () -> Unit,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -318,6 +320,15 @@ fun PlayerScreen(
                     .padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                androidx.compose.material3.Button(
+                    onClick = onUseMpv,
+                    modifier = Modifier.padding(bottom = 8.dp).dpadIconFocusRing(),
+                ) {
+                    Text(text = stringResource(R.string.player_use_mpv))
+                }
                 PlayerErrorCard(
                     channel = channel,
                     error = errorState.error,
@@ -331,6 +342,7 @@ fun PlayerScreen(
                         onBack()
                     },
                 )
+                }
             }
         }
 
@@ -343,6 +355,7 @@ fun PlayerScreen(
         ) {
             PlayerControlsOverlay(
                 channel = channel,
+                onUseMpv = onUseMpv,
                 playbackStatus = playbackStatus,
                 isMuted = isMuted,
                 videoResolution = videoResolution,
