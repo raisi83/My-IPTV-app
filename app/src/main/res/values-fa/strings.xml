@@ -179,4 +179,25 @@
     <string name="item_hidden_snackbar">«%1$s» پنهان شد</string>
     <string name="item_shown_snackbar">«%1$s» دوباره نمایش داده شد</string>
     <string name="channel_moved_to_category_snackbar">«%1$s» به دسته «%2$s» منتقل شد</string>
+    <string name="section_live_tv">پخش زنده</string>
+    <string name="section_movies">فیلم‌ها</string>
+    <string name="section_series">سریال‌ها</string>
+    <string name="continue_watching_title">ادامه تماشا</string>
+    <string name="vod_empty_message">موردی در این دسته پیدا نشد.</string>
+    <string name="vod_network_error">اتصال به سرور برقرار نشد. اینترنت را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="vod_invalid_response">پاسخ سرور نامعتبر بود.</string>
+    <string name="vod_resume_at">ادامه از %1$s</string>
+    <string name="vod_play_from_start">پخش از ابتدا</string>
+    <string name="vod_season_format">فصل %1$d</string>
+    <string name="vod_episode_badge_format">ق%1$d</string>
+    <string name="vod_watched_cd">تماشا شده</string>
+    <string name="vod_audio_tracks">صدا</string>
+    <string name="vod_subtitle_tracks">زیرنویس</string>
+    <string name="vod_subtitles_off">خاموش</string>
+    <string name="vod_no_tracks_available">موردی در دسترس نیست</string>
+    <string name="vod_rewind_10s">۱۰ ثانیه عقب</string>
+    <string name="vod_forward_10s">۱۰ ثانیه جلو</string>
+    <string name="vod_next_episode_label">فصل %1$d قسمت %2$d</string>
+    <string name="vod_play_next_episode">پخش قسمت بعدی</string>
+    <string name="vod_playback_finished">پخش به پایان رسید</string>
 </resources>

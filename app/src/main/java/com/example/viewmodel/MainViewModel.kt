@@ -62,6 +62,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _nowEpochMs = MutableStateFlow(System.currentTimeMillis())
     val nowEpochMs: StateFlow<Long> = _nowEpochMs.asStateFlow()
 
+    private val _activeXtreamCredentials = MutableStateFlow<XtreamCredentials?>(null)
+    val activeXtreamCredentials: StateFlow<XtreamCredentials?> = _activeXtreamCredentials.asStateFlow()
+
     private var loadJob: Job? = null
     private var epgJob: Job? = null
     private var currentPlaylistKey: String? = null
@@ -190,6 +193,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             xtreamStore.clear()
         }
+        _activeXtreamCredentials.value = null
         _uiState.update {
             it.copy(
                 xtreamServerUrl = "",
@@ -271,6 +275,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rawChannels = result.channels
                     currentLayout = loadedLayout
                     moveOriginalLayout = null
+                    _activeXtreamCredentials.value = null
                     _uiState.update {
                         it.copy(
                             sourceMode = LoginSourceMode.M3U_URL,
@@ -407,6 +412,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rawChannels = result.channels
                     currentLayout = loadedLayout
                     moveOriginalLayout = null
+                    _activeXtreamCredentials.value = credentials
                     _uiState.update {
                         it.copy(
                             sourceMode = LoginSourceMode.XTREAM,

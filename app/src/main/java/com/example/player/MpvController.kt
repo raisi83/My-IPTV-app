@@ -9,12 +9,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.model.BufferMode
+import com.example.model.MediaTrackKind
+import com.example.model.MediaTrackOption
 import com.example.network.HttpClientProvider
 import dev.jdtech.mpv.MPVLib
 
-enum class MpvStatus { LOADING, PLAYING, ERROR }
+enum class MpvStatus { LOADING, PLAYING, ENDED, ERROR }
 
-/** Small wrapper around libmpv for live streams. All calls are ignored after [release]. */
+/** Small wrapper around libmpv for live streams and VOD playback. All calls are ignored after [release]. */
 class MpvController(
     context: Context,
     bufferMode: BufferMode = BufferMode.NORMAL,
@@ -27,6 +29,10 @@ class MpvController(
     private var mpv: MPVLib? = null
     private var surfaceAttached = false
     private var url: String? = null
+    private var isVod = false
+    private var pendingSeekMs: Long = 0L
+    private var lastPositionMs: Long = 0L
+    private var lastDurationMs: Long = 0L
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -69,19 +75,126 @@ class MpvController(
     }
 
     fun play(streamUrl: String) {
+        isVod = false
+        pendingSeekMs = 0L
+        lastPositionMs = 0L
+        lastDurationMs = 0L
+        url = streamUrl
+        audioManager.requestAudioFocus(focusRequest)
+        if (surfaceAttached) load() else if (mpv != null) status = MpvStatus.LOADING
+    }
+
+    fun playVod(streamUrl: String, startPositionMs: Long = 0L) {
+        isVod = true
+        pendingSeekMs = startPositionMs.coerceAtLeast(0L)
+        lastPositionMs = pendingSeekMs
+        lastDurationMs = 0L
         url = streamUrl
         audioManager.requestAudioFocus(focusRequest)
         if (surfaceAttached) load() else if (mpv != null) status = MpvStatus.LOADING
     }
 
     fun retry() {
-        url?.let(::play)
+        val current = url ?: return
+        if (isVod) {
+            val resume = getPositionMs().takeIf { it > 0L } ?: pendingSeekMs
+            playVod(current, resume)
+        } else {
+            play(current)
+        }
     }
 
     fun pause(value: Boolean) {
         val player = mpv ?: return
         paused = value
         player.setPropertyBoolean("pause", value)
+    }
+
+    fun getPositionMs(): Long {
+        val player = mpv ?: return lastPositionMs
+        val posSec = runCatching { player.getPropertyString("time-pos")?.toDoubleOrNull() }.getOrNull()
+        if (posSec != null && posSec >= 0.0) {
+            lastPositionMs = (posSec * 1000.0).toLong()
+        }
+        return lastPositionMs
+    }
+
+    fun getDurationMs(): Long {
+        val player = mpv ?: return lastDurationMs
+        val durSec = runCatching { player.getPropertyString("duration")?.toDoubleOrNull() }.getOrNull()
+        if (durSec != null && durSec > 0.0) {
+            lastDurationMs = (durSec * 1000.0).toLong()
+        }
+        return lastDurationMs
+    }
+
+    fun seekTo(positionMs: Long) {
+        val player = mpv ?: return
+        val duration = getDurationMs()
+        val targetMs = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
+        lastPositionMs = targetMs
+        val targetSec = targetMs / 1000.0
+        runCatching { player.command(arrayOf("seek", targetSec.toString(), "absolute")) }
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val player = mpv ?: return
+        val nextMs = (getPositionMs() + deltaMs).coerceAtLeast(0L)
+        val duration = getDurationMs()
+        lastPositionMs = if (duration > 0L) nextMs.coerceIn(0L, duration) else nextMs
+        val deltaSec = deltaMs / 1000.0
+        runCatching { player.command(arrayOf("seek", deltaSec.toString(), "relative")) }
+    }
+
+    fun getAudioTracks(): List<MediaTrackOption> = readMpvTracks("audio", MediaTrackKind.AUDIO)
+
+    fun getSubtitleTracks(): List<MediaTrackOption> = readMpvTracks("sub", MediaTrackKind.SUBTITLE)
+
+    fun selectAudioTrack(option: MediaTrackOption) {
+        val player = mpv ?: return
+        if (option.mpvTrackId <= 0) return
+        runCatching { player.setPropertyString("aid", option.mpvTrackId.toString()) }
+    }
+
+    fun selectSubtitleTrack(option: MediaTrackOption?) {
+        val player = mpv ?: return
+        val value = if (option == null || option.mpvTrackId <= 0) "no" else option.mpvTrackId.toString()
+        runCatching { player.setPropertyString("sid", value) }
+    }
+
+    private fun readMpvTracks(mpvType: String, kind: MediaTrackKind): List<MediaTrackOption> {
+        val player = mpv ?: return emptyList()
+        val count = runCatching { player.getPropertyString("track-list/count")?.toIntOrNull() }.getOrNull() ?: 0
+        val result = mutableListOf<MediaTrackOption>()
+        var indexLabel = 1
+        for (i in 0 until count) {
+            val type = runCatching { player.getPropertyString("track-list/$i/type") }.getOrNull()
+            if (type != mpvType) continue
+            val id = runCatching { player.getPropertyString("track-list/$i/id")?.toIntOrNull() }.getOrNull() ?: continue
+            val lang = runCatching { player.getPropertyString("track-list/$i/lang") }.getOrNull()
+                ?.takeIf { it.isNotBlank() && it != "und" }
+            val title = runCatching { player.getPropertyString("track-list/$i/title") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+            val selected = runCatching { player.getPropertyString("track-list/$i/selected") }.getOrNull() == "yes"
+            val baseLabel = title ?: lang?.uppercase() ?: "Track $indexLabel"
+            val displayLabel = if (lang != null && !baseLabel.contains(lang, ignoreCase = true)) {
+                "$baseLabel ($lang)"
+            } else {
+                baseLabel
+            }
+            result.add(
+                MediaTrackOption(
+                    id = "${kind.name}_mpv_$id",
+                    kind = kind,
+                    label = displayLabel,
+                    language = lang,
+                    isSelected = selected,
+                    mpvTrackId = id,
+                )
+            )
+            indexLabel++
+        }
+        return result
     }
 
     fun attach(surface: Surface) {
@@ -128,9 +241,24 @@ class MpvController(
     override fun event(eventId: Int) {
         when (eventId) {
             MPVLib.MpvEvent.MPV_EVENT_START_FILE -> status = MpvStatus.LOADING
-            MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> status = MpvStatus.PLAYING
-            // A live stream should not end. When a new file replaces it, START_FILE follows.
-            MPVLib.MpvEvent.MPV_EVENT_END_FILE -> if (surfaceAttached) status = MpvStatus.ERROR
+            MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                status = MpvStatus.PLAYING
+                if (isVod && pendingSeekMs > 0L) {
+                    val seekTarget = pendingSeekMs
+                    pendingSeekMs = 0L
+                    seekTo(seekTarget)
+                }
+            }
+
+            MPVLib.MpvEvent.MPV_EVENT_END_FILE -> if (surfaceAttached) {
+                if (isVod) {
+                    val eof = runCatching { mpv?.getPropertyString("eof-reached") }.getOrNull() == "yes"
+                    val nearEnd = lastDurationMs > 0L && lastPositionMs >= (lastDurationMs - 5_000L)
+                    status = if (eof || nearEnd) MpvStatus.ENDED else MpvStatus.ERROR
+                } else {
+                    status = MpvStatus.ERROR
+                }
+            }
         }
     }
 

@@ -46,8 +46,10 @@ import com.example.model.ChannelGroup
 import com.example.model.EpgNowNext
 import com.example.model.EpgProgramme
 import com.example.model.FAVORITES_GROUP_KEY
+import com.example.model.HomeSection
 import com.example.model.MoveTarget
 import com.example.model.PlaylistUiState
+import com.example.ui.vod.HomeSectionBar
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -65,6 +67,9 @@ internal fun PhoneLoadedChannelsView(
     hasCustomLayout: Boolean,
     hiddenCount: Int,
     activeMoveTarget: MoveTarget?,
+    activeSection: HomeSection = HomeSection.LIVE,
+    showHomeSections: Boolean = false,
+    onSelectSection: (HomeSection) -> Unit = {},
     onReload: () -> Unit,
     onOpenEpgDialog: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
@@ -254,6 +259,14 @@ internal fun PhoneLoadedChannelsView(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
+        }
+
+        if (showHomeSections) {
+            HomeSectionBar(
+                activeSection = activeSection,
+                onSelectSection = onSelectSection,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
         }
 
         if (activeMoveTarget != null) {

@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -24,6 +25,8 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import com.example.model.BufferMode
 import com.example.model.Channel
+import com.example.model.MediaTrackKind
+import com.example.model.MediaTrackOption
 import com.example.model.PlaybackError
 import com.example.model.PlaybackErrorKind
 import com.example.model.PlaybackStatus
@@ -55,6 +58,8 @@ class PlayerController(
         get() = _exoPlayer
 
     private var currentChannel: Channel? = null
+    private var currentVodUrl: String? = null
+    private var currentVodStartMs: Long = 0L
 
     private val dataSourceFactory by lazy {
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(HttpClientProvider.client)
@@ -110,13 +115,15 @@ class PlayerController(
 
     fun prepareAndPlay(channel: Channel) {
         currentChannel = channel
+        currentVodUrl = null
+        currentVodStartMs = 0L
         _videoResolution.value = null
 
         if (!M3uParser.isValidHttpUrl(channel.streamUrl)) {
             _playbackStatus.value = PlaybackStatus.Error(
                 PlaybackError(
                     kind = PlaybackErrorKind.INVALID_URL,
-                    detail = channel.streamUrl,
+                    detail = "",
                 )
             )
             return
@@ -132,9 +139,128 @@ class PlayerController(
         player.prepare()
     }
 
+    fun prepareAndPlayVod(streamUrl: String, startPositionMs: Long = 0L) {
+        currentChannel = null
+        currentVodUrl = streamUrl
+        currentVodStartMs = startPositionMs.coerceAtLeast(0L)
+        _videoResolution.value = null
+
+        if (!M3uParser.isValidHttpUrl(streamUrl)) {
+            _playbackStatus.value = PlaybackStatus.Error(
+                PlaybackError(
+                    kind = PlaybackErrorKind.INVALID_URL,
+                    detail = "",
+                )
+            )
+            return
+        }
+
+        val player = ensurePlayer()
+        _playbackStatus.value = PlaybackStatus.Buffering
+
+        val mediaSource = buildVodMediaSource(streamUrl)
+        if (currentVodStartMs > 0L) {
+            player.setMediaSource(mediaSource, currentVodStartMs)
+        } else {
+            player.setMediaSource(mediaSource)
+        }
+        player.volume = if (_isMuted.value) 0f else 1f
+        player.playWhenReady = true
+        player.prepare()
+    }
+
     fun retry() {
+        val vodUrl = currentVodUrl
+        if (vodUrl != null) {
+            val resumePos = getCurrentPositionMs().takeIf { it > 0L } ?: currentVodStartMs
+            prepareAndPlayVod(vodUrl, resumePos)
+            return
+        }
         val channel = currentChannel ?: return
         prepareAndPlay(channel)
+    }
+
+    fun getCurrentPositionMs(): Long = (_exoPlayer?.currentPosition ?: 0L).coerceAtLeast(0L)
+
+    fun getDurationMs(): Long {
+        val d = _exoPlayer?.duration ?: C.TIME_UNSET
+        return if (d == C.TIME_UNSET || d < 0L) 0L else d
+    }
+
+    fun seekTo(positionMs: Long) {
+        val player = _exoPlayer ?: return
+        val duration = getDurationMs()
+        val target = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
+        player.seekTo(target)
+    }
+
+    fun seekBy(deltaMs: Long) {
+        seekTo(getCurrentPositionMs() + deltaMs)
+    }
+
+    fun getAudioTracks(): List<MediaTrackOption> = readTracks(C.TRACK_TYPE_AUDIO, MediaTrackKind.AUDIO)
+
+    fun getSubtitleTracks(): List<MediaTrackOption> = readTracks(C.TRACK_TYPE_TEXT, MediaTrackKind.SUBTITLE)
+
+    fun selectAudioTrack(option: MediaTrackOption) {
+        val player = _exoPlayer ?: return
+        val groups = player.currentTracks.groups
+        val group = groups.getOrNull(option.groupIndex) ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex)))
+        player.trackSelectionParameters = builder.build()
+    }
+
+    fun selectSubtitleTrack(option: MediaTrackOption?) {
+        val player = _exoPlayer ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        if (option == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex)))
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    private fun readTracks(trackType: Int, kind: MediaTrackKind): List<MediaTrackOption> {
+        val player = _exoPlayer ?: return emptyList()
+        val groups = player.currentTracks.groups
+        val result = mutableListOf<MediaTrackOption>()
+        var trackNumber = 1
+        groups.forEachIndexed { groupIdx, group ->
+            if (group.type != trackType) return@forEachIndexed
+            for (trackIdx in 0 until group.length) {
+                if (!group.isTrackSupported(trackIdx)) continue
+                val format = group.getTrackFormat(trackIdx)
+                val lang = format.language?.takeIf { it.isNotBlank() && it != "und" }
+                val label = format.label?.takeIf { it.isNotBlank() }
+                    ?: lang?.uppercase()
+                    ?: "Track $trackNumber"
+                val detail = if (lang != null && !label.contains(lang, ignoreCase = true)) {
+                    "$label ($lang)"
+                } else {
+                    label
+                }
+                result.add(
+                    MediaTrackOption(
+                        id = "${kind.name}_${groupIdx}_$trackIdx",
+                        kind = kind,
+                        label = detail,
+                        language = lang,
+                        isSelected = group.isTrackSelected(trackIdx),
+                        groupIndex = groupIdx,
+                        trackIndex = trackIdx,
+                    )
+                )
+                trackNumber++
+            }
+        }
+        return result
     }
 
     fun togglePlayPause() {
@@ -236,6 +362,21 @@ class PlayerController(
 
             else -> {
                 // Extensionless IPTV endpoints: let Media3 sniff HLS vs MPEG-TS vs progressive
+                defaultMediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+            }
+        }
+    }
+
+    private fun buildVodMediaSource(streamUrl: String): MediaSource {
+        val pathOnly = streamUrl.substringBefore('?').substringBefore('#').lowercase()
+        val mediaItemBuilder = MediaItem.Builder().setUri(streamUrl)
+        return when {
+            pathOnly.endsWith(".m3u8") -> {
+                mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                hlsMediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+            }
+
+            else -> {
                 defaultMediaSourceFactory.createMediaSource(mediaItemBuilder.build())
             }
         }

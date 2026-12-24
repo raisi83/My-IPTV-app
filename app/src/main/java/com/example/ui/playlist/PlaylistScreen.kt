@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.Channel
+import com.example.model.HomeSection
 import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
 import com.example.model.PlaylistUiState
@@ -44,6 +45,9 @@ import kotlinx.coroutines.launch
 fun PlaylistScreen(
     state: MainUiState,
     nowEpochMs: Long,
+    activeSection: HomeSection = HomeSection.LIVE,
+    showHomeSections: Boolean = false,
+    onSelectSection: (HomeSection) -> Unit = {},
     onSelectSourceMode: (LoginSourceMode) -> Unit,
     onUrlChange: (String) -> Unit,
     onClearUrl: () -> Unit,
@@ -308,6 +312,9 @@ fun PlaylistScreen(
                             hasCustomLayout = state.hasCustomLayout,
                             hiddenCount = state.hiddenCategories.size + state.hiddenChannels.size,
                             activeMoveTarget = state.activeMoveTarget,
+                            activeSection = activeSection,
+                            showHomeSections = showHomeSections,
+                            onSelectSection = onSelectSection,
                             onReload = onReload,
                             onOpenEpgDialog = onOpenEpgDialog,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
@@ -349,6 +356,9 @@ fun PlaylistScreen(
                                     hasCustomLayout = state.hasCustomLayout,
                                     hiddenCount = state.hiddenCategories.size + state.hiddenChannels.size,
                                     activeMoveTarget = state.activeMoveTarget,
+                                    activeSection = activeSection,
+                                    showHomeSections = showHomeSections,
+                                    onSelectSection = onSelectSection,
                                     onReload = onReload,
                                     onOpenEpgDialog = onOpenEpgDialog,
                                     onOpenChangeUrlSheet = onOpenChangeUrlSheet,

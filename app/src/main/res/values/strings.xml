@@ -179,4 +179,25 @@
     <string name="item_hidden_snackbar">Hid %1$s</string>
     <string name="item_shown_snackbar">Showing %1$s</string>
     <string name="channel_moved_to_category_snackbar">Moved %1$s to %2$s</string>
+    <string name="section_live_tv">Live TV</string>
+    <string name="section_movies">Movies</string>
+    <string name="section_series">Series</string>
+    <string name="continue_watching_title">Continue watching</string>
+    <string name="vod_empty_message">No items found in this category.</string>
+    <string name="vod_network_error">Could not reach the server. Check your connection and try again.</string>
+    <string name="vod_invalid_response">The server returned an unexpected response.</string>
+    <string name="vod_resume_at">Resume at %1$s</string>
+    <string name="vod_play_from_start">Play from start</string>
+    <string name="vod_season_format">Season %1$d</string>
+    <string name="vod_episode_badge_format">E%1$d</string>
+    <string name="vod_watched_cd">Watched</string>
+    <string name="vod_audio_tracks">Audio tracks</string>
+    <string name="vod_subtitle_tracks">Subtitles</string>
+    <string name="vod_subtitles_off">Off</string>
+    <string name="vod_no_tracks_available">No tracks available</string>
+    <string name="vod_rewind_10s">Rewind 10 seconds</string>
+    <string name="vod_forward_10s">Forward 10 seconds</string>
+    <string name="vod_next_episode_label">S%1$d E%2$d</string>
+    <string name="vod_play_next_episode">Play next episode</string>
+    <string name="vod_playback_finished">Playback finished</string>
 </resources>
