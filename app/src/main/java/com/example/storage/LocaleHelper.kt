@@ -1,22 +1,11 @@
-package com.example.data
+package com.example.storage
 
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import com.example.model.AppLanguage
 import java.util.Locale
-
-enum class AppLanguage(val storageValue: String) {
-    SYSTEM("system"),
-    PERSIAN("fa"),
-    ENGLISH("en"),
-    ;
-
-    companion object {
-        fun fromStorage(value: String?): AppLanguage =
-            entries.firstOrNull { it.storageValue == value } ?: SYSTEM
-    }
-}
 
 object LocaleHelper {
     private const val PREFS_NAME = "my_iptv_locale_prefs"

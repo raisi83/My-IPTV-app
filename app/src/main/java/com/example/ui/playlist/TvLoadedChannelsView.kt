@@ -1,0 +1,323 @@
+package com.example.ui.playlist
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.Channel
+import com.example.model.PlaylistUiState
+import com.example.viewmodel.MainViewModel
+import kotlinx.coroutines.delay
+
+/**
+ * Landscape Android TV / wide screen layout:
+ * Groups list on the left, Channels list on the right, with clear D-pad focus
+ * and automatic focus restoration to the last watched channel on Back from player.
+ */
+@Composable
+internal fun TvLoadedChannelsView(
+    loaded: PlaylistUiState.Loaded,
+    isTvDevice: Boolean,
+    selectedGroup: String?,
+    searchQuery: String,
+    lastFocusedChannelId: String?,
+    restoreChannelFocus: Boolean,
+    onReload: () -> Unit,
+    onOpenChangeUrlSheet: () -> Unit,
+    onOpenLanguageDialog: () -> Unit,
+    onGroupSelected: (String?) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onClearFilters: () -> Unit,
+    onChannelClick: (Channel) -> Unit,
+    onChannelFocusRestored: () -> Unit,
+) {
+    val visibleChannels = remember(loaded.channels, selectedGroup, searchQuery) {
+        MainViewModel.filteredChannels(loaded.channels, selectedGroup, searchQuery)
+    }
+    val channelListState = rememberLazyListState()
+    val groupListState = rememberLazyListState()
+    val targetChannelRequester = remember { FocusRequester() }
+    val horizontalPad = if (isTvDevice) 28.dp else 16.dp
+    val verticalPad = if (isTvDevice) 20.dp else 12.dp
+
+    LaunchedEffect(restoreChannelFocus, lastFocusedChannelId, visibleChannels) {
+        if (restoreChannelFocus && lastFocusedChannelId != null) {
+            val targetIndex = visibleChannels.indexOfFirst { it.id == lastFocusedChannelId }
+            if (targetIndex >= 0) {
+                channelListState.scrollToItem(targetIndex)
+                delay(60L)
+                runCatching { targetChannelRequester.requestFocus() }
+            }
+            onChannelFocusRestored()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = horizontalPad, vertical = verticalPad),
+    ) {
+        // Compact TV Top Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LiveTv,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(modifier = Modifier.widthIn(min = 120.dp, max = 220.dp)) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "${stringResource(R.string.channels_count_format, loaded.channels.size)} • ${
+                        stringResource(R.string.groups_count_format, loaded.groups.size)
+                    }",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            ChannelSearchField(
+                searchQuery = searchQuery,
+                onSearchQueryChange = onSearchQueryChange,
+                modifier = Modifier.weight(1f),
+            )
+
+            OutlinedButton(
+                onClick = onReload,
+                modifier = Modifier
+                    .height(48.dp)
+                    .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
+                    .testTag("reload_playlist_button"),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.reload_playlist), maxLines = 1)
+            }
+
+            Button(
+                onClick = onOpenChangeUrlSheet,
+                modifier = Modifier
+                    .height(48.dp)
+                    .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
+                    .testTag("change_url_button"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Link,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.tv_edit_url_button), maxLines = 1)
+            }
+
+            IconButton(
+                onClick = onOpenLanguageDialog,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("language_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = stringResource(R.string.language_button_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        // Two-pane body: Groups left, Channels right
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            // Left pane: Groups
+            Surface(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .weight(0.32f)
+                    .widthIn(min = 200.dp, max = 300.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Text(
+                        text = stringResource(R.string.tv_groups_heading),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                    LazyColumn(
+                        state = groupListState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .testTag("tv_groups_list"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item(key = "__tv_all__") {
+                            TvGroupListItem(
+                                title = stringResource(R.string.tv_all_channels),
+                                count = loaded.channels.size,
+                                isSelected = selectedGroup == null,
+                                onClick = { onGroupSelected(null) },
+                            )
+                        }
+                        items(loaded.groups, key = { it.title }) { group ->
+                            TvGroupListItem(
+                                title = displayGroupTitle(group.title),
+                                count = group.channels.size,
+                                isSelected = selectedGroup == group.title,
+                                onClick = { onGroupSelected(group.title) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Right pane: Channels
+            Surface(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .weight(0.68f),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.5f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = selectedGroup?.let { displayGroupTitle(it) }
+                                ?: stringResource(R.string.tv_all_channels),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                textDirection = TextDirection.Content,
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = stringResource(R.string.channels_count_format, visibleChannels.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    if (visibleChannels.isEmpty()) {
+                        EmptyFilterMatchesState(
+                            iconSize = 36.dp,
+                            outerPadding = 24.dp,
+                            onClearFilters = onClearFilters,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        LazyColumn(
+                            state = channelListState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .testTag("channel_list"),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
+                        ) {
+                            items(
+                                items = visibleChannels,
+                                key = { it.id },
+                            ) { channel ->
+                                val isTarget = channel.id == lastFocusedChannelId
+                                ChannelRowCard(
+                                    channel = channel,
+                                    onClick = { onChannelClick(channel) },
+                                    focusRequester = if (isTarget) targetChannelRequester else null,
+                                    isLastWatched = isTarget,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

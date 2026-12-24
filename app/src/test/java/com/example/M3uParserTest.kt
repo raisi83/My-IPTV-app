@@ -1,7 +1,7 @@
 package com.example
 
-import com.example.data.M3uParser
-import com.example.data.StreamType
+import com.example.model.StreamType
+import com.example.parser.M3uParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

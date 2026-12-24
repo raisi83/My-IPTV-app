@@ -1,4 +1,4 @@
-package com.example.ui
+package com.example.ui.playlist
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -8,38 +8,26 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,23 +35,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
-import com.example.data.M3uParser
+import com.example.parser.M3uParser
 
 @Composable
 fun PlaylistUrlInputField(
@@ -306,147 +288,4 @@ private fun applySchemePrefix(current: String, scheme: String): String {
 private fun appendSuffixIfMissing(current: String, suffix: String): String {
     val trimmed = current.trimEnd()
     return if (trimmed.endsWith(suffix, ignoreCase = true)) trimmed else trimmed + suffix
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ChangePlaylistUrlOverlay(
-    isTvLayout: Boolean,
-    urlInput: String,
-    onUrlChange: (String) -> Unit,
-    onClearUrl: () -> Unit,
-    onPasteUrl: () -> Unit,
-    onLoadPlaylist: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    val inputFocusRequester = remember { FocusRequester() }
-
-    val content: @Composable () -> Unit = {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = if (isTvLayout) 20.dp else 0.dp, bottom = if (isTvLayout) 20.dp else 28.dp)
-                .windowInsetsPadding(WindowInsets(0, 0, 0, 0)),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.change_playlist_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.dpadIconFocusRing(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.cancel),
-                    )
-                }
-            }
-
-            PlaylistUrlInputField(
-                urlInput = urlInput,
-                enabled = true,
-                onUrlChange = onUrlChange,
-                onClearUrl = onClearUrl,
-                onPasteUrl = onPasteUrl,
-                onSubmit = {
-                    keyboard?.hide()
-                    onLoadPlaylist()
-                },
-                testTag = "sheet_url_input",
-                modifier = Modifier.focusRequester(inputFocusRequester),
-            )
-
-            RemoteUrlHelperRow(
-                urlInput = urlInput,
-                enabled = true,
-                onUrlChange = onUrlChange,
-                onPasteUrl = onPasteUrl,
-                onClearUrl = onClearUrl,
-            )
-
-            Text(
-                text = stringResource(R.string.http_supported_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
-                        .testTag("sheet_cancel_button"),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Text(text = stringResource(R.string.cancel))
-                }
-                Button(
-                    onClick = {
-                        keyboard?.hide()
-                        onLoadPlaylist()
-                    },
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .height(48.dp)
-                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
-                        .testTag("sheet_load_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Text(
-                        text = stringResource(R.string.load_playlist),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-    }
-
-    if (isTvLayout) {
-        Dialog(
-            onDismissRequest = onDismiss,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth(0.75f)
-                    .widthIn(max = 640.dp),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                content()
-            }
-        }
-        LaunchedEffect(Unit) {
-            runCatching { inputFocusRequester.requestFocus() }
-        }
-    } else {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ) {
-            content()
-        }
-    }
 }

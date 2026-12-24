@@ -1,4 +1,4 @@
-package com.example.player
+package com.example.model
 
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi

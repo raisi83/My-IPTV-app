@@ -1,5 +1,9 @@
-package com.example.data
+package com.example.network
 
+import com.example.model.PlaylistLoadResult
+import com.example.model.PlaylistNetworkErrorKind
+import com.example.parser.M3uParser
+import com.example.storage.PlaylistPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -7,22 +11,6 @@ import okhttp3.Request
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.util.concurrent.TimeUnit
-
-object HttpClientProvider {
-    const val USER_AGENT = "MyIPTV/1.0 (Android; Media3)"
-
-    val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .retryOnConnectionFailure(true)
-            .build()
-    }
-}
 
 class PlaylistRepository(
     private val httpClient: OkHttpClient = HttpClientProvider.client,

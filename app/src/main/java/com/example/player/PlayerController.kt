@@ -22,10 +22,13 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
-import com.example.data.Channel
-import com.example.data.HttpClientProvider
-import com.example.data.M3uParser
-import com.example.data.StreamType
+import com.example.model.Channel
+import com.example.model.PlaybackError
+import com.example.model.PlaybackErrorKind
+import com.example.model.PlaybackStatus
+import com.example.model.StreamType
+import com.example.network.HttpClientProvider
+import com.example.parser.M3uParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

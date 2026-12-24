@@ -1,15 +1,18 @@
-package com.example.ui
+package com.example.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.AppLanguage
-import com.example.data.Channel
-import com.example.data.LocaleHelper
-import com.example.data.M3uParser
-import com.example.data.PlaylistLoadResult
-import com.example.data.PlaylistPreferences
-import com.example.data.PlaylistRepository
+import com.example.model.AppLanguage
+import com.example.model.Channel
+import com.example.model.MainUiState
+import com.example.model.PlaylistErrorKind
+import com.example.model.PlaylistLoadResult
+import com.example.model.PlaylistUiState
+import com.example.network.PlaylistRepository
+import com.example.parser.M3uParser
+import com.example.storage.LocaleHelper
+import com.example.storage.PlaylistPreferences
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

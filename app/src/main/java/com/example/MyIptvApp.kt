@@ -1,4 +1,4 @@
-package com.example.ui
+package com.example
 
 import android.app.Activity
 import android.content.Context
@@ -8,6 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.PlaylistUiState
+import com.example.ui.player.PlayerScreen
+import com.example.ui.playlist.PlaylistScreen
+import com.example.viewmodel.MainViewModel
 
 @Composable
 fun MyIptvApp(

@@ -1,4 +1,4 @@
-package com.example.ui
+package com.example.ui.playlist
 
 import android.app.UiModeManager
 import android.content.Context

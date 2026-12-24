@@ -11,8 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.ViewCompat
-import com.example.data.LocaleHelper
-import com.example.ui.MyIptvApp
+import com.example.storage.LocaleHelper
 import com.example.ui.theme.MyIptvTheme
 import java.util.Locale
 

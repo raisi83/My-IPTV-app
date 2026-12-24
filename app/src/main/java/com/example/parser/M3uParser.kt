@@ -1,5 +1,8 @@
-package com.example.data
+package com.example.parser
 
+import com.example.model.Channel
+import com.example.model.ChannelGroup
+import com.example.model.StreamType
 import java.net.URI
 import java.util.Locale
 

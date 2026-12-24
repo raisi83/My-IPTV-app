@@ -1,4 +1,4 @@
-package com.example.ui
+package com.example.ui.playlist
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -43,7 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
-import com.example.data.AppLanguage
+import com.example.model.AppLanguage
+import com.example.model.Channel
+import com.example.parser.M3uParser
 
 @Composable
 fun LanguagePickerDialog(
@@ -226,7 +228,7 @@ private fun LanguageOptionRow(
 }
 
 @Composable
-fun displayChannelName(channel: com.example.data.Channel): String {
+fun displayChannelName(channel: Channel): String {
     val fallbackIndex = channel.fallbackIndex
     return if (fallbackIndex != null) {
         stringResource(R.string.channel_fallback_name_format, fallbackIndex)
@@ -237,7 +239,7 @@ fun displayChannelName(channel: com.example.data.Channel): String {
 
 @Composable
 fun displayGroupTitle(groupTitle: String): String {
-    return if (groupTitle == com.example.data.M3uParser.DEFAULT_GROUP) {
+    return if (groupTitle == M3uParser.DEFAULT_GROUP) {
         stringResource(R.string.ungrouped_label)
     } else {
         groupTitle

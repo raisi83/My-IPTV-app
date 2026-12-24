@@ -1,9 +1,4 @@
-package com.example.ui
-
-import com.example.data.AppLanguage
-import com.example.data.Channel
-import com.example.data.ChannelGroup
-import com.example.data.PlaylistNetworkErrorKind
+package com.example.model
 
 sealed interface PlaylistUiState {
     data object Idle : PlaylistUiState
