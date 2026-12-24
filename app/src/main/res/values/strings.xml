@@ -165,8 +165,8 @@
     <string name="move_down_cd">Move down</string>
     <string name="move_done">Done</string>
     <string name="move_drag_handle_cd">Drag to reorder</string>
-    <string name="layout_settings_button_cd">Hidden items and order</string>
-    <string name="layout_settings_title">Hidden items &amp; order</string>
+    <string name="layout_settings_button_cd">Settings and hidden items</string>
+    <string name="layout_settings_title">Settings &amp; hidden items</string>
     <string name="layout_settings_hint">Changes are saved per playlist. New channels appear at the end of their category.</string>
     <string name="layout_settings_no_hidden">No hidden categories or channels.</string>
     <string name="layout_hidden_categories_heading">Hidden categories (%1$d)</string>
@@ -226,4 +226,15 @@
     <string name="catchup_title">Catch-up TV</string>
     <string name="catchup_empty">No archived programmes available for this channel.</string>
     <string name="catchup_error">Could not load archive listings.</string>
+    <string name="channel_merge_section_title">Channel merging</string>
+    <string name="channel_merge_off_title">Off</string>
+    <string name="channel_merge_off_desc">Show all channels separately</string>
+    <string name="channel_merge_auto_title">Automatic merge</string>
+    <string name="channel_merge_auto_desc">Start automatically with the highest quality</string>
+    <string name="channel_merge_manual_title">Manual merge</string>
+    <string name="channel_merge_manual_desc">Let me choose the quality when opening a channel</string>
+    <string name="channel_merged_badge_format">%1$d×</string>
+    <string name="quality_picker_title">Choose quality</string>
+    <string name="quality_standard_label">Standard</string>
+    <string name="quality_highest_badge">Highest</string>
 </resources>

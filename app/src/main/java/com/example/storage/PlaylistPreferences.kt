@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.ChannelMergeMode
 import com.example.model.LoginSourceMode
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ class PlaylistPreferences(private val context: Context) {
     private val favoriteStreamUrlsKey = stringSetPreferencesKey("favorite_stream_urls")
     private val manualEpgUrlKey = stringPreferencesKey("manual_epg_url")
     private val playlistEpgUrlKey = stringPreferencesKey("playlist_epg_url")
+    private val channelMergeModeKey = stringPreferencesKey("channel_merge_mode")
 
     val lastPlaylistUrl: Flow<String> = context.playlistDataStore.data.map { prefs ->
         UrlCipher.decrypt(prefs[lastPlaylistUrlKey].orEmpty())
@@ -44,6 +46,10 @@ class PlaylistPreferences(private val context: Context) {
 
     val favoriteStreamUrls: Flow<Set<String>> = context.playlistDataStore.data.map { prefs ->
         prefs[favoriteStreamUrlsKey].orEmpty()
+    }
+
+    val channelMergeMode: Flow<ChannelMergeMode> = context.playlistDataStore.data.map { prefs ->
+        ChannelMergeMode.fromStorage(prefs[channelMergeModeKey])
     }
 
     suspend fun saveLastPlaylistUrl(url: String) {
@@ -94,6 +100,12 @@ class PlaylistPreferences(private val context: Context) {
     suspend fun saveLastSourceMode(mode: LoginSourceMode) {
         context.playlistDataStore.edit { prefs ->
             prefs[lastSourceModeKey] = mode.storageValue
+        }
+    }
+
+    suspend fun saveChannelMergeMode(mode: ChannelMergeMode) {
+        context.playlistDataStore.edit { prefs ->
+            prefs[channelMergeModeKey] = mode.storageValue
         }
     }
 

@@ -25,6 +25,7 @@ data class Channel(
     val tvgId: String? = null,
     val tvgName: String? = null,
     val tvArchiveDurationDays: Int = 0,
+    val qualityVariants: List<ChannelQualityVariant> = emptyList(),
 )
 
 data class ChannelGroup(

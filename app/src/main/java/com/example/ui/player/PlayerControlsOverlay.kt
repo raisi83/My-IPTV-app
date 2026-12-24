@@ -61,6 +61,7 @@ import com.example.model.Channel
 import com.example.model.EpgNowNext
 import com.example.model.PlaybackStatus
 import com.example.model.VideoResizeMode
+import com.example.parser.ChannelMerger
 import com.example.ui.playlist.StreamTypeBadge
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.displayGroupTitle
@@ -93,6 +94,8 @@ internal fun PlayerControlsOverlay(
     onEnterPip: () -> Unit = {},
     onOpenMultiView: (() -> Unit)? = null,
     onOpenCatchup: (() -> Unit)? = null,
+    activeQualityLabel: String? = null,
+    onOpenQualityDialog: (() -> Unit)? = null,
     epgNowNext: EpgNowNext? = null,
 ) {
     val resizeLabelRes = resizeModeLabelRes(resizeMode)
@@ -177,6 +180,26 @@ internal fun PlayerControlsOverlay(
                             )
                         }
                     }
+                }
+            }
+
+            if (onOpenQualityDialog != null && activeQualityLabel != null) {
+                val badgeText = if (activeQualityLabel == ChannelMerger.STANDARD_QUALITY_LABEL) {
+                    stringResource(R.string.quality_standard_label)
+                } else {
+                    activeQualityLabel
+                }
+                androidx.compose.material3.TextButton(
+                    onClick = onOpenQualityDialog,
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("player_quality_button"),
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
 

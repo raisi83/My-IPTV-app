@@ -165,8 +165,8 @@
     <string name="move_down_cd">انتقال به پایین</string>
     <string name="move_done">تأیید</string>
     <string name="move_drag_handle_cd">برای تغییر ترتیب بکشید</string>
-    <string name="layout_settings_button_cd">موارد پنهان و ترتیب</string>
-    <string name="layout_settings_title">موارد پنهان و ترتیب</string>
+    <string name="layout_settings_button_cd">تنظیمات و موارد پنهان</string>
+    <string name="layout_settings_title">تنظیمات و موارد پنهان</string>
     <string name="layout_settings_hint">تغییرات برای هر فهرست پخش جداگانه ذخیره می‌شود. شبکه‌های جدید به انتهای دسته خود اضافه می‌شوند.</string>
     <string name="layout_settings_no_hidden">هیچ دسته یا شبکه پنهانی وجود ندارد.</string>
     <string name="layout_hidden_categories_heading">دسته‌های پنهان (%1$d)</string>
@@ -226,4 +226,15 @@
     <string name="catchup_title">بازپخش</string>
     <string name="catchup_empty">برنامه آرشیوی برای این شبکه موجود نیست.</string>
     <string name="catchup_error">دریافت فهرست بازپخش ناموفق بود.</string>
+    <string name="channel_merge_section_title">ادغام کانال‌ها</string>
+    <string name="channel_merge_off_title">خاموش</string>
+    <string name="channel_merge_off_desc">نمایش همه کانال‌ها به‌صورت جداگانه</string>
+    <string name="channel_merge_auto_title">ادغام اتوماتیک</string>
+    <string name="channel_merge_auto_desc">شروع خودکار با بالاترین کیفیت</string>
+    <string name="channel_merge_manual_title">ادغام دستی</string>
+    <string name="channel_merge_manual_desc">انتخاب کیفیت توسط کاربر هنگام باز کردن کانال</string>
+    <string name="channel_merged_badge_format">%1$d×</string>
+    <string name="quality_picker_title">انتخاب کیفیت</string>
+    <string name="quality_standard_label">استاندارد</string>
+    <string name="quality_highest_badge">بالاترین</string>
 </resources>

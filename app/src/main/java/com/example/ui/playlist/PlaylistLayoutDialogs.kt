@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Star
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +61,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.Channel
+import com.example.model.ChannelMergeMode
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.HiddenCategoryItem
 import com.example.model.HiddenChannelItem
@@ -350,6 +353,8 @@ fun MoveToCategoryDialog(
 
 @Composable
 fun PlaylistLayoutSettingsDialog(
+    channelMergeMode: ChannelMergeMode = ChannelMergeMode.OFF,
+    onSelectChannelMergeMode: (ChannelMergeMode) -> Unit = {},
     hiddenCategories: List<HiddenCategoryItem>,
     hiddenChannels: List<HiddenChannelItem>,
     hasCustomLayout: Boolean,
@@ -414,9 +419,57 @@ fun PlaylistLayoutSettingsDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
+                        .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    item(key = "__channel_merge_section__") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Layers,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.channel_merge_section_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            ChannelMergeOptionRow(
+                                title = stringResource(R.string.channel_merge_off_title),
+                                description = stringResource(R.string.channel_merge_off_desc),
+                                selected = channelMergeMode == ChannelMergeMode.OFF,
+                                onClick = { onSelectChannelMergeMode(ChannelMergeMode.OFF) },
+                                testTag = "merge_mode_off_option",
+                            )
+                            ChannelMergeOptionRow(
+                                title = stringResource(R.string.channel_merge_auto_title),
+                                description = stringResource(R.string.channel_merge_auto_desc),
+                                selected = channelMergeMode == ChannelMergeMode.AUTO_HIGHEST,
+                                onClick = { onSelectChannelMergeMode(ChannelMergeMode.AUTO_HIGHEST) },
+                                testTag = "merge_mode_auto_option",
+                            )
+                            ChannelMergeOptionRow(
+                                title = stringResource(R.string.channel_merge_manual_title),
+                                description = stringResource(R.string.channel_merge_manual_desc),
+                                selected = channelMergeMode == ChannelMergeMode.MANUAL,
+                                onClick = { onSelectChannelMergeMode(ChannelMergeMode.MANUAL) },
+                                testTag = "merge_mode_manual_option",
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
+                    }
+
                     if (hiddenCategories.isEmpty() && hiddenChannels.isEmpty()) {
                         item(key = "__empty_hidden__") {
                             Surface(
@@ -750,6 +803,68 @@ private fun HiddenItemRow(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(text = stringResource(R.string.layout_show_item))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelMergeOptionRow(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.015f)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            },
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onClick,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

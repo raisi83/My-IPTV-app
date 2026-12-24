@@ -61,6 +61,7 @@ import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.HomeSection
 import com.example.model.MoveTarget
 import com.example.model.PlaylistUiState
+import com.example.model.matchesFavorite
 import com.example.ui.vod.HomeSectionBar
 import kotlinx.coroutines.delay
 
@@ -110,7 +111,7 @@ internal fun PhoneLoadedChannelsView(
         onCancelMove()
     }
     val favoriteChannels = remember(loaded.channels, favoriteStreamUrls) {
-        loaded.channels.filter { it.streamUrl in favoriteStreamUrls }
+        loaded.channels.filter { it.matchesFavorite(favoriteStreamUrls) }
     }
     val visibleGroups = remember(loaded.groups, favoriteChannels, selectedGroup, searchQuery) {
         val query = searchQuery.trim()
@@ -352,7 +353,7 @@ internal fun PhoneLoadedChannelsView(
             LivePreviewPane(
                 channel = previewChannel,
                 epgNowNext = previewEpg,
-                isFavorite = previewChannel?.let { it.streamUrl in favoriteStreamUrls } == true,
+                isFavorite = previewChannel?.matchesFavorite(favoriteStreamUrls) == true,
                 isCompactPhone = true,
                 onWatchFullscreen = onChannelClick,
                 onDisablePreview = onToggleLivePreview,
@@ -461,7 +462,7 @@ internal fun PhoneLoadedChannelsView(
                                 focusRequester = if (attachFocusRequester) targetChannelRequester else null,
                                 isLastWatched = isTarget,
                                 isPreviewing = livePreviewEnabled && channel.id == previewChannel?.id,
-                                isFavorite = channel.streamUrl in favoriteStreamUrls,
+                                isFavorite = channel.matchesFavorite(favoriteStreamUrls),
                                 onToggleFavorite = { onToggleFavorite(channel) },
                                 onPreviewClick = {
                                     previewChannelId = channel.id

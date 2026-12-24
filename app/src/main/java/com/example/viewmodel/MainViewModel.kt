@@ -5,6 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.model.AppLanguage
 import com.example.model.Channel
+import com.example.model.ChannelGroup
+import com.example.model.ChannelMergeMode
+import com.example.model.ChannelQualityVariant
 import com.example.model.EpgErrorKind
 import com.example.model.EpgSourceKind
 import com.example.model.EpgUiState
@@ -18,10 +21,13 @@ import com.example.model.PlaylistLoadResult
 import com.example.model.PlaylistUiState
 import com.example.model.XtreamAuthErrorKind
 import com.example.model.XtreamCredentials
+import com.example.model.matchesFavorite
+import com.example.model.withSelectedVariant
 import com.example.network.EpgLoadResult
 import com.example.network.EpgRepository
 import com.example.network.PlaylistRepository
 import com.example.network.XtreamApiClient
+import com.example.parser.ChannelMerger
 import com.example.parser.M3uParser
 import com.example.storage.EpgCacheStore
 import com.example.storage.LocaleHelper
@@ -77,10 +83,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val savedUrl = repository.lastPlaylistUrlFlow.first()
             val savedManualEpgUrl = preferences.manualEpgUrl.first()
             val savedMode = preferences.lastSourceMode.first()
+            val savedMergeMode = preferences.channelMergeMode.first()
             val savedXtream = withContext(Dispatchers.IO) { xtreamStore.load() }
             _uiState.update { state ->
                 state.copy(
                     sourceMode = savedMode,
+                    channelMergeMode = savedMergeMode,
                     lastSavedUrl = savedUrl,
                     manualEpgUrl = savedManualEpgUrl,
                     manualEpgUrlInput = savedManualEpgUrl,
@@ -118,14 +126,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .map { (it.playlistState as? PlaylistUiState.Loaded)?.channels }
                 .distinctUntilChanged()
             combine(preferences.favoriteStreamUrls, loadedChannels) { keys, channels ->
-                channels.orEmpty()
-                    .filter { preferences.favoriteKey(it.streamUrl) in keys }
-                    .map { it.streamUrl }
-                    .toSet()
+                buildSet {
+                    channels.orEmpty().forEach { channel ->
+                        if (preferences.favoriteKey(channel.streamUrl) in keys) {
+                            add(channel.streamUrl)
+                        }
+                        channel.qualityVariants.forEach { variant ->
+                            if (preferences.favoriteKey(variant.channel.streamUrl) in keys) {
+                                add(variant.channel.streamUrl)
+                            }
+                        }
+                    }
+                }
             }.flowOn(Dispatchers.Default).collect { favorites ->
                 _uiState.update { state ->
                     val loaded = state.playlistState as? PlaylistUiState.Loaded
-                    val hasAnyFavorite = loaded?.channels?.any { it.streamUrl in favorites } == true
+                    val hasAnyFavorite = loaded?.channels?.any { it.matchesFavorite(favorites) } == true
                     val nextSelectedGroup = if (loaded != null && state.selectedGroup == FAVORITES_GROUP_KEY && !hasAnyFavorite) {
                         null
                     } else {
@@ -268,8 +284,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val loadedLayout = withContext(Dispatchers.IO) {
                         layoutStore.load(playlistKey)
                     }
-                    val applied = withContext(Dispatchers.Default) {
-                        loadedLayout.applyTo(result.channels, preferences::favoriteKey)
+                    val mergeMode = _uiState.value.channelMergeMode
+                    val (applied, mergedGroups, mergedChannels) = withContext(Dispatchers.Default) {
+                        val layoutApplied = loadedLayout.applyTo(result.channels, preferences::favoriteKey)
+                        val groups = ChannelMerger.mergeGroups(layoutApplied.visibleGroups, mergeMode)
+                        val channels = groups.flatMap { it.channels }
+                        Triple(layoutApplied, groups, channels)
                     }
                     currentPlaylistKey = playlistKey
                     rawChannels = result.channels
@@ -298,8 +318,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             moveToCategoryTarget = null,
                             playlistState = PlaylistUiState.Loaded(
                                 playlistUrl = result.playlistUrl,
-                                channels = applied.visibleChannels,
-                                groups = applied.visibleGroups,
+                                channels = mergedChannels,
+                                groups = mergedGroups,
                                 epgUrl = result.epgUrl,
                             ),
                         )
@@ -405,8 +425,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val loadedLayout = withContext(Dispatchers.IO) {
                         layoutStore.load(playlistKey)
                     }
-                    val applied = withContext(Dispatchers.Default) {
-                        loadedLayout.applyTo(result.channels, preferences::favoriteKey)
+                    val mergeMode = _uiState.value.channelMergeMode
+                    val (applied, mergedGroups, mergedChannels) = withContext(Dispatchers.Default) {
+                        val layoutApplied = loadedLayout.applyTo(result.channels, preferences::favoriteKey)
+                        val groups = ChannelMerger.mergeGroups(layoutApplied.visibleGroups, mergeMode)
+                        val channels = groups.flatMap { it.channels }
+                        Triple(layoutApplied, groups, channels)
                     }
                     currentPlaylistKey = playlistKey
                     rawChannels = result.channels
@@ -434,8 +458,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             moveToCategoryTarget = null,
                             playlistState = PlaylistUiState.Loaded(
                                 playlistUrl = result.playlistUrl,
-                                channels = applied.visibleChannels,
-                                groups = applied.visibleGroups,
+                                channels = mergedChannels,
+                                groups = mergedGroups,
                                 epgUrl = result.epgUrl,
                             ),
                         )
@@ -684,8 +708,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleFavorite(channel: Channel) {
+        val currentFavs = _uiState.value.favoriteStreamUrls
+        val matchedUrls = buildList {
+            if (channel.streamUrl in currentFavs) add(channel.streamUrl)
+            channel.qualityVariants.forEach { variant ->
+                if (variant.channel.streamUrl in currentFavs && variant.channel.streamUrl !in this) {
+                    add(variant.channel.streamUrl)
+                }
+            }
+        }
         viewModelScope.launch {
-            preferences.toggleFavorite(channel.streamUrl)
+            if (matchedUrls.isEmpty()) {
+                preferences.toggleFavorite(channel.streamUrl)
+            } else {
+                matchedUrls.forEach { preferences.toggleFavorite(it) }
+            }
         }
     }
 
@@ -911,6 +948,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showLayoutSettingsDialog = false) }
     }
 
+    fun setChannelMergeMode(mode: ChannelMergeMode) {
+        if (_uiState.value.channelMergeMode == mode) return
+        viewModelScope.launch {
+            preferences.saveChannelMergeMode(mode)
+        }
+        _uiState.update {
+            it.copy(
+                channelMergeMode = mode,
+                manualQualityTarget = null,
+            )
+        }
+        if (rawChannels.isNotEmpty()) {
+            applyCurrentLayout()
+        }
+    }
+
     fun resetPlaylistLayout() {
         val key = currentPlaylistKey
         moveOriginalLayout = null
@@ -933,6 +986,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun applyCurrentLayout(extraTransform: (MainUiState) -> MainUiState = { it }) {
         val applied = currentLayout.applyTo(rawChannels, preferences::favoriteKey)
+        val mergeMode = _uiState.value.channelMergeMode
+        val mergedGroups: List<ChannelGroup> = ChannelMerger.mergeGroups(applied.visibleGroups, mergeMode)
+        val mergedChannels: List<Channel> = mergedGroups.flatMap { it.channels }
         _uiState.update { state ->
             val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return@update extraTransform(state)
             val nextSelectedGroup = when {
@@ -948,8 +1004,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 hiddenChannels = applied.hiddenChannels,
                 hasCustomLayout = currentLayout.isCustomized,
                 playlistState = loaded.copy(
-                    channels = applied.visibleChannels,
-                    groups = applied.visibleGroups,
+                    channels = mergedChannels,
+                    groups = mergedGroups,
                 ),
             )
             extraTransform(updated)
@@ -964,12 +1020,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openChannel(channel: Channel) {
+        val mergeMode = _uiState.value.channelMergeMode
+        if (mergeMode == ChannelMergeMode.MANUAL && channel.qualityVariants.size >= 2) {
+            _uiState.update {
+                it.copy(
+                    manualQualityTarget = channel,
+                    lastFocusedChannelId = channel.id,
+                )
+            }
+            return
+        }
         _uiState.update {
             it.copy(
                 activeChannel = channel,
+                manualQualityTarget = null,
                 lastFocusedChannelId = channel.id,
                 restoreChannelFocus = false,
             )
+        }
+    }
+
+    fun selectQualityAndPlay(channel: Channel, variant: ChannelQualityVariant) {
+        val selected = channel.withSelectedVariant(variant)
+        _uiState.update {
+            it.copy(
+                activeChannel = selected,
+                manualQualityTarget = null,
+                lastFocusedChannelId = channel.id,
+                restoreChannelFocus = false,
+            )
+        }
+    }
+
+    fun dismissManualQualityDialog() {
+        _uiState.update { it.copy(manualQualityTarget = null) }
+    }
+
+    fun switchActiveChannelQuality(variant: ChannelQualityVariant) {
+        _uiState.update { state ->
+            val current = state.activeChannel ?: return@update state
+            state.copy(activeChannel = current.withSelectedVariant(variant))
         }
     }
 
@@ -1040,7 +1130,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return channels.filter { channel ->
                 val matchesGroup = when (selectedGroup) {
                     null -> true
-                    FAVORITES_GROUP_KEY -> channel.streamUrl in favoriteStreamUrls
+                    FAVORITES_GROUP_KEY -> channel.matchesFavorite(favoriteStreamUrls)
                     else -> channel.groupTitle == selectedGroup
                 }
                 val matchesQuery = query.isEmpty() ||

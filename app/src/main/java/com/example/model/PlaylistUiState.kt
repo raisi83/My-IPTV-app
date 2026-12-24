@@ -67,4 +67,6 @@ data class MainUiState(
     val channelMenuTarget: Channel? = null,
     val categoryMenuTarget: String? = null,
     val moveToCategoryTarget: Channel? = null,
+    val channelMergeMode: ChannelMergeMode = ChannelMergeMode.OFF,
+    val manualQualityTarget: Channel? = null,
 )

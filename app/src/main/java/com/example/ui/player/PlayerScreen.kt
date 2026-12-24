@@ -71,10 +71,13 @@ import com.example.ui.playlist.dpadIconFocusRing
 import com.example.R
 import com.example.model.BufferMode
 import com.example.model.Channel
+import com.example.model.ChannelQualityVariant
 import com.example.model.EpgNowNext
 import com.example.model.PlaybackStatus
 import com.example.model.VideoResizeMode
+import com.example.model.activeQualityLabel
 import com.example.player.PlayerController
+import com.example.ui.playlist.ChannelQualityDialog
 import com.example.ui.playlist.rememberIsTvDevice
 import kotlinx.coroutines.delay
 
@@ -92,6 +95,7 @@ fun PlayerScreen(
     epgNowNext: EpgNowNext? = null,
     onOpenMultiView: (() -> Unit)? = null,
     onOpenCatchup: (() -> Unit)? = null,
+    onSelectQualityVariant: (ChannelQualityVariant) -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -113,6 +117,7 @@ fun PlayerScreen(
     var resizeMode by remember { mutableStateOf(VideoResizeMode.FIT) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSeconds by remember { mutableLongStateOf(0L) }
@@ -195,8 +200,8 @@ fun PlayerScreen(
         }
     }
 
-    // Prepare selected channel whenever the user taps/zaps to a new channel
-    LaunchedEffect(channel.id) {
+    // Prepare selected channel whenever the user taps/zaps to a new channel or switches quality
+    LaunchedEffect(channel.id, channel.streamUrl) {
         controlsVisible = true
         interactionTick++
         val player = controller.ensurePlayer()
@@ -220,8 +225,8 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls while playing smoothly
-    LaunchedEffect(controlsVisible, showBufferDialog, showSleepDialog, playbackStatus, interactionTick) {
-        if (controlsVisible && !showBufferDialog && !showSleepDialog && playbackStatus is PlaybackStatus.Playing) {
+    LaunchedEffect(controlsVisible, showBufferDialog, showQualityDialog, showSleepDialog, playbackStatus, interactionTick) {
+        if (controlsVisible && !showBufferDialog && !showQualityDialog && !showSleepDialog && playbackStatus is PlaybackStatus.Playing) {
             delay(4_000L)
             controlsVisible = false
         }
@@ -428,6 +433,15 @@ fun PlayerScreen(
                 onEnterPip = { enterPlayerPip(activity) },
                 onOpenMultiView = onOpenMultiView,
                 onOpenCatchup = onOpenCatchup,
+                activeQualityLabel = if (channel.qualityVariants.size >= 2) channel.activeQualityLabel() else null,
+                onOpenQualityDialog = if (channel.qualityVariants.size >= 2) {
+                    {
+                        interactionTick++
+                        showQualityDialog = true
+                    }
+                } else {
+                    null
+                },
                 epgNowNext = epgNowNext,
                 playbackStatus = playbackStatus,
                 isMuted = isMuted,
@@ -481,6 +495,22 @@ fun PlayerScreen(
                 },
                 onDismiss = {
                     showBufferDialog = false
+                    interactionTick++
+                },
+            )
+        }
+
+        if (showQualityDialog && channel.qualityVariants.size >= 2) {
+            ChannelQualityDialog(
+                channel = channel,
+                currentStreamUrl = channel.streamUrl,
+                onSelectVariant = { variant ->
+                    showQualityDialog = false
+                    interactionTick++
+                    onSelectQualityVariant(variant)
+                },
+                onDismiss = {
+                    showQualityDialog = false
                     interactionTick++
                 },
             )

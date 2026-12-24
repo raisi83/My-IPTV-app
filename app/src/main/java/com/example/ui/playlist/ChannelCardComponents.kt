@@ -354,6 +354,25 @@ fun ChannelRowCard(
                         )
                     }
                     StreamTypeBadge(streamType = channel.streamType)
+                    if (channel.qualityVariants.size >= 2) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.channel_merged_badge_format,
+                                    channel.qualityVariants.size,
+                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textDirection = TextDirection.Ltr,
+                                ),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     if (isHttp) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,

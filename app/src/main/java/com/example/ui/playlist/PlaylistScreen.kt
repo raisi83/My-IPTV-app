@@ -35,10 +35,13 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.Channel
+import com.example.model.ChannelMergeMode
+import com.example.model.ChannelQualityVariant
 import com.example.model.HomeSection
 import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
 import com.example.model.PlaylistUiState
+import com.example.model.matchesFavorite
 import kotlinx.coroutines.launch
 
 @Composable
@@ -97,6 +100,9 @@ fun PlaylistScreen(
     onUnhideCategory: (String) -> Unit,
     onOpenLayoutSettingsDialog: () -> Unit,
     onDismissLayoutSettingsDialog: () -> Unit,
+    onSelectChannelMergeMode: (ChannelMergeMode) -> Unit = {},
+    onSelectManualQuality: (Channel, ChannelQualityVariant) -> Unit = { _, _ -> },
+    onDismissManualQualityDialog: () -> Unit = {},
     onResetPlaylistLayout: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
@@ -130,7 +136,7 @@ fun PlaylistScreen(
     } ?: channel.name
 
     fun handleToggleFavorite(channel: Channel) {
-        val wasFavorite = channel.streamUrl in state.favoriteStreamUrls
+        val wasFavorite = channel.matchesFavorite(state.favoriteStreamUrls)
         onToggleFavorite(channel)
         val message = context.getString(
             if (wasFavorite) R.string.favorite_removed else R.string.favorite_added,
@@ -224,7 +230,7 @@ fun PlaylistScreen(
             }
 
             state.channelMenuTarget?.let { channel ->
-                val isFav = channel.streamUrl in state.favoriteStreamUrls
+                val isFav = channel.matchesFavorite(state.favoriteStreamUrls)
                 val canMoveToCategory = state.visibleCategories.size > 1
                 ChannelActionsDialog(
                     channel = channel,
@@ -275,8 +281,20 @@ fun PlaylistScreen(
                 )
             }
 
+            state.manualQualityTarget?.let { channel ->
+                ChannelQualityDialog(
+                    channel = channel,
+                    onSelectVariant = { variant ->
+                        onSelectManualQuality(channel, variant)
+                    },
+                    onDismiss = onDismissManualQualityDialog,
+                )
+            }
+
             if (state.showLayoutSettingsDialog) {
                 PlaylistLayoutSettingsDialog(
+                    channelMergeMode = state.channelMergeMode,
+                    onSelectChannelMergeMode = onSelectChannelMergeMode,
                     hiddenCategories = state.hiddenCategories,
                     hiddenChannels = state.hiddenChannels,
                     hasCustomLayout = state.hasCustomLayout,
@@ -320,7 +338,7 @@ fun PlaylistScreen(
                             nowEpochMs = nowEpochMs,
                             lastFocusedChannelId = state.lastFocusedChannelId,
                             restoreChannelFocus = state.restoreChannelFocus,
-                            hasCustomLayout = state.hasCustomLayout,
+                            hasCustomLayout = state.hasCustomLayout || state.channelMergeMode != ChannelMergeMode.OFF,
                             hiddenCount = state.hiddenCategories.size + state.hiddenChannels.size,
                             activeMoveTarget = state.activeMoveTarget,
                             activeSection = activeSection,
@@ -369,7 +387,7 @@ fun PlaylistScreen(
                                     nowEpochMs = nowEpochMs,
                                     lastFocusedChannelId = state.lastFocusedChannelId,
                                     restoreChannelFocus = state.restoreChannelFocus,
-                                    hasCustomLayout = state.hasCustomLayout,
+                                    hasCustomLayout = state.hasCustomLayout || state.channelMergeMode != ChannelMergeMode.OFF,
                                     hiddenCount = state.hiddenCategories.size + state.hiddenChannels.size,
                                     activeMoveTarget = state.activeMoveTarget,
                                     activeSection = activeSection,

@@ -62,6 +62,7 @@ import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.HomeSection
 import com.example.model.MoveTarget
 import com.example.model.PlaylistUiState
+import com.example.model.matchesFavorite
 import com.example.ui.vod.HomeSectionBar
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
@@ -116,7 +117,7 @@ internal fun TvLoadedChannelsView(
     }
 
     val favoriteCount = remember(loaded.channels, favoriteStreamUrls) {
-        loaded.channels.count { it.streamUrl in favoriteStreamUrls }
+        loaded.channels.count { it.matchesFavorite(favoriteStreamUrls) }
     }
     val visibleChannels = remember(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls) {
         MainViewModel.filteredChannels(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls)
@@ -537,7 +538,7 @@ internal fun TvLoadedChannelsView(
                                     },
                                     isLastWatched = isTarget,
                                     isPreviewing = livePreviewEnabled && channel.id == activePreviewChannel?.id,
-                                    isFavorite = channel.streamUrl in favoriteStreamUrls,
+                                    isFavorite = channel.matchesFavorite(favoriteStreamUrls),
                                     onToggleFavorite = { onToggleFavorite(channel) },
                                     onFocusChannel = {
                                         if (livePreviewEnabled) {
@@ -571,7 +572,7 @@ internal fun TvLoadedChannelsView(
                 LivePreviewPane(
                     channel = activePreviewChannel,
                     epgNowNext = previewEpg,
-                    isFavorite = activePreviewChannel?.let { it.streamUrl in favoriteStreamUrls } == true,
+                    isFavorite = activePreviewChannel?.matchesFavorite(favoriteStreamUrls) == true,
                     isCompactPhone = false,
                     onWatchFullscreen = onChannelClick,
                     onDisablePreview = onToggleLivePreview,

@@ -199,6 +199,7 @@ fun MyIptvApp(
                     epgNowNext = activeEpg,
                     onOpenMultiView = multiViewOpener,
                     onOpenCatchup = catchupOpener,
+                    onSelectQualityVariant = viewModel::switchActiveChannelQuality,
                 )
             } else PlayerScreen(
                 channel = activeChannel,
@@ -212,6 +213,7 @@ fun MyIptvApp(
                 epgNowNext = activeEpg,
                 onOpenMultiView = multiViewOpener,
                 onOpenCatchup = catchupOpener,
+                onSelectQualityVariant = viewModel::switchActiveChannelQuality,
             )
         }
         val dialogCh = catchupDialogChannel
@@ -404,6 +406,9 @@ fun MyIptvApp(
             onUnhideCategory = viewModel::unhideCategory,
             onOpenLayoutSettingsDialog = viewModel::openLayoutSettingsDialog,
             onDismissLayoutSettingsDialog = viewModel::dismissLayoutSettingsDialog,
+            onSelectChannelMergeMode = viewModel::setChannelMergeMode,
+            onSelectManualQuality = viewModel::selectQualityAndPlay,
+            onDismissManualQualityDialog = viewModel::dismissManualQualityDialog,
             onResetPlaylistLayout = viewModel::resetPlaylistLayout,
             onChannelFocusRestored = viewModel::onChannelFocusRestored,
         )

@@ -53,9 +53,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.model.BufferMode
 import com.example.model.Channel
+import com.example.model.ChannelQualityVariant
 import com.example.model.EpgNowNext
+import com.example.model.activeQualityLabel
+import com.example.parser.ChannelMerger
 import com.example.player.MpvController
 import com.example.player.MpvStatus
+import com.example.ui.playlist.ChannelQualityDialog
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.dpadIconFocusRing
 import kotlinx.coroutines.delay
@@ -73,6 +77,7 @@ fun MpvPlayerScreen(
     epgNowNext: EpgNowNext? = null,
     onOpenMultiView: (() -> Unit)? = null,
     onOpenCatchup: (() -> Unit)? = null,
+    onSelectQualityVariant: (ChannelQualityVariant) -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -86,6 +91,7 @@ fun MpvPlayerScreen(
     var rootFocused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSeconds by remember { mutableStateOf(0L) }
@@ -138,13 +144,13 @@ fun MpvPlayerScreen(
         }
     }
 
-    LaunchedEffect(channel.id) {
+    LaunchedEffect(channel.id, channel.streamUrl) {
         showControls()
         controller.play(channel.streamUrl)
     }
 
-    LaunchedEffect(tick, showBufferDialog, controller.status, controller.paused) {
-        if (!showBufferDialog && controller.status == MpvStatus.PLAYING && !controller.paused) {
+    LaunchedEffect(tick, showBufferDialog, showQualityDialog, showSleepDialog, controller.status, controller.paused) {
+        if (!showBufferDialog && !showQualityDialog && !showSleepDialog && controller.status == MpvStatus.PLAYING && !controller.paused) {
             delay(4_000L)
             controlsVisible = false
         }
@@ -285,6 +291,22 @@ fun MpvPlayerScreen(
                         Text(text = "PiP")
                     }
                 }
+                if (channel.qualityVariants.size >= 2) {
+                    val activeLabel = channel.activeQualityLabel()
+                    val badgeText = if (activeLabel == ChannelMerger.STANDARD_QUALITY_LABEL) {
+                        stringResource(R.string.quality_standard_label)
+                    } else {
+                        activeLabel.orEmpty()
+                    }
+                    Button(
+                        onClick = { showQualityDialog = true; showControls() },
+                        modifier = Modifier
+                            .dpadIconFocusRing()
+                            .testTag("player_quality_button"),
+                    ) {
+                        Text(text = badgeText)
+                    }
+                }
                 Button(
                     onClick = { showBufferDialog = true; showControls() },
                     modifier = Modifier
@@ -321,6 +343,22 @@ fun MpvPlayerScreen(
                 },
                 onDismiss = {
                     showBufferDialog = false
+                    showControls()
+                },
+            )
+        }
+
+        if (showQualityDialog && channel.qualityVariants.size >= 2) {
+            ChannelQualityDialog(
+                channel = channel,
+                currentStreamUrl = channel.streamUrl,
+                onSelectVariant = { variant ->
+                    showQualityDialog = false
+                    showControls()
+                    onSelectQualityVariant(variant)
+                },
+                onDismiss = {
+                    showQualityDialog = false
                     showControls()
                 },
             )
