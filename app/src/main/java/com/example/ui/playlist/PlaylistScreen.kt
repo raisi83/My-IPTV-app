@@ -104,6 +104,14 @@ fun PlaylistScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var channelMenuFromFavorites by remember { mutableStateOf(false) }
+    val enginePrefs = remember(context) { context.getSharedPreferences("player_engine", Context.MODE_PRIVATE) }
+    var livePreviewEnabled by remember {
+        mutableStateOf(enginePrefs.getBoolean("live_preview_enabled", true))
+    }
+    fun setLivePreviewEnabled(enabled: Boolean) {
+        livePreviewEnabled = enabled
+        enginePrefs.edit().putBoolean("live_preview_enabled", enabled).apply()
+    }
 
     fun showMessage(message: String) {
         coroutineScope.launch {
@@ -150,12 +158,13 @@ fun PlaylistScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.radialGradient(
+                    Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f),
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.16f),
                             MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.surfaceContainerLowest,
                         ),
-                        radius = 1400f,
                     )
                 )
                 .padding(innerPadding)
@@ -314,6 +323,8 @@ fun PlaylistScreen(
                             activeMoveTarget = state.activeMoveTarget,
                             activeSection = activeSection,
                             showHomeSections = showHomeSections,
+                            livePreviewEnabled = livePreviewEnabled,
+                            onToggleLivePreview = { setLivePreviewEnabled(!livePreviewEnabled) },
                             onSelectSection = onSelectSection,
                             onReload = onReload,
                             onOpenEpgDialog = onOpenEpgDialog,
@@ -358,6 +369,8 @@ fun PlaylistScreen(
                                     activeMoveTarget = state.activeMoveTarget,
                                     activeSection = activeSection,
                                     showHomeSections = showHomeSections,
+                                    livePreviewEnabled = livePreviewEnabled,
+                                    onToggleLivePreview = { setLivePreviewEnabled(!livePreviewEnabled) },
                                     onSelectSection = onSelectSection,
                                     onReload = onReload,
                                     onOpenEpgDialog = onOpenEpgDialog,

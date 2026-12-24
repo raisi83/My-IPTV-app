@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -38,7 +40,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +86,8 @@ internal fun TvLoadedChannelsView(
     activeMoveTarget: MoveTarget?,
     activeSection: HomeSection = HomeSection.LIVE,
     showHomeSections: Boolean = false,
+    livePreviewEnabled: Boolean = true,
+    onToggleLivePreview: () -> Unit = {},
     onSelectSection: (HomeSection) -> Unit = {},
     onReload: () -> Unit,
     onOpenEpgDialog: () -> Unit,
@@ -115,8 +122,37 @@ internal fun TvLoadedChannelsView(
     val targetChannelRequester = remember { FocusRequester() }
     val moveChannelRequester = remember { FocusRequester() }
     val moveCategoryRequester = remember { FocusRequester() }
-    val horizontalPad = if (isTvDevice) 28.dp else 16.dp
-    val verticalPad = if (isTvDevice) 20.dp else 12.dp
+    val horizontalPad = if (isTvDevice) 24.dp else 14.dp
+    val verticalPad = if (isTvDevice) 18.dp else 10.dp
+
+    // Debounced live preview state driven by D-pad focus (or initial last-watched / first channel)
+    var pendingPreviewChannelId by remember { mutableStateOf<String?>(lastFocusedChannelId) }
+    var activePreviewChannelId by remember { mutableStateOf<String?>(lastFocusedChannelId) }
+
+    LaunchedEffect(visibleChannels, livePreviewEnabled) {
+        if (!livePreviewEnabled) return@LaunchedEffect
+        val validCurrent = activePreviewChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
+        if (validCurrent == null) {
+            val fallback = lastFocusedChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
+                ?: visibleChannels.firstOrNull()?.id
+            pendingPreviewChannelId = fallback
+            activePreviewChannelId = fallback
+        }
+    }
+
+    LaunchedEffect(pendingPreviewChannelId, livePreviewEnabled) {
+        if (!livePreviewEnabled) return@LaunchedEffect
+        val targetId = pendingPreviewChannelId ?: return@LaunchedEffect
+        if (targetId == activePreviewChannelId) return@LaunchedEffect
+        delay(600L)
+        activePreviewChannelId = targetId
+    }
+
+    val activePreviewChannel = remember(visibleChannels, loaded.channels, activePreviewChannelId, livePreviewEnabled) {
+        if (!livePreviewEnabled) null
+        else visibleChannels.firstOrNull { it.id == activePreviewChannelId }
+            ?: loaded.channels.firstOrNull { it.id == activePreviewChannelId }
+    }
 
     LaunchedEffect(restoreChannelFocus, lastFocusedChannelId, visibleChannels) {
         if (restoreChannelFocus && lastFocusedChannelId != null) {
@@ -182,13 +218,21 @@ internal fun TvLoadedChannelsView(
                     modifier = Modifier.size(22.dp),
                 )
             }
-            Column(modifier = Modifier.widthIn(min = 120.dp, max = 220.dp)) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                )
+            Column(modifier = Modifier.widthIn(min = 128.dp, max = 230.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                    )
+                    LiveOnAirPill(
+                        isPulsing = !livePreviewEnabled || activePreviewChannel != null,
+                    )
+                }
                 Text(
                     text = "${stringResource(R.string.channels_count_format, loaded.channels.size)} • ${
                         stringResource(R.string.groups_count_format, loaded.groups.size)
@@ -243,6 +287,29 @@ internal fun TvLoadedChannelsView(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(text = stringResource(R.string.tv_edit_url_button), maxLines = 1)
+            }
+
+            IconButton(
+                onClick = onToggleLivePreview,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("toggle_preview_button"),
+            ) {
+                Icon(
+                    imageVector = if (livePreviewEnabled) {
+                        Icons.Rounded.Visibility
+                    } else {
+                        Icons.Rounded.VisibilityOff
+                    },
+                    contentDescription = stringResource(
+                        if (livePreviewEnabled) R.string.live_preview_hide else R.string.live_preview_show
+                    ),
+                    tint = if (livePreviewEnabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
             }
 
             IconButton(
@@ -311,21 +378,21 @@ internal fun TvLoadedChannelsView(
             )
         }
 
-        // Two-pane body: Groups left, Channels right
+        // Three-pane broadcast body: Groups left, Channels center, Live Preview right
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Left pane: Groups
             Surface(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .weight(0.32f)
-                    .widthIn(min = 200.dp, max = 300.dp),
+                    .weight(if (livePreviewEnabled) 0.24f else 0.30f)
+                    .widthIn(min = 176.dp, max = 260.dp),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -383,13 +450,13 @@ internal fun TvLoadedChannelsView(
                 }
             }
 
-            // Right pane: Channels
+            // Middle pane: Channels
             Surface(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .weight(0.68f),
+                    .weight(if (livePreviewEnabled) 0.42f else 0.70f),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.5f),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.56f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -450,8 +517,14 @@ internal fun TvLoadedChannelsView(
                                         else -> null
                                     },
                                     isLastWatched = isTarget,
+                                    isPreviewing = livePreviewEnabled && channel.id == activePreviewChannel?.id,
                                     isFavorite = channel.streamUrl in favoriteStreamUrls,
                                     onToggleFavorite = { onToggleFavorite(channel) },
+                                    onFocusChannel = {
+                                        if (livePreviewEnabled) {
+                                            pendingPreviewChannelId = channel.id
+                                        }
+                                    },
                                     onLongPressMenu = { onOpenChannelMenu(channel, fromFavorites) },
                                     isMoving = isMovingChannel,
                                     isTvDevice = isTvDevice,
@@ -467,6 +540,25 @@ internal fun TvLoadedChannelsView(
                         }
                     }
                 }
+            }
+
+            // Right pane: Embedded Live Video Preview
+            if (livePreviewEnabled) {
+                val previewEpg = remember(epgByChannelId, activePreviewChannel?.id, nowEpochMs) {
+                    activePreviewChannel?.let { EpgNowNext.compute(epgByChannelId[it.id], nowEpochMs) }
+                }
+                LivePreviewPane(
+                    channel = activePreviewChannel,
+                    epgNowNext = previewEpg,
+                    isFavorite = activePreviewChannel?.let { it.streamUrl in favoriteStreamUrls } == true,
+                    isCompactPhone = false,
+                    onWatchFullscreen = onChannelClick,
+                    onDisablePreview = onToggleLivePreview,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .weight(0.34f)
+                        .widthIn(min = 250.dp, max = 390.dp),
+                )
             }
         }
     }

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,8 +84,11 @@ fun ChannelRowCard(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     isLastWatched: Boolean = false,
+    isPreviewing: Boolean = false,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    onPreviewClick: (() -> Unit)? = null,
+    onFocusChannel: (() -> Unit)? = null,
     onLongPressMenu: (() -> Unit)? = null,
     isMoving: Boolean = false,
     isTvDevice: Boolean = false,
@@ -119,6 +123,7 @@ fun ChannelRowCard(
     val currentOnMoveDown by rememberUpdatedState(onMoveDown)
     val currentOnConfirmMove by rememberUpdatedState(onConfirmMove)
     val currentOnCancelMove by rememberUpdatedState(onCancelMove)
+    val currentOnFocusChannel by rememberUpdatedState(onFocusChannel)
     var okLongPressJob by remember { mutableStateOf<Job?>(null) }
     var okLongPressTriggered by remember { mutableStateOf(false) }
 
@@ -209,7 +214,9 @@ fun ChannelRowCard(
                 scaleOnFocus = if (isMoving) 1.01f else 1.02f,
                 onFocusChange = { focused ->
                     isFocused = focused
-                    if (!focused) {
+                    if (focused) {
+                        currentOnFocusChannel?.invoke()
+                    } else {
                         okLongPressJob?.cancel()
                         okLongPressJob = null
                         okLongPressTriggered = false
@@ -240,17 +247,19 @@ fun ChannelRowCard(
         color = when {
             isMoving -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
             isFocused -> MaterialTheme.colorScheme.surfaceContainerHighest
+            isPreviewing -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
             isLastWatched -> MaterialTheme.colorScheme.surfaceContainerHigh
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
+            else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
         },
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(
-            width = if (isMoving) 2.dp else 1.dp,
+            width = if (isMoving || isPreviewing) 1.5.dp else 1.dp,
             color = when {
                 isMoving -> MaterialTheme.colorScheme.primary
                 isFocused -> MaterialTheme.colorScheme.primary
-                isLastWatched -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                else -> MaterialTheme.colorScheme.outlineVariant
+                isPreviewing -> MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
+                isLastWatched -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
             },
         ),
     ) {
@@ -324,6 +333,12 @@ fun ChannelRowCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (isPreviewing) {
+                        LiveOnAirPill(
+                            label = stringResource(R.string.live_on_air_badge),
+                            isPulsing = true,
+                        )
+                    }
                     StreamTypeBadge(streamType = channel.streamType)
                     if (isHttp) {
                         Surface(
@@ -415,10 +430,30 @@ fun ChannelRowCard(
                     Icon(
                         imageVector = Icons.Rounded.Star,
                         contentDescription = stringResource(R.string.favorite_badge_cd),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
+                if (onPreviewClick != null && !isTvDevice) {
+                    IconButton(
+                        onClick = onPreviewClick,
+                        modifier = Modifier
+                            .dpadIconFocusRing()
+                            .testTag("channel_preview_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Visibility,
+                            contentDescription = stringResource(R.string.live_preview_channel_cd, channelDisplayName),
+                            tint = if (isPreviewing) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
 
                 Box(
@@ -426,10 +461,9 @@ fun ChannelRowCard(
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isFocused) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                            when {
+                                isFocused || isPreviewing -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                             }
                         ),
                     contentAlignment = Alignment.Center,
@@ -437,7 +471,7 @@ fun ChannelRowCard(
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        tint = if (isFocused) {
+                        tint = if (isFocused || isPreviewing) {
                             MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onPrimaryContainer

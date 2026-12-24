@@ -7,7 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val CinemaDarkColorScheme = darkColorScheme(
+private val AuroraBroadcastColorScheme = darkColorScheme(
     primary = SignalCyan,
     onPrimary = SignalCyanDark,
     primaryContainer = SignalCyanContainer,
@@ -40,10 +40,10 @@ private val CinemaDarkColorScheme = darkColorScheme(
 )
 
 private val MyIptvShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 
@@ -52,7 +52,7 @@ fun MyIptvTheme(
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
-        colorScheme = CinemaDarkColorScheme,
+        colorScheme = AuroraBroadcastColorScheme,
         typography = Typography,
         shapes = MyIptvShapes,
         content = content,

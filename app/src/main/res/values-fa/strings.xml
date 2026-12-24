@@ -200,4 +200,14 @@
     <string name="vod_next_episode_label">فصل %1$d قسمت %2$d</string>
     <string name="vod_play_next_episode">پخش قسمت بعدی</string>
     <string name="vod_playback_finished">پخش به پایان رسید</string>
+    <string name="live_on_air_badge">زنده</string>
+    <string name="live_preview_badge">پیش‌نمایش</string>
+    <string name="live_preview_show">نمایش پیش‌نمایش زنده</string>
+    <string name="live_preview_hide">پنهان کردن پیش‌نمایش</string>
+    <string name="live_preview_select_hint">برای پیش‌نمایش زنده روی یک شبکه بروید</string>
+    <string name="live_preview_unavailable">پیش‌نمایش برای این شبکه در دسترس نیست</string>
+    <string name="live_preview_fullscreen">تمام‌صفحه</string>
+    <string name="live_preview_watch_fullscreen">تماشای تمام‌صفحه</string>
+    <string name="live_preview_now">اکنون</string>
+    <string name="live_preview_channel_cd">پیش‌نمایش %1$s</string>
 </resources>

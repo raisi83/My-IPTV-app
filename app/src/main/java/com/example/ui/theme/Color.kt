@@ -2,38 +2,43 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Cinema Obsidian — Broadcast Dark Palette
-val ObsidianBackground = Color(0xFF0B0F17)
-val ObsidianSurface = Color(0xFF101622)
-val ObsidianSurfaceContainerLowest = Color(0xFF070A10)
-val ObsidianSurfaceContainerLow = Color(0xFF121826)
-val ObsidianSurfaceContainer = Color(0xFF171F30)
-val ObsidianSurfaceContainerHigh = Color(0xFF1E273B)
-val ObsidianSurfaceContainerHighest = Color(0xFF26314A)
+// Aurora Broadcast — Refined Midnight Cinema Dark Palette
+val ObsidianBackground = Color(0xFF070A11)
+val ObsidianSurface = Color(0xFF0C111B)
+val ObsidianSurfaceContainerLowest = Color(0xFF05070C)
+val ObsidianSurfaceContainerLow = Color(0xFF101724)
+val ObsidianSurfaceContainer = Color(0xFF161F31)
+val ObsidianSurfaceContainerHigh = Color(0xFF1D2940)
+val ObsidianSurfaceContainerHighest = Color(0xFF263552)
 
-val SignalCyan = Color(0xFF22D3EE)
-val SignalCyanDark = Color(0xFF083344)
-val SignalCyanContainer = Color(0xFF0E3A4C)
-val SignalCyanBright = Color(0xFF67E8F9)
+// Luminous Broadcast Teal primary accent
+val SignalCyan = Color(0xFF2FE6C8)
+val SignalCyanDark = Color(0xFF042B25)
+val SignalCyanContainer = Color(0xFF0B3B36)
+val SignalCyanBright = Color(0xFF88F8E5)
 
-val BroadcastIndigo = Color(0xFF818CF8)
-val BroadcastIndigoContainer = Color(0xFF1E2448)
+// Electric Periwinkle secondary accent
+val BroadcastIndigo = Color(0xFF8EA2FF)
+val BroadcastIndigoContainer = Color(0xFF1C2347)
 
-val SlateInk = Color(0xFFF1F5F9)
-val SlateMuted = Color(0xFF94A3B8)
-val SlateOutline = Color(0xFF334155)
-val SlateOutlineVariant = Color(0xFF1F2A3E)
+val SlateInk = Color(0xFFF3F6FC)
+val SlateMuted = Color(0xFF93A4BE)
+val SlateOutline = Color(0xFF314260)
+val SlateOutlineVariant = Color(0xFF1D293E)
 
-val LiveCoral = Color(0xFFFF5A5F)
-val LiveCoralContainer = Color(0xFF3F161C)
-val ErrorText = Color(0xFFFFB4AB)
-val AmberBadge = Color(0xFFFBBF24)
-val AmberContainer = Color(0xFF3B2B0B)
+// On-Air Crimson live & error accent
+val LiveCoral = Color(0xFFFF4D5E)
+val LiveCoralContainer = Color(0xFF3F131D)
+val ErrorText = Color(0xFFFFB3BC)
+
+// Cinema Gold accent for favorites & ratings
+val AmberBadge = Color(0xFFF5C451)
+val AmberContainer = Color(0xFF3A2B09)
 
 // Light scheme fallback tokens
 val LightBackground = Color(0xFFF6F8FC)
 val LightSurface = Color(0xFFFFFFFF)
 val LightSurfaceContainer = Color(0xFFEDF2F8)
-val LightPrimary = Color(0xFF0891B2)
+val LightPrimary = Color(0xFF0D9488)
 val LightOnBackground = Color(0xFF0F172A)
 val LightOutline = Color(0xFFCBD5E1)

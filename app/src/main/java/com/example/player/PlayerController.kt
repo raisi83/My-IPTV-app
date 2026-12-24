@@ -278,9 +278,12 @@ class PlayerController(
     }
 
     fun toggleMute() {
-        val nextMuted = !_isMuted.value
-        _isMuted.value = nextMuted
-        _exoPlayer?.volume = if (nextMuted) 0f else 1f
+        setMuted(!_isMuted.value)
+    }
+
+    fun setMuted(muted: Boolean) {
+        _isMuted.value = muted
+        _exoPlayer?.volume = if (muted) 0f else 1f
     }
 
     fun pauseForBackground() {

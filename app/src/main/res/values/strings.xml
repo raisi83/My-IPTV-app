@@ -200,4 +200,14 @@
     <string name="vod_next_episode_label">S%1$d E%2$d</string>
     <string name="vod_play_next_episode">Play next episode</string>
     <string name="vod_playback_finished">Playback finished</string>
+    <string name="live_on_air_badge">LIVE</string>
+    <string name="live_preview_badge">PREVIEW</string>
+    <string name="live_preview_show">Show live preview</string>
+    <string name="live_preview_hide">Hide live preview</string>
+    <string name="live_preview_select_hint">Select a channel to preview it live</string>
+    <string name="live_preview_unavailable">Preview unavailable for this channel</string>
+    <string name="live_preview_fullscreen">Full</string>
+    <string name="live_preview_watch_fullscreen">Watch fullscreen</string>
+    <string name="live_preview_now">NOW</string>
+    <string name="live_preview_channel_cd">Preview %1$s</string>
 </resources>

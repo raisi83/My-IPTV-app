@@ -1,8 +1,14 @@
 package com.example.ui.playlist
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,13 +31,18 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +80,8 @@ internal fun PhoneLoadedChannelsView(
     activeMoveTarget: MoveTarget?,
     activeSection: HomeSection = HomeSection.LIVE,
     showHomeSections: Boolean = false,
+    livePreviewEnabled: Boolean = true,
+    onToggleLivePreview: () -> Unit = {},
     onSelectSection: (HomeSection) -> Unit = {},
     onReload: () -> Unit,
     onOpenEpgDialog: () -> Unit,
@@ -124,6 +137,18 @@ internal fun PhoneLoadedChannelsView(
 
     val listState = rememberLazyListState()
     val targetChannelRequester = remember { FocusRequester() }
+    var previewChannelId by remember { mutableStateOf<String?>(lastFocusedChannelId) }
+
+    val previewChannel = remember(visibleGroups, loaded.channels, previewChannelId, lastFocusedChannelId, livePreviewEnabled) {
+        if (!livePreviewEnabled) return@remember null
+        val targetId = previewChannelId
+        if (targetId != null) {
+            loaded.channels.firstOrNull { it.id == targetId }
+        } else {
+            lastFocusedChannelId?.let { id -> loaded.channels.firstOrNull { it.id == id } }
+                ?: visibleGroups.firstOrNull()?.channels?.firstOrNull()
+        }
+    }
 
     LaunchedEffect(restoreChannelFocus, lastFocusedChannelId, visibleGroups) {
         if (restoreChannelFocus && lastFocusedChannelId != null) {
@@ -176,11 +201,20 @@ internal fun PhoneLoadedChannelsView(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                    )
+                    LiveOnAirPill(
+                        isPulsing = !livePreviewEnabled || previewChannel != null,
+                    )
+                }
                 Text(
                     text = "${stringResource(R.string.channels_count_format, loaded.channels.size)} • ${
                         stringResource(R.string.groups_count_format, loaded.groups.size)
@@ -189,6 +223,28 @@ internal fun PhoneLoadedChannelsView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(
+                onClick = onToggleLivePreview,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("toggle_preview_button"),
+            ) {
+                Icon(
+                    imageVector = if (livePreviewEnabled) {
+                        Icons.Rounded.Visibility
+                    } else {
+                        Icons.Rounded.VisibilityOff
+                    },
+                    contentDescription = stringResource(
+                        if (livePreviewEnabled) R.string.live_preview_hide else R.string.live_preview_show
+                    ),
+                    tint = if (livePreviewEnabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
             IconButton(
@@ -266,6 +322,27 @@ internal fun PhoneLoadedChannelsView(
                 activeSection = activeSection,
                 onSelectSection = onSelectSection,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = livePreviewEnabled && previewChannel != null,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            val previewEpg = remember(epgByChannelId, previewChannel?.id, nowEpochMs) {
+                previewChannel?.let { EpgNowNext.compute(epgByChannelId[it.id], nowEpochMs) }
+            }
+            LivePreviewPane(
+                channel = previewChannel,
+                epgNowNext = previewEpg,
+                isFavorite = previewChannel?.let { it.streamUrl in favoriteStreamUrls } == true,
+                isCompactPhone = true,
+                onWatchFullscreen = onChannelClick,
+                onDisablePreview = onToggleLivePreview,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
 
@@ -365,8 +442,15 @@ internal fun PhoneLoadedChannelsView(
                                 onClick = { onChannelClick(channel) },
                                 focusRequester = if (attachFocusRequester) targetChannelRequester else null,
                                 isLastWatched = isTarget,
+                                isPreviewing = livePreviewEnabled && channel.id == previewChannel?.id,
                                 isFavorite = channel.streamUrl in favoriteStreamUrls,
                                 onToggleFavorite = { onToggleFavorite(channel) },
+                                onPreviewClick = {
+                                    previewChannelId = channel.id
+                                    if (!livePreviewEnabled) {
+                                        onToggleLivePreview()
+                                    }
+                                },
                                 onLongPressMenu = { onOpenChannelMenu(channel, isFavGroup) },
                                 isMoving = isMovingChannel,
                                 isTvDevice = false,
