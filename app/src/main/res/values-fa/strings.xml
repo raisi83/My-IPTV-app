@@ -114,4 +114,5 @@
     <string name="xtream_error_empty_message">ورود انجام شد، اما هیچ شبکه زنده‌ای در این حساب وجود ندارد.</string>
     <string name="xtream_error_missing_fields_message">لطفاً یک نشانی سرور معتبر با http:// یا https:// همراه با نام کاربری و رمز عبور وارد کنید.</string>
     <string name="tv_xtream_edit_button">تغییر منبع</string>
+    <string name="http_warning">هشدار: اتصال http رمزنگاری نمی‌شود و دیگران در شبکه می‌توانند رمز شما را ببینند.</string>
 </resources>

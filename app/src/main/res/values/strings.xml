@@ -114,4 +114,5 @@
     <string name="xtream_error_empty_message">Signed in, but this account returned no live TV channels.</string>
     <string name="xtream_error_missing_fields_message">Enter a valid http:// or https:// server URL along with your username and password.</string>
     <string name="tv_xtream_edit_button">Change Source</string>
+    <string name="http_warning">Warning: http is not encrypted. Others on the network can see your password.</string>
 </resources>

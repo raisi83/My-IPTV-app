@@ -368,6 +368,17 @@ internal fun XtreamLoginFormFields(
                     fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
                     textDirection = TextDirection.Ltr,
                 ),
+                supportingText = if (serverUrl.trim().startsWith("http://", ignoreCase = true)) {
+                    {
+                        Text(
+                            text = stringResource(R.string.http_warning),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                        )
+                    }
+                } else {
+                    null
+                },
                 isError = isServerInvalid,
                 leadingIcon = {
                     Icon(

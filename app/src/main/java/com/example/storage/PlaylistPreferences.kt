@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.LoginSourceMode
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 private val Context.playlistDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -23,8 +25,8 @@ class PlaylistPreferences(private val context: Context) {
     private val favoriteStreamUrlsKey = stringSetPreferencesKey("favorite_stream_urls")
 
     val lastPlaylistUrl: Flow<String> = context.playlistDataStore.data.map { prefs ->
-        prefs[lastPlaylistUrlKey].orEmpty()
-    }
+        UrlCipher.decrypt(prefs[lastPlaylistUrlKey].orEmpty())
+    }.flowOn(Dispatchers.IO)
 
     val lastSourceMode: Flow<LoginSourceMode> = context.playlistDataStore.data.map { prefs ->
         LoginSourceMode.fromStorage(prefs[lastSourceModeKey])
@@ -36,7 +38,12 @@ class PlaylistPreferences(private val context: Context) {
 
     suspend fun saveLastPlaylistUrl(url: String) {
         context.playlistDataStore.edit { prefs ->
-            prefs[lastPlaylistUrlKey] = url.trim()
+            val encrypted = UrlCipher.encrypt(url.trim())
+            if (encrypted != null) {
+                prefs[lastPlaylistUrlKey] = encrypted
+            } else {
+                prefs.remove(lastPlaylistUrlKey)
+            }
         }
     }
 
@@ -58,6 +65,10 @@ class PlaylistPreferences(private val context: Context) {
     /** Replaces favorites saved by older versions as plain URLs with their hashes. */
     suspend fun migrateFavorites() {
         context.playlistDataStore.edit { prefs ->
+            val savedUrl = prefs[lastPlaylistUrlKey]
+            if (savedUrl != null && !savedUrl.startsWith(UrlCipher.PREFIX)) {
+                UrlCipher.encrypt(savedUrl)?.let { prefs[lastPlaylistUrlKey] = it }
+            }
             val current = prefs[favoriteStreamUrlsKey].orEmpty()
             if (current.any { !it.startsWith(KEY_PREFIX) }) {
                 prefs[favoriteStreamUrlsKey] = current.map {
