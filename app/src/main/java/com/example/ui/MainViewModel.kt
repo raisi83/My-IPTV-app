@@ -1,0 +1,230 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.Channel
+import com.example.data.M3uParser
+import com.example.data.PlaylistLoadResult
+import com.example.data.PlaylistPreferences
+import com.example.data.PlaylistRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val preferences = PlaylistPreferences(application.applicationContext)
+    private val repository = PlaylistRepository(preferences = preferences)
+
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private var loadJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val savedUrl = repository.lastPlaylistUrlFlow.first()
+            if (savedUrl.isNotBlank()) {
+                _uiState.update { state ->
+                    state.copy(
+                        lastSavedUrl = savedUrl,
+                        urlInput = if (state.urlInput.isBlank()) savedUrl else state.urlInput,
+                    )
+                }
+            }
+        }
+    }
+
+    fun onUrlInputChange(newUrl: String) {
+        _uiState.update { it.copy(urlInput = newUrl) }
+    }
+
+    fun clearUrlInput() {
+        _uiState.update { it.copy(urlInput = "") }
+    }
+
+    fun openChangeUrlSheet() {
+        _uiState.update { state ->
+            val currentLoadedUrl = (state.playlistState as? PlaylistUiState.Loaded)?.playlistUrl
+            state.copy(
+                showChangeUrlSheet = true,
+                urlInput = currentLoadedUrl ?: state.urlInput,
+            )
+        }
+    }
+
+    fun dismissChangeUrlSheet() {
+        _uiState.update { it.copy(showChangeUrlSheet = false) }
+    }
+
+    fun loadPlaylist(overrideUrl: String? = null) {
+        val rawUrl = (overrideUrl ?: _uiState.value.urlInput).trim()
+        if (!M3uParser.isValidHttpUrl(rawUrl)) {
+            _uiState.update {
+                it.copy(
+                    urlInput = rawUrl,
+                    showChangeUrlSheet = false,
+                    playlistState = PlaylistUiState.Error(
+                        kind = PlaylistErrorKind.INVALID_URL,
+                        attemptedUrl = rawUrl,
+                    ),
+                )
+            }
+            return
+        }
+
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    urlInput = rawUrl,
+                    showChangeUrlSheet = false,
+                    playlistState = PlaylistUiState.Loading(rawUrl),
+                )
+            }
+
+            when (val result = repository.fetchAndParsePlaylist(rawUrl)) {
+                is PlaylistLoadResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            lastSavedUrl = result.playlistUrl,
+                            urlInput = result.playlistUrl,
+                            selectedGroup = null,
+                            searchQuery = "",
+                            collapsedGroups = emptySet(),
+                            playlistState = PlaylistUiState.Loaded(
+                                playlistUrl = result.playlistUrl,
+                                channels = result.channels,
+                                groups = result.groups,
+                            ),
+                        )
+                    }
+                }
+
+                is PlaylistLoadResult.InvalidUrl -> {
+                    _uiState.update {
+                        it.copy(
+                            playlistState = PlaylistUiState.Error(
+                                kind = PlaylistErrorKind.INVALID_URL,
+                                attemptedUrl = rawUrl,
+                            ),
+                        )
+                    }
+                }
+
+                is PlaylistLoadResult.EmptyPlaylist -> {
+                    _uiState.update {
+                        it.copy(
+                            playlistState = PlaylistUiState.Error(
+                                kind = PlaylistErrorKind.EMPTY_PLAYLIST,
+                                attemptedUrl = rawUrl,
+                            ),
+                        )
+                    }
+                }
+
+                is PlaylistLoadResult.NetworkError -> {
+                    _uiState.update {
+                        it.copy(
+                            playlistState = PlaylistUiState.Error(
+                                kind = PlaylistErrorKind.NETWORK_ERROR,
+                                detail = result.message,
+                                attemptedUrl = rawUrl,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun reloadCurrentPlaylist() {
+        val url = when (val state = _uiState.value.playlistState) {
+            is PlaylistUiState.Loaded -> state.playlistUrl
+            is PlaylistUiState.Error -> state.attemptedUrl
+            is PlaylistUiState.Loading -> state.url
+            PlaylistUiState.Idle -> _uiState.value.urlInput
+        }
+        if (url.isNotBlank()) {
+            loadPlaylist(url)
+        }
+    }
+
+    fun dismissError() {
+        _uiState.update { it.copy(playlistState = PlaylistUiState.Idle) }
+    }
+
+    fun onGroupSelected(groupTitle: String?) {
+        _uiState.update { it.copy(selectedGroup = groupTitle) }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun clearFilters() {
+        _uiState.update { it.copy(selectedGroup = null, searchQuery = "") }
+    }
+
+    fun toggleGroupCollapsed(groupTitle: String) {
+        _uiState.update { state ->
+            val updated = state.collapsedGroups.toMutableSet()
+            if (!updated.add(groupTitle)) {
+                updated.remove(groupTitle)
+            }
+            state.copy(collapsedGroups = updated)
+        }
+    }
+
+    fun openChannel(channel: Channel) {
+        _uiState.update { it.copy(activeChannel = channel) }
+    }
+
+    fun closePlayer() {
+        _uiState.update { it.copy(activeChannel = null) }
+    }
+
+    fun playNextChannel() {
+        val loaded = _uiState.value.playlistState as? PlaylistUiState.Loaded ?: return
+        val current = _uiState.value.activeChannel ?: return
+        val list = filteredChannels(loaded.channels, _uiState.value.selectedGroup, _uiState.value.searchQuery)
+            .ifEmpty { loaded.channels }
+        if (list.isEmpty()) return
+        val currentIndex = list.indexOfFirst { it.id == current.id }
+        val nextIndex = if (currentIndex == -1) 0 else (currentIndex + 1) % list.size
+        _uiState.update { it.copy(activeChannel = list[nextIndex]) }
+    }
+
+    fun playPreviousChannel() {
+        val loaded = _uiState.value.playlistState as? PlaylistUiState.Loaded ?: return
+        val current = _uiState.value.activeChannel ?: return
+        val list = filteredChannels(loaded.channels, _uiState.value.selectedGroup, _uiState.value.searchQuery)
+            .ifEmpty { loaded.channels }
+        if (list.isEmpty()) return
+        val currentIndex = list.indexOfFirst { it.id == current.id }
+        val prevIndex = if (currentIndex <= 0) list.lastIndex else currentIndex - 1
+        _uiState.update { it.copy(activeChannel = list[prevIndex]) }
+    }
+
+    companion object {
+        fun filteredChannels(
+            channels: List<Channel>,
+            selectedGroup: String?,
+            searchQuery: String,
+        ): List<Channel> {
+            val query = searchQuery.trim()
+            return channels.filter { channel ->
+                val matchesGroup = selectedGroup == null || channel.groupTitle == selectedGroup
+                val matchesQuery = query.isEmpty() ||
+                    channel.name.contains(query, ignoreCase = true) ||
+                    channel.groupTitle.contains(query, ignoreCase = true)
+                matchesGroup && matchesQuery
+            }
+        }
+    }
+}

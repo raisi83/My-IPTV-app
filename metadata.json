@@ -1,0 +1,6 @@
+{
+  "name": "My IPTV",
+  "description": "A native Android IPTV player for M3U and M3U8 playlists powered by AndroidX Media3.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

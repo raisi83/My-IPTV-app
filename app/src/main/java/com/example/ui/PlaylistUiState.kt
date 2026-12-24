@@ -1,0 +1,37 @@
+package com.example.ui
+
+import com.example.data.Channel
+import com.example.data.ChannelGroup
+
+sealed interface PlaylistUiState {
+    data object Idle : PlaylistUiState
+    data class Loading(val url: String) : PlaylistUiState
+    data class Loaded(
+        val playlistUrl: String,
+        val channels: List<Channel>,
+        val groups: List<ChannelGroup>,
+    ) : PlaylistUiState
+
+    data class Error(
+        val kind: PlaylistErrorKind,
+        val detail: String? = null,
+        val attemptedUrl: String,
+    ) : PlaylistUiState
+}
+
+enum class PlaylistErrorKind {
+    INVALID_URL,
+    EMPTY_PLAYLIST,
+    NETWORK_ERROR,
+}
+
+data class MainUiState(
+    val urlInput: String = "",
+    val lastSavedUrl: String = "",
+    val playlistState: PlaylistUiState = PlaylistUiState.Idle,
+    val selectedGroup: String? = null,
+    val searchQuery: String = "",
+    val collapsedGroups: Set<String> = emptySet(),
+    val activeChannel: Channel? = null,
+    val showChangeUrlSheet: Boolean = false,
+)
