@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +19,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,8 +52,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -76,20 +85,40 @@ fun ChannelRowCard(
     isLastWatched: Boolean = false,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    onLongPressMenu: (() -> Unit)? = null,
+    isMoving: Boolean = false,
+    isTvDevice: Boolean = false,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    onConfirmMove: (() -> Unit)? = null,
+    onCancelMove: (() -> Unit)? = null,
     epgNowNext: EpgNowNext? = null,
 ) {
     val channelDisplayName = displayChannelName(channel)
     val groupDisplayTitle = displayGroupTitle(channel.groupTitle)
     val playCd = stringResource(R.string.play_channel_cd, channelDisplayName)
+    val longPressAction = onLongPressMenu ?: onToggleFavorite
     val longClickLabel = stringResource(
-        if (isFavorite) R.string.remove_from_favorites_action else R.string.add_to_favorites_action
+        if (onLongPressMenu != null) {
+            R.string.channel_options_action
+        } else if (isFavorite) {
+            R.string.remove_from_favorites_action
+        } else {
+            R.string.add_to_favorites_action
+        }
     )
     val isHttp = channel.streamUrl.startsWith("http://", ignoreCase = true)
     var isFocused by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dragStepPx = remember(density) { with(density) { 52.dp.toPx() } }
     val currentOnClick by rememberUpdatedState(onClick)
-    val currentOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
+    val currentLongPressAction by rememberUpdatedState(longPressAction)
+    val currentOnMoveUp by rememberUpdatedState(onMoveUp)
+    val currentOnMoveDown by rememberUpdatedState(onMoveDown)
+    val currentOnConfirmMove by rememberUpdatedState(onConfirmMove)
+    val currentOnCancelMove by rememberUpdatedState(onCancelMove)
     var okLongPressJob by remember { mutableStateOf<Job?>(null) }
     var okLongPressTriggered by remember { mutableStateOf(false) }
 
@@ -100,6 +129,7 @@ fun ChannelRowCard(
         }
     }
 
+    val dragHandleCd = stringResource(R.string.move_drag_handle_cd)
     val focusModifier = if (focusRequester != null) {
         Modifier.focusRequester(focusRequester)
     } else {
@@ -112,7 +142,33 @@ fun ChannelRowCard(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .then(focusModifier)
             .onPreviewKeyEvent { keyEvent ->
-                val toggle = currentOnToggleFavorite ?: return@onPreviewKeyEvent false
+                if (isMoving) {
+                    when (keyEvent.key) {
+                        Key.DirectionUp -> {
+                            if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveUp?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+
+                        Key.DirectionDown -> {
+                            if (keyEvent.type == KeyEventType.KeyDown) currentOnMoveDown?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            if (keyEvent.type == KeyEventType.KeyUp) currentOnConfirmMove?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+
+                        Key.Back, Key.Escape -> {
+                            if (keyEvent.type == KeyEventType.KeyUp) currentOnCancelMove?.invoke()
+                            return@onPreviewKeyEvent true
+                        }
+
+                        else -> return@onPreviewKeyEvent false
+                    }
+                }
+
+                val longAction = currentLongPressAction ?: return@onPreviewKeyEvent false
                 val isOkKey = keyEvent.key == Key.DirectionCenter ||
                     keyEvent.key == Key.Enter ||
                     keyEvent.key == Key.NumPadEnter
@@ -127,7 +183,7 @@ fun ChannelRowCard(
                                 delay(ViewConfiguration.getLongPressTimeout().toLong())
                                 okLongPressTriggered = true
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                toggle()
+                                longAction()
                             }
                         }
                         true
@@ -149,8 +205,8 @@ fun ChannelRowCard(
             }
             .dpadFocusRing(
                 shape = MaterialTheme.shapes.medium,
-                borderWidth = 2.5.dp,
-                scaleOnFocus = 1.02f,
+                borderWidth = if (isMoving) 3.dp else 2.5.dp,
+                scaleOnFocus = if (isMoving) 1.01f else 1.02f,
                 onFocusChange = { focused ->
                     isFocused = focused
                     if (!focused) {
@@ -162,26 +218,36 @@ fun ChannelRowCard(
             )
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(
-                onClick = onClick,
-                onLongClickLabel = if (onToggleFavorite != null) longClickLabel else null,
-                onLongClick = onToggleFavorite?.let { toggle ->
+                onClick = {
+                    if (isMoving) {
+                        onConfirmMove?.invoke()
+                    } else {
+                        onClick()
+                    }
+                },
+                onLongClickLabel = if (!isMoving && longPressAction != null) longClickLabel else null,
+                onLongClick = if (!isMoving && longPressAction != null) {
                     {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        toggle()
+                        longPressAction()
                     }
+                } else {
+                    null
                 },
             )
             .semantics { contentDescription = playCd }
-            .testTag("channel_item_card"),
+            .testTag(if (isMoving) "channel_item_moving" else "channel_item_card"),
         color = when {
+            isMoving -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
             isFocused -> MaterialTheme.colorScheme.surfaceContainerHighest
             isLastWatched -> MaterialTheme.colorScheme.surfaceContainerHigh
             else -> MaterialTheme.colorScheme.surfaceContainerLow
         },
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(
-            width = 1.dp,
+            width = if (isMoving) 2.dp else 1.dp,
             color = when {
+                isMoving -> MaterialTheme.colorScheme.primary
                 isFocused -> MaterialTheme.colorScheme.primary
                 isLastWatched -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                 else -> MaterialTheme.colorScheme.outlineVariant
@@ -194,6 +260,40 @@ fun ChannelRowCard(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (isMoving && !isTvDevice) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 48.dp)
+                        .pointerInput(dragStepPx) {
+                            var accumulated = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { accumulated = 0f },
+                                onDragEnd = { accumulated = 0f },
+                                onDragCancel = { accumulated = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    accumulated += dragAmount
+                                    while (accumulated >= dragStepPx) {
+                                        accumulated -= dragStepPx
+                                        currentOnMoveDown?.invoke()
+                                    }
+                                    while (accumulated <= -dragStepPx) {
+                                        accumulated += dragStepPx
+                                        currentOnMoveUp?.invoke()
+                                    }
+                                },
+                            )
+                        }
+                        .semantics { contentDescription = dragHandleCd }
+                        .testTag("channel_drag_handle"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             ChannelLogoBox(
                 channelName = channelDisplayName,
                 logoUrl = channel.logoUrl,
@@ -261,39 +361,90 @@ fun ChannelRowCard(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            if (isFavorite) {
-                Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = stringResource(R.string.favorite_badge_cd),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
+            if (isMoving) {
+                if (!isTvDevice) {
+                    IconButton(
+                        onClick = { onMoveUp?.invoke() },
+                        modifier = Modifier.testTag("channel_move_up_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = stringResource(R.string.move_up_cd),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(
+                        onClick = { onMoveDown?.invoke() },
+                        modifier = Modifier.testTag("channel_move_down_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = stringResource(R.string.move_down_cd),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(
+                        onClick = { onCancelMove?.invoke() },
+                        modifier = Modifier.testTag("channel_move_cancel_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cancel),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { onConfirmMove?.invoke() },
+                        modifier = Modifier.testTag("channel_move_confirm_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = stringResource(R.string.move_done),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = stringResource(R.string.move_mode_channel_title),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else {
+                if (isFavorite) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = stringResource(R.string.favorite_badge_cd),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
 
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isFocused) {
-                            MaterialTheme.colorScheme.primary
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isFocused) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = if (isFocused) {
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
-                        }
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = if (isFocused) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    },
-                    modifier = Modifier.size(20.dp),
-                )
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

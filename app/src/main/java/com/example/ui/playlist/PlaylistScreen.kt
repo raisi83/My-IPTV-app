@@ -21,8 +21,11 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -70,6 +73,25 @@ fun PlaylistScreen(
     onToggleGroupCollapsed: (String) -> Unit,
     onChannelClick: (Channel) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
+    onOpenChannelMenu: (Channel) -> Unit,
+    onDismissChannelMenu: () -> Unit,
+    onOpenCategoryMenu: (String) -> Unit,
+    onDismissCategoryMenu: () -> Unit,
+    onOpenMoveToCategoryDialog: (Channel) -> Unit,
+    onDismissMoveToCategoryDialog: () -> Unit,
+    onMoveChannelToCategory: (Channel, String) -> Unit,
+    onStartMoveChannel: (Channel) -> Unit,
+    onStartMoveCategory: (String) -> Unit,
+    onMoveActiveItem: (Int) -> Unit,
+    onConfirmMove: () -> Unit,
+    onCancelMove: () -> Unit,
+    onHideChannel: (Channel) -> Unit,
+    onUnhideChannel: (String) -> Unit,
+    onHideCategory: (String) -> Unit,
+    onUnhideCategory: (String) -> Unit,
+    onOpenLayoutSettingsDialog: () -> Unit,
+    onDismissLayoutSettingsDialog: () -> Unit,
+    onResetPlaylistLayout: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -77,17 +99,9 @@ fun PlaylistScreen(
     val isTvDevice = rememberIsTvDevice()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    var channelMenuFromFavorites by remember { mutableStateOf(false) }
 
-    fun handleToggleFavorite(channel: Channel) {
-        val wasFavorite = channel.streamUrl in state.favoriteStreamUrls
-        onToggleFavorite(channel)
-        val displayName = channel.fallbackIndex?.let {
-            context.getString(R.string.channel_fallback_name_format, it)
-        } ?: channel.name
-        val message = context.getString(
-            if (wasFavorite) R.string.favorite_removed else R.string.favorite_added,
-            displayName,
-        )
+    fun showMessage(message: String) {
         coroutineScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(
@@ -95,6 +109,25 @@ fun PlaylistScreen(
                 duration = SnackbarDuration.Short,
             )
         }
+    }
+
+    fun formatChannelName(channel: Channel): String = channel.fallbackIndex?.let {
+        context.getString(R.string.channel_fallback_name_format, it)
+    } ?: channel.name
+
+    fun handleToggleFavorite(channel: Channel) {
+        val wasFavorite = channel.streamUrl in state.favoriteStreamUrls
+        onToggleFavorite(channel)
+        val message = context.getString(
+            if (wasFavorite) R.string.favorite_removed else R.string.favorite_added,
+            formatChannelName(channel),
+        )
+        showMessage(message)
+    }
+
+    fun handleOpenChannelMenu(channel: Channel, fromFavorites: Boolean) {
+        channelMenuFromFavorites = fromFavorites
+        onOpenChannelMenu(channel)
     }
 
     fun readClipboardUrl(): String? {
@@ -175,6 +208,85 @@ fun PlaylistScreen(
                 )
             }
 
+            state.channelMenuTarget?.let { channel ->
+                val isFav = channel.streamUrl in state.favoriteStreamUrls
+                val canMoveToCategory = state.visibleCategories.size > 1
+                ChannelActionsDialog(
+                    channel = channel,
+                    isFavorite = isFav,
+                    allowMove = !channelMenuFromFavorites,
+                    canMoveToCategory = canMoveToCategory,
+                    onToggleFavorite = {
+                        onDismissChannelMenu()
+                        handleToggleFavorite(channel)
+                    },
+                    onMove = { onStartMoveChannel(channel) },
+                    onHide = {
+                        onHideChannel(channel)
+                        showMessage(context.getString(R.string.item_hidden_snackbar, formatChannelName(channel)))
+                    },
+                    onMoveToCategory = { onOpenMoveToCategoryDialog(channel) },
+                    onDismiss = onDismissChannelMenu,
+                )
+            }
+
+            state.categoryMenuTarget?.let { groupTitle ->
+                CategoryActionsDialog(
+                    groupTitle = groupTitle,
+                    onMove = { onStartMoveCategory(groupTitle) },
+                    onHide = {
+                        onHideCategory(groupTitle)
+                        showMessage(context.getString(R.string.item_hidden_snackbar, groupTitle))
+                    },
+                    onDismiss = onDismissCategoryMenu,
+                )
+            }
+
+            state.moveToCategoryTarget?.let { channel ->
+                MoveToCategoryDialog(
+                    channel = channel,
+                    categories = state.visibleCategories,
+                    onSelectCategory = { targetGroup ->
+                        onMoveChannelToCategory(channel, targetGroup)
+                        showMessage(
+                            context.getString(
+                                R.string.channel_moved_to_category_snackbar,
+                                formatChannelName(channel),
+                                targetGroup,
+                            )
+                        )
+                    },
+                    onDismiss = onDismissMoveToCategoryDialog,
+                )
+            }
+
+            if (state.showLayoutSettingsDialog) {
+                PlaylistLayoutSettingsDialog(
+                    hiddenCategories = state.hiddenCategories,
+                    hiddenChannels = state.hiddenChannels,
+                    hasCustomLayout = state.hasCustomLayout,
+                    onUnhideCategory = { groupTitle ->
+                        onUnhideCategory(groupTitle)
+                        showMessage(context.getString(R.string.item_shown_snackbar, groupTitle))
+                    },
+                    onUnhideChannel = { hash ->
+                        val item = state.hiddenChannels.firstOrNull { it.channelHash == hash }
+                        onUnhideChannel(hash)
+                        val name = item?.let { h ->
+                            h.fallbackIndex?.let { context.getString(R.string.channel_fallback_name_format, it) } ?: h.name
+                        }.orEmpty()
+                        if (name.isNotEmpty()) {
+                            showMessage(context.getString(R.string.item_shown_snackbar, name))
+                        }
+                    },
+                    onResetLayout = {
+                        onResetPlaylistLayout()
+                        showMessage(context.getString(R.string.layout_reset_done_snackbar))
+                    },
+                    onDismiss = onDismissLayoutSettingsDialog,
+                )
+            }
+
             AnimatedContent(
                 targetState = state.playlistState is PlaylistUiState.Loaded,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -193,15 +305,25 @@ fun PlaylistScreen(
                             nowEpochMs = nowEpochMs,
                             lastFocusedChannelId = state.lastFocusedChannelId,
                             restoreChannelFocus = state.restoreChannelFocus,
+                            hasCustomLayout = state.hasCustomLayout,
+                            hiddenCount = state.hiddenCategories.size + state.hiddenChannels.size,
+                            activeMoveTarget = state.activeMoveTarget,
                             onReload = onReload,
                             onOpenEpgDialog = onOpenEpgDialog,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                             onOpenLanguageDialog = onOpenLanguageDialog,
+                            onOpenLayoutSettingsDialog = onOpenLayoutSettingsDialog,
                             onGroupSelected = onGroupSelected,
                             onSearchQueryChange = onSearchQueryChange,
                             onClearFilters = onClearFilters,
                             onChannelClick = onChannelClick,
                             onToggleFavorite = ::handleToggleFavorite,
+                            onOpenChannelMenu = ::handleOpenChannelMenu,
+                            onOpenCategoryMenu = onOpenCategoryMenu,
+                            onMoveUp = { onMoveActiveItem(-1) },
+                            onMoveDown = { onMoveActiveItem(1) },
+                            onConfirmMove = onConfirmMove,
+                            onCancelMove = onCancelMove,
                             onChannelFocusRestored = onChannelFocusRestored,
                         )
                     } else {
@@ -224,16 +346,26 @@ fun PlaylistScreen(
                                     nowEpochMs = nowEpochMs,
                                     lastFocusedChannelId = state.lastFocusedChannelId,
                                     restoreChannelFocus = state.restoreChannelFocus,
+                                    hasCustomLayout = state.hasCustomLayout,
+                                    hiddenCount = state.hiddenCategories.size + state.hiddenChannels.size,
+                                    activeMoveTarget = state.activeMoveTarget,
                                     onReload = onReload,
                                     onOpenEpgDialog = onOpenEpgDialog,
                                     onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                                     onOpenLanguageDialog = onOpenLanguageDialog,
+                                    onOpenLayoutSettingsDialog = onOpenLayoutSettingsDialog,
                                     onGroupSelected = onGroupSelected,
                                     onSearchQueryChange = onSearchQueryChange,
                                     onClearFilters = onClearFilters,
                                     onToggleGroupCollapsed = onToggleGroupCollapsed,
                                     onChannelClick = onChannelClick,
                                     onToggleFavorite = ::handleToggleFavorite,
+                                    onOpenChannelMenu = ::handleOpenChannelMenu,
+                                    onOpenCategoryMenu = onOpenCategoryMenu,
+                                    onMoveUp = { onMoveActiveItem(-1) },
+                                    onMoveDown = { onMoveActiveItem(1) },
+                                    onConfirmMove = onConfirmMove,
+                                    onCancelMove = onCancelMove,
                                     onChannelFocusRestored = onChannelFocusRestored,
                                 )
                             }

@@ -1,5 +1,6 @@
 package com.example.ui.playlist
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +46,7 @@ import com.example.model.ChannelGroup
 import com.example.model.EpgNowNext
 import com.example.model.EpgProgramme
 import com.example.model.FAVORITES_GROUP_KEY
+import com.example.model.MoveTarget
 import com.example.model.PlaylistUiState
 import kotlinx.coroutines.delay
 
@@ -59,18 +62,31 @@ internal fun PhoneLoadedChannelsView(
     nowEpochMs: Long,
     lastFocusedChannelId: String?,
     restoreChannelFocus: Boolean,
+    hasCustomLayout: Boolean,
+    hiddenCount: Int,
+    activeMoveTarget: MoveTarget?,
     onReload: () -> Unit,
     onOpenEpgDialog: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
+    onOpenLayoutSettingsDialog: () -> Unit,
     onGroupSelected: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearFilters: () -> Unit,
     onToggleGroupCollapsed: (String) -> Unit,
     onChannelClick: (Channel) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
+    onOpenChannelMenu: (Channel, Boolean) -> Unit,
+    onOpenCategoryMenu: (String) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onConfirmMove: () -> Unit,
+    onCancelMove: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
+    BackHandler(enabled = activeMoveTarget != null) {
+        onCancelMove()
+    }
     val favoriteChannels = remember(loaded.channels, favoriteStreamUrls) {
         loaded.channels.filter { it.streamUrl in favoriteStreamUrls }
     }
@@ -211,6 +227,22 @@ internal fun PhoneLoadedChannelsView(
                 )
             }
             IconButton(
+                onClick = onOpenLayoutSettingsDialog,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("customize_layout_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = stringResource(R.string.layout_settings_button_cd),
+                    tint = if (hasCustomLayout || hiddenCount > 0) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+            IconButton(
                 onClick = onOpenLanguageDialog,
                 modifier = Modifier
                     .dpadIconFocusRing()
@@ -222,6 +254,16 @@ internal fun PhoneLoadedChannelsView(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
+        }
+
+        if (activeMoveTarget != null) {
+            MoveModeBanner(
+                target = activeMoveTarget,
+                isTvDevice = false,
+                onConfirm = onConfirmMove,
+                onCancel = onCancelMove,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
         }
 
         // Search Bar
@@ -268,17 +310,29 @@ internal fun PhoneLoadedChannelsView(
                         selectedGroup == null &&
                         group.title in collapsedGroups
 
+                    val isFavGroup = group.title == FAVORITES_GROUP_KEY
+                    val isMovingGroup = (activeMoveTarget as? MoveTarget.CategoryMove)?.groupTitle == group.title
+
                     stickyHeader(key = "header_${group.title}") {
                         GroupHeaderRow(
                             title = group.title,
                             count = group.channels.size,
                             isCollapsed = isCollapsed,
                             onToggle = { onToggleGroupCollapsed(group.title) },
+                            onLongPressMenu = if (!isFavGroup) {
+                                { onOpenCategoryMenu(group.title) }
+                            } else {
+                                null
+                            },
+                            isMoving = isMovingGroup,
+                            onMoveUp = onMoveUp,
+                            onMoveDown = onMoveDown,
+                            onConfirmMove = onConfirmMove,
+                            onCancelMove = onCancelMove,
                         )
                     }
 
                     if (!isCollapsed) {
-                        val isFavGroup = group.title == FAVORITES_GROUP_KEY
                         val firstMatchingGroupTitle = visibleGroups.firstOrNull { g ->
                             val collapsed = searchQuery.isBlank() &&
                                 selectedGroup == null &&
@@ -291,6 +345,8 @@ internal fun PhoneLoadedChannelsView(
                         ) { channel ->
                             val isTarget = channel.id == lastFocusedChannelId
                             val attachFocusRequester = isTarget && group.title == firstMatchingGroupTitle
+                            val isMovingChannel = !isFavGroup &&
+                                (activeMoveTarget as? MoveTarget.ChannelMove)?.channelId == channel.id
                             ChannelRowCard(
                                 channel = channel,
                                 onClick = { onChannelClick(channel) },
@@ -298,6 +354,13 @@ internal fun PhoneLoadedChannelsView(
                                 isLastWatched = isTarget,
                                 isFavorite = channel.streamUrl in favoriteStreamUrls,
                                 onToggleFavorite = { onToggleFavorite(channel) },
+                                onLongPressMenu = { onOpenChannelMenu(channel, isFavGroup) },
+                                isMoving = isMovingChannel,
+                                isTvDevice = false,
+                                onMoveUp = onMoveUp,
+                                onMoveDown = onMoveDown,
+                                onConfirmMove = onConfirmMove,
+                                onCancelMove = onCancelMove,
                                 epgNowNext = remember(epgByChannelId, channel.id, nowEpochMs) {
                                     EpgNowNext.compute(epgByChannelId[channel.id], nowEpochMs)
                                 },

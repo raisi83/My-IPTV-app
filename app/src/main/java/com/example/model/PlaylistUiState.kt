@@ -58,4 +58,13 @@ data class MainUiState(
     val epgState: EpgUiState = EpgUiState.Idle,
     val epgByChannelId: Map<String, List<EpgProgramme>> = emptyMap(),
     val showEpgDialog: Boolean = false,
+    val visibleCategories: List<String> = emptyList(),
+    val hiddenCategories: List<HiddenCategoryItem> = emptyList(),
+    val hiddenChannels: List<HiddenChannelItem> = emptyList(),
+    val hasCustomLayout: Boolean = false,
+    val showLayoutSettingsDialog: Boolean = false,
+    val activeMoveTarget: MoveTarget? = null,
+    val channelMenuTarget: Channel? = null,
+    val categoryMenuTarget: String? = null,
+    val moveToCategoryTarget: Channel? = null,
 )
