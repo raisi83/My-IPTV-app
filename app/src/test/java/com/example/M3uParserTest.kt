@@ -65,4 +65,25 @@ class M3uParserTest {
         assertTrue(M3uParser.parse(m3u).isEmpty())
         assertTrue(M3uParser.parse("").isEmpty())
     }
+
+    @Test
+    fun `preserves persian arabic and mixed channel names and groups`() {
+        val m3u = """
+            #EXTM3U
+            #EXTINF:-1 group-title="خبری",شبکه خبر ایران
+            https://stream.example.test/khabar.m3u8
+            #EXTINF:-1 group-title="عربي",قناة الأخبار HD
+            http://stream.example.test/arabnews.ts
+            #EXTINF:-1,
+            https://stream.example.test/
+        """.trimIndent()
+
+        val channels = M3uParser.parse(m3u)
+        assertEquals(3, channels.size)
+        assertEquals("شبکه خبر ایران", channels[0].name)
+        assertEquals("خبری", channels[0].groupTitle)
+        assertEquals("قناة الأخبار HD", channels[1].name)
+        assertEquals("عربي", channels[1].groupTitle)
+        assertEquals(3, channels[2].fallbackIndex)
+    }
 }

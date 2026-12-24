@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,13 +49,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -74,82 +78,85 @@ fun PlaylistUrlInputField(
 ) {
     val isInvalidHint = urlInput.isNotBlank() && !M3uParser.isValidHttpUrl(urlInput)
 
-    OutlinedTextField(
-        value = urlInput,
-        onValueChange = onUrlChange,
-        enabled = enabled,
-        singleLine = true,
-        modifier = modifier
-            .fillMaxWidth()
-            .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
-            .testTag(testTag),
-        placeholder = {
-            Text(
-                text = stringResource(R.string.playlist_url_placeholder),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        textStyle = MaterialTheme.typography.bodyMedium.copy(
-            fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
-        ),
-        isError = isInvalidHint,
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Rounded.Link,
-                contentDescription = null,
-                tint = if (isInvalidHint) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-            )
-        },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (urlInput.isNotEmpty()) {
-                    IconButton(
-                        onClick = onClearUrl,
-                        modifier = Modifier.dpadIconFocusRing(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Clear,
-                            contentDescription = stringResource(R.string.clear_url),
-                        )
-                    }
-                } else {
-                    IconButton(
-                        onClick = onPasteUrl,
-                        modifier = Modifier
-                            .dpadIconFocusRing()
-                            .testTag("paste_url_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = stringResource(R.string.paste_url),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        OutlinedTextField(
+            value = urlInput,
+            onValueChange = onUrlChange,
+            enabled = enabled,
+            singleLine = true,
+            modifier = modifier
+                .fillMaxWidth()
+                .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                .testTag(testTag),
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.playlist_url_placeholder),
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
+                textDirection = TextDirection.Ltr,
+            ),
+            isError = isInvalidHint,
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Link,
+                    contentDescription = null,
+                    tint = if (isInvalidHint) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+            },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (urlInput.isNotEmpty()) {
+                        IconButton(
+                            onClick = onClearUrl,
+                            modifier = Modifier.dpadIconFocusRing(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Clear,
+                                contentDescription = stringResource(R.string.clear_url),
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onPasteUrl,
+                            modifier = Modifier
+                                .dpadIconFocusRing()
+                                .testTag("paste_url_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentPaste,
+                                contentDescription = stringResource(R.string.paste_url),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
-            }
-        },
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Uri,
-            imeAction = ImeAction.Go,
-            autoCorrectEnabled = false,
-        ),
-        keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-            errorBorderColor = MaterialTheme.colorScheme.error,
-        ),
-    )
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Go,
+                autoCorrectEnabled = false,
+            ),
+            keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                errorBorderColor = MaterialTheme.colorScheme.error,
+            ),
+        )
+    }
 }
 
 /**
@@ -273,7 +280,9 @@ private fun UrlHelperChip(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    textDirection = if (isPrimary) TextDirection.Content else TextDirection.Ltr,
+                ),
                 color = if (isPrimary || isFocused) {
                     MaterialTheme.colorScheme.onPrimaryContainer
                 } else {

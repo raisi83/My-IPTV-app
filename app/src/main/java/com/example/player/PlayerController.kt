@@ -273,21 +273,25 @@ class PlayerController(
             else -> PlaybackErrorKind.UNKNOWN
         }
 
-        val httpStatusDetail = if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
+        val httpStatusCode = if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
             val httpCause = cause as? HttpDataSource.InvalidResponseCodeException
-            httpCause?.responseCode?.let { "HTTP $it" }
+            httpCause?.responseCode
         } else {
             null
         }
 
-        val detail = httpStatusDetail
-            ?: error.localizedMessage?.takeIf { it.isNotBlank() }
-            ?: error.errorCodeName
+        val detail = if (httpStatusCode != null) {
+            ""
+        } else {
+            error.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: error.errorCodeName
+        }
 
         return PlaybackError(
             kind = kind,
             detail = detail,
             errorCodeName = error.errorCodeName,
+            httpStatusCode = httpStatusCode,
         )
     }
 }

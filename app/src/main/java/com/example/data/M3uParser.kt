@@ -5,7 +5,7 @@ import java.util.Locale
 
 object M3uParser {
 
-    private const val DEFAULT_GROUP = "Uncategorized"
+    const val DEFAULT_GROUP = "Uncategorized"
     private val ATTR_REGEX = Regex("""([a-zA-Z0-9_-]+)\s*=\s*"([^"]*)"""")
     private val UNQUOTED_ATTR_REGEX = Regex("""([a-zA-Z0-9_-]+)\s*=\s*([^\s,"]+)""")
 
@@ -77,8 +77,10 @@ object M3uParser {
                     val resolvedUrl = resolveStreamUrl(line, basePlaylistUrl)
                     if (resolvedUrl != null && isValidHttpUrl(resolvedUrl)) {
                         val info = pendingExtInf
-                        val name = info?.name?.takeIf { it.isNotBlank() }
-                            ?: deriveChannelNameFromUrl(resolvedUrl, index + 1)
+                        val explicitOrUrlName = info?.name?.takeIf { it.isNotBlank() }
+                            ?: deriveChannelNameFromUrl(resolvedUrl)
+                        val isFallback = explicitOrUrlName == null
+                        val name = explicitOrUrlName ?: "Channel ${index + 1}"
                         val group = info?.groupTitle?.takeIf { it.isNotBlank() }
                             ?: pendingExtGrp?.takeIf { it.isNotBlank() }
                             ?: DEFAULT_GROUP
@@ -93,6 +95,7 @@ object M3uParser {
                                 logoUrl = logo,
                                 groupTitle = group,
                                 streamType = detectStreamType(resolvedUrl),
+                                fallbackIndex = if (isFallback) index + 1 else null,
                             )
                         )
                         index++
@@ -188,14 +191,13 @@ object M3uParser {
         }
     }
 
-    private fun deriveChannelNameFromUrl(url: String, fallbackIndex: Int): String {
+    private fun deriveChannelNameFromUrl(url: String): String? {
         return try {
             val path = URI(url).path.orEmpty().trimEnd('/')
             val segment = path.substringAfterLast('/').substringBeforeLast('.')
             segment.takeIf { it.isNotBlank() }?.replace('_', ' ')?.replace('-', ' ')
-                ?: "Channel $fallbackIndex"
         } catch (_: Exception) {
-            "Channel $fallbackIndex"
+            null
         }
     }
 

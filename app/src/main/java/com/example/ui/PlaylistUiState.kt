@@ -1,7 +1,9 @@
 package com.example.ui
 
+import com.example.data.AppLanguage
 import com.example.data.Channel
 import com.example.data.ChannelGroup
+import com.example.data.PlaylistNetworkErrorKind
 
 sealed interface PlaylistUiState {
     data object Idle : PlaylistUiState
@@ -14,6 +16,9 @@ sealed interface PlaylistUiState {
 
     data class Error(
         val kind: PlaylistErrorKind,
+        val networkErrorKind: PlaylistNetworkErrorKind? = null,
+        val httpCode: Int? = null,
+        val httpMessage: String? = null,
         val detail: String? = null,
         val attemptedUrl: String,
     ) : PlaylistUiState
@@ -36,4 +41,6 @@ data class MainUiState(
     val lastFocusedChannelId: String? = null,
     val restoreChannelFocus: Boolean = false,
     val showChangeUrlSheet: Boolean = false,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val showLanguageDialog: Boolean = false,
 )

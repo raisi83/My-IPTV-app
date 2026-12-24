@@ -1,7 +1,11 @@
 package com.example.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -10,6 +14,7 @@ fun MyIptvApp(
     viewModel: MainViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val activeChannel = state.activeChannel
 
     if (activeChannel != null) {
@@ -32,6 +37,13 @@ fun MyIptvApp(
             onDismissError = viewModel::dismissError,
             onOpenChangeUrlSheet = viewModel::openChangeUrlSheet,
             onDismissChangeUrlSheet = viewModel::dismissChangeUrlSheet,
+            onOpenLanguageDialog = viewModel::openLanguageDialog,
+            onDismissLanguageDialog = viewModel::dismissLanguageDialog,
+            onSelectLanguage = { language ->
+                if (viewModel.selectLanguage(language)) {
+                    context.findActivityOrNull()?.recreate()
+                }
+            },
             onGroupSelected = viewModel::onGroupSelected,
             onSearchQueryChange = viewModel::onSearchQueryChange,
             onClearFilters = viewModel::clearFilters,
@@ -40,4 +52,10 @@ fun MyIptvApp(
             onChannelFocusRestored = viewModel::onChannelFocusRestored,
         )
     }
+}
+
+private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivityOrNull()
+    else -> null
 }

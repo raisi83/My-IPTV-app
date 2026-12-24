@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
@@ -104,6 +105,7 @@ fun GroupFilterRow(
 
         items(groups, key = { it.title }) { group ->
             val isSelected = selectedGroup == group.title
+            val displayTitle = displayGroupTitle(group.title)
             FilterChip(
                 selected = isSelected,
                 onClick = { onSelectGroup(if (isSelected) null else group.title) },
@@ -112,8 +114,8 @@ fun GroupFilterRow(
                     .testTag("group_chip_${group.title.lowercase().replace(' ', '_')}"),
                 label = {
                     Text(
-                        text = "${group.title} (${group.channels.size})",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "$displayTitle (${group.channels.size})",
+                        style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -198,6 +200,7 @@ fun TvGroupListItem(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
+                    textDirection = TextDirection.Content,
                 ),
                 color = if (isSelected || isFocused) {
                     MaterialTheme.colorScheme.onPrimaryContainer
@@ -245,10 +248,11 @@ fun GroupHeaderRow(
         animationSpec = tween(durationMillis = 180),
         label = "group_chevron_rotation",
     )
+    val displayTitle = displayGroupTitle(title)
     val actionDesc = if (isCollapsed) {
-        stringResource(R.string.group_expand_cd, title)
+        stringResource(R.string.group_expand_cd, displayTitle)
     } else {
-        stringResource(R.string.group_collapse_cd, title)
+        stringResource(R.string.group_collapse_cd, displayTitle)
     }
 
     Surface(
@@ -275,8 +279,11 @@ fun GroupHeaderRow(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                text = displayTitle,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    textDirection = TextDirection.Content,
+                ),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -314,7 +321,9 @@ fun ChannelRowCard(
     focusRequester: FocusRequester? = null,
     isLastWatched: Boolean = false,
 ) {
-    val playCd = stringResource(R.string.play_channel_cd, channel.name)
+    val channelDisplayName = displayChannelName(channel)
+    val groupDisplayTitle = displayGroupTitle(channel.groupTitle)
+    val playCd = stringResource(R.string.play_channel_cd, channelDisplayName)
     val isHttp = channel.streamUrl.startsWith("http://", ignoreCase = true)
     var isFocused by remember { mutableStateOf(false) }
 
@@ -361,7 +370,7 @@ fun ChannelRowCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ChannelLogoBox(
-                channelName = channel.name,
+                channelName = channelDisplayName,
                 logoUrl = channel.logoUrl,
                 modifier = Modifier.size(48.dp),
             )
@@ -373,8 +382,10 @@ fun ChannelRowCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = channel.name,
-                    style = MaterialTheme.typography.titleMedium,
+                    text = channelDisplayName,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        textDirection = TextDirection.Content,
+                    ),
                     color = if (isFocused) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -395,16 +406,20 @@ fun ChannelRowCard(
                             shape = RoundedCornerShape(6.dp),
                         ) {
                             Text(
-                                text = "HTTP",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = stringResource(R.string.protocol_http),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    textDirection = TextDirection.Ltr,
+                                ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
                     Text(
-                        text = channel.groupTitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = groupDisplayTitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            textDirection = TextDirection.Content,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -483,12 +498,23 @@ fun ChannelLogoBox(
 
 @Composable
 private fun ChannelInitialFallback(channelName: String) {
-    val initials = channelName
-        .split(Regex("\\s+"))
-        .filter { it.isNotBlank() }
-        .take(2)
-        .mapNotNull { part -> part.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() }
-        .joinToString("")
+    val firstLetter = channelName.firstOrNull { it.isLetterOrDigit() }
+    val isRtlScript = firstLetter != null && (
+        Character.getDirectionality(firstLetter) == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC ||
+            Character.getDirectionality(firstLetter) == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+        )
+
+    val initials = if (isRtlScript) {
+        // Persian/Arabic letters look cleaner as a single glyph than two disconnected characters
+        firstLetter.toString()
+    } else {
+        channelName
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .take(2)
+            .mapNotNull { part -> part.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() }
+            .joinToString("")
+    }
 
     Box(
         modifier = Modifier
@@ -506,7 +532,10 @@ private fun ChannelInitialFallback(channelName: String) {
         if (initials.isNotEmpty()) {
             Text(
                 text = initials,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    textDirection = TextDirection.Content,
+                ),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         } else {
@@ -548,7 +577,7 @@ fun StreamTypeBadge(streamType: StreamType) {
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
             color = textColor,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

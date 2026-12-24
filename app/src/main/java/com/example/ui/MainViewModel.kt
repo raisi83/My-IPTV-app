@@ -3,7 +3,9 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppLanguage
 import com.example.data.Channel
+import com.example.data.LocaleHelper
 import com.example.data.M3uParser
 import com.example.data.PlaylistLoadResult
 import com.example.data.PlaylistPreferences
@@ -21,7 +23,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = PlaylistPreferences(application.applicationContext)
     private val repository = PlaylistRepository(preferences = preferences)
 
-    private val _uiState = MutableStateFlow(MainUiState())
+    private val _uiState = MutableStateFlow(
+        MainUiState(appLanguage = LocaleHelper.getSavedLanguage(application.applicationContext))
+    )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
@@ -38,6 +42,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun openLanguageDialog() {
+        _uiState.update { it.copy(showLanguageDialog = true) }
+    }
+
+    fun dismissLanguageDialog() {
+        _uiState.update { it.copy(showLanguageDialog = false) }
+    }
+
+    /**
+     * Saves the chosen app language synchronously. Returns true when the language changed
+     * and the hosting Activity should recreate to apply the new locale immediately.
+     */
+    fun selectLanguage(language: AppLanguage): Boolean {
+        val current = _uiState.value.appLanguage
+        LocaleHelper.saveLanguageSync(getApplication(), language)
+        _uiState.update {
+            it.copy(
+                appLanguage = language,
+                showLanguageDialog = false,
+            )
+        }
+        return current != language
     }
 
     fun onUrlInputChange(newUrl: String) {
@@ -133,7 +161,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             playlistState = PlaylistUiState.Error(
                                 kind = PlaylistErrorKind.NETWORK_ERROR,
-                                detail = result.message,
+                                networkErrorKind = result.kind,
+                                httpCode = result.httpCode,
+                                httpMessage = result.httpMessage,
+                                detail = result.detail,
                                 attemptedUrl = rawUrl,
                             ),
                         )

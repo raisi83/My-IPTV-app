@@ -23,6 +23,12 @@
     <string name="error_empty_playlist_message">No playable channels were found in this M3U playlist.</string>
     <string name="error_network_title">Unable to load playlist</string>
     <string name="error_network_fallback">Check the URL and your internet connection, then try again.</string>
+    <string name="error_network_http_status">Server returned HTTP %1$d.</string>
+    <string name="error_network_http_status_with_message">Server returned HTTP %1$d (%2$s).</string>
+    <string name="error_network_file_too_large">Playlist file is too large (over 25 MB). Please check the URL.</string>
+    <string name="error_network_unknown_host">Host could not be resolved. Check the URL and your internet connection.</string>
+    <string name="error_network_timeout">Connection timed out while downloading the playlist.</string>
+    <string name="error_network_io">Network error while downloading the playlist.</string>
     <string name="retry">Retry</string>
     <string name="dismiss">Dismiss</string>
     <string name="no_filter_matches">No channels match your filter.</string>
@@ -32,6 +38,9 @@
     <string name="stream_hls">HLS</string>
     <string name="stream_mpeg_ts">TS</string>
     <string name="stream_unknown">STREAM</string>
+    <string name="protocol_http">HTTP</string>
+    <string name="error_http_status_format">HTTP %1$d</string>
+    <string name="channel_fallback_name_format">Channel %1$d</string>
     <string name="player_back">Back to channels</string>
     <string name="player_play">Play</string>
     <string name="player_pause">Pause</string>
@@ -68,4 +77,9 @@
     <string name="tv_player_remote_hint">OK Controls • Up/Down &amp; Ch+/− Switch • Back List</string>
     <string name="tv_edit_url_button">Edit URL</string>
     <string name="tv_open_keyboard">Edit with keyboard</string>
+    <string name="language_button_cd">Change language</string>
+    <string name="language_dialog_title">Language</string>
+    <string name="language_system_default">System default</string>
+    <string name="language_persian">فارسی</string>
+    <string name="language_english">English</string>
 </resources>

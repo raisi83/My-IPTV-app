@@ -6,6 +6,14 @@ enum class StreamType {
     UNKNOWN,
 }
 
+enum class PlaylistNetworkErrorKind {
+    HTTP_STATUS,
+    FILE_TOO_LARGE,
+    UNKNOWN_HOST,
+    TIMEOUT,
+    IO_ERROR,
+}
+
 data class Channel(
     val id: String,
     val name: String,
@@ -13,6 +21,7 @@ data class Channel(
     val logoUrl: String?,
     val groupTitle: String,
     val streamType: StreamType,
+    val fallbackIndex: Int? = null,
 )
 
 data class ChannelGroup(
@@ -32,7 +41,9 @@ sealed interface PlaylistLoadResult {
     data object EmptyPlaylist : PlaylistLoadResult
 
     data class NetworkError(
-        val message: String,
+        val kind: PlaylistNetworkErrorKind,
         val httpCode: Int? = null,
+        val httpMessage: String? = null,
+        val detail: String? = null,
     ) : PlaylistLoadResult
 }

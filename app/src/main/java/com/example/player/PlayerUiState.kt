@@ -17,6 +17,7 @@ data class PlaybackError(
     val kind: PlaybackErrorKind,
     val detail: String,
     val errorCodeName: String? = null,
+    val httpStatusCode: Int? = null,
 )
 
 enum class VideoResizeMode {

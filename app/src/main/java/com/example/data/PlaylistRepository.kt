@@ -86,8 +86,9 @@ class PlaylistRepository(
                 if (!response.isSuccessful) {
                     return DownloadResult.Failure(
                         PlaylistLoadResult.NetworkError(
-                            message = "Server returned HTTP ${response.code}${response.message.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""}.",
+                            kind = PlaylistNetworkErrorKind.HTTP_STATUS,
                             httpCode = response.code,
+                            httpMessage = response.message.takeIf { it.isNotBlank() },
                         )
                     )
                 }
@@ -100,7 +101,7 @@ class PlaylistRepository(
                 if (contentLength > MAX_PLAYLIST_BYTES) {
                     return DownloadResult.Failure(
                         PlaylistLoadResult.NetworkError(
-                            message = "Playlist file is too large (over 25 MB). Please check the URL.",
+                            kind = PlaylistNetworkErrorKind.FILE_TOO_LARGE,
                         )
                     )
                 }
@@ -110,7 +111,7 @@ class PlaylistRepository(
                     if (source.buffer.size > MAX_PLAYLIST_BYTES) {
                         return DownloadResult.Failure(
                             PlaylistLoadResult.NetworkError(
-                                message = "Playlist file is too large (over 25 MB). Please check the URL.",
+                                kind = PlaylistNetworkErrorKind.FILE_TOO_LARGE,
                             )
                         )
                     }
@@ -120,21 +121,17 @@ class PlaylistRepository(
             }
         } catch (_: UnknownHostException) {
             DownloadResult.Failure(
-                PlaylistLoadResult.NetworkError(
-                    message = "Host could not be resolved. Check the URL and your internet connection.",
-                )
+                PlaylistLoadResult.NetworkError(kind = PlaylistNetworkErrorKind.UNKNOWN_HOST)
             )
         } catch (_: SocketTimeoutException) {
             DownloadResult.Failure(
-                PlaylistLoadResult.NetworkError(
-                    message = "Connection timed out while downloading the playlist.",
-                )
+                PlaylistLoadResult.NetworkError(kind = PlaylistNetworkErrorKind.TIMEOUT)
             )
         } catch (e: IOException) {
             DownloadResult.Failure(
                 PlaylistLoadResult.NetworkError(
-                    message = e.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: "Network error while downloading the playlist.",
+                    kind = PlaylistNetworkErrorKind.IO_ERROR,
+                    detail = e.localizedMessage?.takeIf { it.isNotBlank() },
                 )
             )
         } catch (_: IllegalArgumentException) {

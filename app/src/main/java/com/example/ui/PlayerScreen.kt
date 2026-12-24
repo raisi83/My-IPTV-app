@@ -57,6 +57,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -81,12 +82,15 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -458,8 +462,11 @@ fun PlayerScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = channel.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            text = displayChannelName(channel),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                textDirection = TextDirection.Content,
+                            ),
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -494,7 +501,9 @@ fun PlayerScreen(
                                 ) {
                                     Text(
                                         text = res,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            textDirection = TextDirection.Ltr,
+                                        ),
                                         color = Color.White,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
@@ -569,100 +578,102 @@ fun PlayerScreen(
                     }
                 }
 
-                // Center Playback Controls (Hidden while buffering so spinner stays crisp)
+                // Center Playback Controls (kept LTR so Prev/Next match media remotes in all languages)
                 if (playbackStatus !is PlaybackStatus.Buffering) {
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    ) {
-                        if (canZapChannels) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        ) {
+                            if (canZapChannels) {
+                                Surface(
+                                    onClick = {
+                                        interactionTick++
+                                        onPreviousChannel()
+                                    },
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.52f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                    modifier = Modifier
+                                        .dpadFocusRing(shape = CircleShape, borderWidth = 2.5.dp, scaleOnFocus = 1.08f)
+                                        .testTag("player_prev_button"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(52.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SkipPrevious,
+                                            contentDescription = stringResource(R.string.previous_channel),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                    }
+                                }
+                            }
+
                             Surface(
                                 onClick = {
                                     interactionTick++
-                                    onPreviousChannel()
+                                    controller.togglePlayPause()
                                 },
                                 shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.52f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
                                 modifier = Modifier
-                                    .dpadFocusRing(shape = CircleShape, borderWidth = 2.5.dp, scaleOnFocus = 1.08f)
-                                    .testTag("player_prev_button"),
+                                    .focusRequester(playPauseFocusRequester)
+                                    .dpadFocusRing(
+                                        shape = CircleShape,
+                                        borderWidth = 3.dp,
+                                        scaleOnFocus = 1.08f,
+                                        focusedColor = Color.White,
+                                    )
+                                    .testTag("player_play_pause_button"),
                             ) {
                                 Box(
-                                    modifier = Modifier.size(52.dp),
+                                    modifier = Modifier.size(68.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
+                                    val isPlayingOrBuffering = playbackStatus is PlaybackStatus.Playing
                                     Icon(
-                                        imageVector = Icons.Rounded.SkipPrevious,
-                                        contentDescription = stringResource(R.string.previous_channel),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(28.dp),
+                                        imageVector = if (isPlayingOrBuffering) {
+                                            Icons.Rounded.Pause
+                                        } else {
+                                            Icons.Rounded.PlayArrow
+                                        },
+                                        contentDescription = stringResource(
+                                            if (isPlayingOrBuffering) R.string.player_pause else R.string.player_play
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(36.dp),
                                     )
                                 }
                             }
-                        }
 
-                        Surface(
-                            onClick = {
-                                interactionTick++
-                                controller.togglePlayPause()
-                            },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
-                            modifier = Modifier
-                                .focusRequester(playPauseFocusRequester)
-                                .dpadFocusRing(
-                                    shape = CircleShape,
-                                    borderWidth = 3.dp,
-                                    scaleOnFocus = 1.08f,
-                                    focusedColor = Color.White,
-                                )
-                                .testTag("player_play_pause_button"),
-                        ) {
-                            Box(
-                                modifier = Modifier.size(68.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val isPlayingOrBuffering = playbackStatus is PlaybackStatus.Playing
-                                Icon(
-                                    imageVector = if (isPlayingOrBuffering) {
-                                        Icons.Rounded.Pause
-                                    } else {
-                                        Icons.Rounded.PlayArrow
+                            if (canZapChannels) {
+                                Surface(
+                                    onClick = {
+                                        interactionTick++
+                                        onNextChannel()
                                     },
-                                    contentDescription = stringResource(
-                                        if (isPlayingOrBuffering) R.string.player_pause else R.string.player_play
-                                    ),
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(36.dp),
-                                )
-                            }
-                        }
-
-                        if (canZapChannels) {
-                            Surface(
-                                onClick = {
-                                    interactionTick++
-                                    onNextChannel()
-                                },
-                                shape = CircleShape,
-                                color = Color.Black.copy(alpha = 0.52f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                                modifier = Modifier
-                                    .dpadFocusRing(shape = CircleShape, borderWidth = 2.5.dp, scaleOnFocus = 1.08f)
-                                    .testTag("player_next_button"),
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(52.dp),
-                                    contentAlignment = Alignment.Center,
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.52f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                    modifier = Modifier
+                                        .dpadFocusRing(shape = CircleShape, borderWidth = 2.5.dp, scaleOnFocus = 1.08f)
+                                        .testTag("player_next_button"),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SkipNext,
-                                        contentDescription = stringResource(R.string.next_channel),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(28.dp),
-                                    )
+                                    Box(
+                                        modifier = Modifier.size(52.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SkipNext,
+                                            contentDescription = stringResource(R.string.next_channel),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -688,8 +699,10 @@ fun PlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = channel.groupTitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = displayGroupTitle(channel.groupTitle),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            textDirection = TextDirection.Content,
+                        ),
                         color = Color.White.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -779,8 +792,10 @@ private fun PlayerErrorCard(
             )
 
             Text(
-                text = channel.name,
-                style = MaterialTheme.typography.titleSmall,
+                text = displayChannelName(channel),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    textDirection = TextDirection.Content,
+                ),
                 color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -794,7 +809,17 @@ private fun PlayerErrorCard(
                 textAlign = TextAlign.Center,
             )
 
-            if (error.detail.isNotBlank()) {
+            val formattedDetail = when {
+                error.httpStatusCode != null -> stringResource(
+                    R.string.error_http_status_format,
+                    error.httpStatusCode,
+                )
+
+                error.detail.isNotBlank() -> error.detail
+                else -> ""
+            }
+
+            if (formattedDetail.isNotBlank() || !error.errorCodeName.isNullOrBlank()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     shape = RoundedCornerShape(10.dp),
@@ -802,10 +827,15 @@ private fun PlayerErrorCard(
                 ) {
                     Text(
                         text = buildString {
-                            error.errorCodeName?.let { append(it).append(" • ") }
-                            append(error.detail)
+                            error.errorCodeName?.let {
+                                append(it)
+                                if (formattedDetail.isNotBlank()) append(" • ")
+                            }
+                            append(formattedDetail)
                         },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            textDirection = TextDirection.Ltr,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         maxLines = 3,

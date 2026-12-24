@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlaylistRemove
@@ -76,11 +77,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.AppLanguage
 import com.example.data.Channel
+import com.example.data.PlaylistNetworkErrorKind
 import kotlinx.coroutines.delay
 
 @Composable
@@ -93,6 +97,9 @@ fun PlaylistScreen(
     onDismissError: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
     onDismissChangeUrlSheet: () -> Unit,
+    onOpenLanguageDialog: () -> Unit,
+    onDismissLanguageDialog: () -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onGroupSelected: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearFilters: () -> Unit,
@@ -146,6 +153,14 @@ fun PlaylistScreen(
                 )
             }
 
+            if (state.showLanguageDialog) {
+                LanguagePickerDialog(
+                    selectedLanguage = state.appLanguage,
+                    onSelectLanguage = onSelectLanguage,
+                    onDismiss = onDismissLanguageDialog,
+                )
+            }
+
             AnimatedContent(
                 targetState = state.playlistState is PlaylistUiState.Loaded,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -163,6 +178,7 @@ fun PlaylistScreen(
                             restoreChannelFocus = state.restoreChannelFocus,
                             onReload = onReload,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
+                            onOpenLanguageDialog = onOpenLanguageDialog,
                             onGroupSelected = onGroupSelected,
                             onSearchQueryChange = onSearchQueryChange,
                             onClearFilters = onClearFilters,
@@ -188,6 +204,7 @@ fun PlaylistScreen(
                                     restoreChannelFocus = state.restoreChannelFocus,
                                     onReload = onReload,
                                     onOpenChangeUrlSheet = onOpenChangeUrlSheet,
+                                    onOpenLanguageDialog = onOpenLanguageDialog,
                                     onGroupSelected = onGroupSelected,
                                     onSearchQueryChange = onSearchQueryChange,
                                     onClearFilters = onClearFilters,
@@ -217,6 +234,7 @@ fun PlaylistScreen(
                                 onReload()
                             },
                             onDismissError = onDismissError,
+                            onOpenLanguageDialog = onOpenLanguageDialog,
                         )
                     } else {
                         Box(
@@ -244,6 +262,7 @@ fun PlaylistScreen(
                                         onReload()
                                     },
                                     onDismissError = onDismissError,
+                                    onOpenLanguageDialog = onOpenLanguageDialog,
                                 )
                             }
                         }
@@ -266,6 +285,7 @@ private fun TvUrlEntryHomeView(
     onLoadClick: () -> Unit,
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
+    onOpenLanguageDialog: () -> Unit,
 ) {
     val isLoading = playlistState is PlaylistUiState.Loading
     val inputFocusRequester = remember { FocusRequester() }
@@ -301,7 +321,7 @@ private fun TvUrlEntryHomeView(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.Start,
         ) {
-            BrandHeader()
+            BrandHeader(onOpenLanguageDialog = onOpenLanguageDialog)
             Spacer(modifier = Modifier.height(18.dp))
             HeroBannerCard()
             Spacer(modifier = Modifier.height(12.dp))
@@ -352,6 +372,7 @@ private fun PhoneUrlEntryHomeView(
     onLoadClick: () -> Unit,
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
+    onOpenLanguageDialog: () -> Unit,
 ) {
     val isLoading = playlistState is PlaylistUiState.Loading
 
@@ -362,7 +383,10 @@ private fun PhoneUrlEntryHomeView(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BrandHeader(modifier = Modifier.padding(top = 8.dp))
+        BrandHeader(
+            onOpenLanguageDialog = onOpenLanguageDialog,
+            modifier = Modifier.padding(top = 8.dp),
+        )
         Spacer(modifier = Modifier.height(22.dp))
         HeroBannerCard()
         Spacer(modifier = Modifier.height(20.dp))
@@ -398,7 +422,10 @@ private fun PhoneUrlEntryHomeView(
 }
 
 @Composable
-private fun BrandHeader(modifier: Modifier = Modifier) {
+private fun BrandHeader(
+    onOpenLanguageDialog: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -418,7 +445,7 @@ private fun BrandHeader(modifier: Modifier = Modifier) {
                 modifier = Modifier.size(24.dp),
             )
         }
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineMedium,
@@ -428,6 +455,18 @@ private fun BrandHeader(modifier: Modifier = Modifier) {
                 text = stringResource(R.string.subtitle_player),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(
+            onClick = onOpenLanguageDialog,
+            modifier = Modifier
+                .dpadIconFocusRing()
+                .testTag("language_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Language,
+                contentDescription = stringResource(R.string.language_button_cd),
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
     }
@@ -656,14 +695,43 @@ private fun PlaylistStatusFeedback(
                     accentColor = MaterialTheme.colorScheme.tertiary,
                 )
 
-                PlaylistErrorKind.NETWORK_ERROR -> StatusStyle(
-                    icon = Icons.Rounded.WifiOff,
-                    title = stringResource(R.string.error_network_title),
-                    message = playlistState.detail?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.error_network_fallback),
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    accentColor = MaterialTheme.colorScheme.error,
-                )
+                PlaylistErrorKind.NETWORK_ERROR -> {
+                    val resolvedMessage = when (playlistState.networkErrorKind) {
+                        PlaylistNetworkErrorKind.HTTP_STATUS -> {
+                            val code = playlistState.httpCode ?: 0
+                            val msg = playlistState.httpMessage
+                            if (!msg.isNullOrBlank()) {
+                                stringResource(R.string.error_network_http_status_with_message, code, msg)
+                            } else {
+                                stringResource(R.string.error_network_http_status, code)
+                            }
+                        }
+
+                        PlaylistNetworkErrorKind.FILE_TOO_LARGE ->
+                            stringResource(R.string.error_network_file_too_large)
+
+                        PlaylistNetworkErrorKind.UNKNOWN_HOST ->
+                            stringResource(R.string.error_network_unknown_host)
+
+                        PlaylistNetworkErrorKind.TIMEOUT ->
+                            stringResource(R.string.error_network_timeout)
+
+                        PlaylistNetworkErrorKind.IO_ERROR ->
+                            playlistState.detail?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.error_network_io)
+
+                        null ->
+                            playlistState.detail?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.error_network_fallback)
+                    }
+                    StatusStyle(
+                        icon = Icons.Rounded.WifiOff,
+                        title = stringResource(R.string.error_network_title),
+                        message = resolvedMessage,
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        accentColor = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
 
             StatusCard(
@@ -699,6 +767,7 @@ private fun TvLoadedChannelsView(
     restoreChannelFocus: Boolean,
     onReload: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
+    onOpenLanguageDialog: () -> Unit,
     onGroupSelected: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearFilters: () -> Unit,
@@ -779,6 +848,9 @@ private fun TvLoadedChannelsView(
                     .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
                     .testTag("channel_search_input"),
                 singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    textDirection = TextDirection.Content,
+                ),
                 placeholder = {
                     Text(
                         text = stringResource(R.string.search_channels_placeholder),
@@ -853,6 +925,19 @@ private fun TvLoadedChannelsView(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(text = stringResource(R.string.tv_edit_url_button), maxLines = 1)
             }
+
+            IconButton(
+                onClick = onOpenLanguageDialog,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("language_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = stringResource(R.string.language_button_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
 
         // Two-pane body: Groups left, Channels right
@@ -898,7 +983,7 @@ private fun TvLoadedChannelsView(
                         }
                         items(loaded.groups, key = { it.title }) { group ->
                             TvGroupListItem(
-                                title = group.title,
+                                title = displayGroupTitle(group.title),
                                 count = group.channels.size,
                                 isSelected = selectedGroup == group.title,
                                 onClick = { onGroupSelected(group.title) },
@@ -926,8 +1011,11 @@ private fun TvLoadedChannelsView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = selectedGroup ?: stringResource(R.string.tv_all_channels),
-                            style = MaterialTheme.typography.titleSmall,
+                            text = selectedGroup?.let { displayGroupTitle(it) }
+                                ?: stringResource(R.string.tv_all_channels),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                textDirection = TextDirection.Content,
+                            ),
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1015,6 +1103,7 @@ private fun PhoneLoadedChannelsView(
     restoreChannelFocus: Boolean,
     onReload: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
+    onOpenLanguageDialog: () -> Unit,
     onGroupSelected: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearFilters: () -> Unit,
@@ -1133,6 +1222,18 @@ private fun PhoneLoadedChannelsView(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
+            IconButton(
+                onClick = onOpenLanguageDialog,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("language_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = stringResource(R.string.language_button_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
 
         // Search Bar
@@ -1145,6 +1246,9 @@ private fun PhoneLoadedChannelsView(
                 .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
                 .testTag("channel_search_input"),
             singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                textDirection = TextDirection.Content,
+            ),
             placeholder = {
                 Text(
                     text = stringResource(R.string.search_channels_placeholder),
