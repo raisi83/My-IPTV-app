@@ -25,6 +25,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,11 +77,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            preferences.favoriteStreamUrls.collect { favorites ->
+            preferences.migrateFavorites()
+            val loadedChannels = _uiState
+                .map { (it.playlistState as? PlaylistUiState.Loaded)?.channels }
+                .distinctUntilChanged()
+            combine(preferences.favoriteStreamUrls, loadedChannels) { keys, channels ->
+                channels.orEmpty()
+                    .filter { preferences.favoriteKey(it.streamUrl) in keys }
+                    .map { it.streamUrl }
+                    .toSet()
+            }.flowOn(Dispatchers.Default).collect { favorites ->
                 _uiState.update { state ->
                     val loaded = state.playlistState as? PlaylistUiState.Loaded
                     val hasAnyFavorite = loaded?.channels?.any { it.streamUrl in favorites } == true
-                    val nextSelectedGroup = if (state.selectedGroup == FAVORITES_GROUP_KEY && !hasAnyFavorite) {
+                    val nextSelectedGroup = if (loaded != null && state.selectedGroup == FAVORITES_GROUP_KEY && !hasAnyFavorite) {
                         null
                     } else {
                         state.selectedGroup
@@ -276,14 +289,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val username = snapshot.xtreamUsername.trim()
         val password = snapshot.xtreamPassword
 
-        if (!M3uParser.isValidHttpUrl(serverUrl) || username.isEmpty() || password.isEmpty()) {
+        val missingLogin = username.isEmpty() || password.isEmpty()
+        if (!M3uParser.isValidHttpUrl(serverUrl) || missingLogin) {
             _uiState.update {
                 it.copy(
                     xtreamServerUrl = serverUrl,
                     xtreamUsername = username,
                     showChangeUrlSheet = false,
                     playlistState = PlaylistUiState.Error(
-                        kind = PlaylistErrorKind.INVALID_URL,
+                        kind = if (M3uParser.isValidHttpUrl(serverUrl)) {
+                            PlaylistErrorKind.XTREAM_WRONG_CREDENTIALS
+                        } else {
+                            PlaylistErrorKind.INVALID_URL
+                        },
                         attemptedUrl = "",
                     ),
                 )
