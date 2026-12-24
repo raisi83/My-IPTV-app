@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +121,7 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    val currentChannel by rememberUpdatedState(channel)
 
     // Keep back gesture / button cleanly releasing the player and returning to the list
     BackHandler {
@@ -144,7 +146,7 @@ fun PlayerScreen(
     }
 
     // Lifecycle-aware ExoPlayer creation & release
-    DisposableEffect(lifecycleOwner, controller, channel) {
+    DisposableEffect(lifecycleOwner, controller) {
         var releasedOnStop = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -153,7 +155,7 @@ fun PlayerScreen(
                         releasedOnStop = false
                         val player = controller.ensurePlayer()
                         playerViewRef?.player = player
-                        controller.prepareAndPlay(channel)
+                        controller.prepareAndPlay(currentChannel)
                     }
                 }
 
