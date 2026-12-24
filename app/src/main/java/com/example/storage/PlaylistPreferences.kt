@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.LoginSourceMode
+import java.security.MessageDigest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -46,15 +47,34 @@ class PlaylistPreferences(private val context: Context) {
     }
 
     suspend fun toggleFavorite(streamUrl: String) {
-        val normalized = streamUrl.trim()
-        if (normalized.isEmpty()) return
+        if (streamUrl.isBlank()) return
+        val key = favoriteKey(streamUrl)
         context.playlistDataStore.edit { prefs ->
             val current = prefs[favoriteStreamUrlsKey].orEmpty()
-            prefs[favoriteStreamUrlsKey] = if (normalized in current) {
-                current - normalized
-            } else {
-                current + normalized
+            prefs[favoriteStreamUrlsKey] = if (key in current) current - key else current + key
+        }
+    }
+
+    /** Replaces favorites saved by older versions as plain URLs with their hashes. */
+    suspend fun migrateFavorites() {
+        context.playlistDataStore.edit { prefs ->
+            val current = prefs[favoriteStreamUrlsKey].orEmpty()
+            if (current.any { !it.startsWith(KEY_PREFIX) }) {
+                prefs[favoriteStreamUrlsKey] = current.map {
+                    if (it.startsWith(KEY_PREFIX)) it else favoriteKey(it)
+                }.toSet()
             }
         }
+    }
+
+    /** Stream URLs can contain credentials, so only a SHA-256 hash is ever stored. */
+    fun favoriteKey(streamUrl: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(streamUrl.trim().toByteArray(Charsets.UTF_8))
+        return KEY_PREFIX + digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    private companion object {
+        const val KEY_PREFIX = "sha256:"
     }
 }
