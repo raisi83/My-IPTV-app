@@ -37,6 +37,7 @@ fun MyIptvApp(
             onClearFilters = viewModel::clearFilters,
             onToggleGroupCollapsed = viewModel::toggleGroupCollapsed,
             onChannelClick = viewModel::openChannel,
+            onChannelFocusRestored = viewModel::onChannelFocusRestored,
         )
     }
 }

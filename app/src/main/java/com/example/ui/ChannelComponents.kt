@@ -33,17 +33,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +77,9 @@ fun GroupFilterRow(
             FilterChip(
                 selected = selectedGroup == null,
                 onClick = { onSelectGroup(null) },
-                modifier = Modifier.testTag("group_chip_all"),
+                modifier = Modifier
+                    .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.04f)
+                    .testTag("group_chip_all"),
                 label = {
                     Text(
                         text = "${stringResource(R.string.all_groups)} ($totalChannels)",
@@ -100,7 +107,9 @@ fun GroupFilterRow(
             FilterChip(
                 selected = isSelected,
                 onClick = { onSelectGroup(if (isSelected) null else group.title) },
-                modifier = Modifier.testTag("group_chip_${group.title.lowercase().replace(' ', '_')}"),
+                modifier = Modifier
+                    .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.04f)
+                    .testTag("group_chip_${group.title.lowercase().replace(' ', '_')}"),
                 label = {
                     Text(
                         text = "${group.title} (${group.channels.size})",
@@ -128,6 +137,102 @@ fun GroupFilterRow(
 }
 
 @Composable
+fun TvGroupListItem(
+    title: String,
+    count: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .dpadFocusRing(
+                shape = RoundedCornerShape(14.dp),
+                borderWidth = 2.5.dp,
+                scaleOnFocus = 1.02f,
+                onFocusChange = { isFocused = it },
+            )
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .semantics { selected = isSelected }
+            .testTag("tv_group_${title.lowercase().replace(' ', '_')}"),
+        shape = RoundedCornerShape(14.dp),
+        color = when {
+            isFocused -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
+            isSelected -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f)
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            },
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(20.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        if (isSelected || isFocused) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                    ),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = if (isSelected || isFocused) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                color = if (isSelected || isFocused) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSelected || isFocused) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun GroupHeaderRow(
     title: String,
     count: Int,
@@ -149,6 +254,7 @@ fun GroupHeaderRow(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
             .clickable(onClick = onToggle)
             .semantics { contentDescription = actionDesc }
             .testTag("group_header_${title.lowercase().replace(' ', '_')}"),
@@ -205,21 +311,48 @@ fun ChannelRowCard(
     channel: Channel,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    isLastWatched: Boolean = false,
 ) {
     val playCd = stringResource(R.string.play_channel_cd, channel.name)
     val isHttp = channel.streamUrl.startsWith("http://", ignoreCase = true)
+    var isFocused by remember { mutableStateOf(false) }
+
+    val focusModifier = if (focusRequester != null) {
+        Modifier.focusRequester(focusRequester)
+    } else {
+        Modifier
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
+            .then(focusModifier)
+            .dpadFocusRing(
+                shape = MaterialTheme.shapes.medium,
+                borderWidth = 2.5.dp,
+                scaleOnFocus = 1.02f,
+                onFocusChange = { isFocused = it },
+            )
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
             .semantics { contentDescription = playCd }
             .testTag("channel_item_card"),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = when {
+            isFocused -> MaterialTheme.colorScheme.surfaceContainerHighest
+            isLastWatched -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                isFocused -> MaterialTheme.colorScheme.primary
+                isLastWatched -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                else -> MaterialTheme.colorScheme.outlineVariant
+            },
+        ),
     ) {
         Row(
             modifier = Modifier
@@ -242,7 +375,11 @@ fun ChannelRowCard(
                 Text(
                     text = channel.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isFocused) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -281,13 +418,23 @@ fun ChannelRowCard(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)),
+                    .background(
+                        if (isFocused) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                        }
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = if (isFocused) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
                     modifier = Modifier.size(20.dp),
                 )
             }

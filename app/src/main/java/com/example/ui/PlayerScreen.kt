@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,8 +69,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -111,6 +120,7 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val configuration = LocalConfiguration.current
     val activity = remember(context) { context.findActivity() }
+    val isTvDevice = rememberIsTvDevice()
 
     val controller = remember(context) { PlayerController(context.applicationContext) }
     val playbackStatus by controller.playbackStatus.collectAsState()
@@ -122,6 +132,10 @@ fun PlayerScreen(
     var interactionTick by remember { mutableIntStateOf(0) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val currentChannel by rememberUpdatedState(channel)
+    val rootFocusRequester = remember { FocusRequester() }
+    val playPauseFocusRequester = remember { FocusRequester() }
+    val errorRetryFocusRequester = remember { FocusRequester() }
+    var rootIsDirectlyFocused by remember { mutableStateOf(false) }
 
     // Keep back gesture / button cleanly releasing the player and returning to the list
     BackHandler {
@@ -185,6 +199,21 @@ fun PlayerScreen(
         controller.prepareAndPlay(channel)
     }
 
+    // Ensure the player container holds remote focus when controls hide or player opens
+    LaunchedEffect(controlsVisible, playbackStatus is PlaybackStatus.Error) {
+        if (playbackStatus is PlaybackStatus.Error) {
+            delay(80L)
+            runCatching { errorRetryFocusRequester.requestFocus() }
+        } else if (!controlsVisible) {
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
+    // Request initial focus on root so D-pad Up/Down/Ch+/Ch-/OK work immediately
+    LaunchedEffect(Unit) {
+        runCatching { rootFocusRequester.requestFocus() }
+    }
+
     // Auto-hide controls while playing smoothly
     LaunchedEffect(controlsVisible, playbackStatus, interactionTick) {
         if (controlsVisible && playbackStatus is PlaybackStatus.Playing) {
@@ -194,15 +223,95 @@ fun PlayerScreen(
     }
 
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val errorState = playbackStatus as? PlaybackStatus.Error
     val showOverlay = controlsVisible ||
         playbackStatus is PlaybackStatus.Paused ||
-        playbackStatus is PlaybackStatus.Error ||
+        errorState != null ||
         playbackStatus is PlaybackStatus.Ended
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(rootFocusRequester)
+            .onFocusChanged { focusState ->
+                rootIsDirectlyFocused = focusState.isFocused
+            }
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+
+                when (keyEvent.key) {
+                    Key.ChannelUp -> {
+                        if (canZapChannels) {
+                            controlsVisible = true
+                            interactionTick++
+                            onNextChannel()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+
+                    Key.ChannelDown -> {
+                        if (canZapChannels) {
+                            controlsVisible = true
+                            interactionTick++
+                            onPreviousChannel()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+
+                    Key.DirectionUp -> {
+                        if (canZapChannels && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
+                            controlsVisible = true
+                            interactionTick++
+                            onPreviousChannel()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+
+                    Key.DirectionDown -> {
+                        if (canZapChannels && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
+                            controlsVisible = true
+                            interactionTick++
+                            onNextChannel()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+
+                    Key.DirectionCenter,
+                    Key.Enter,
+                    Key.NumPadEnter -> {
+                        if (errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
+                            controlsVisible = true
+                            interactionTick++
+                            true
+                        } else {
+                            false
+                        }
+                    }
+
+                    Key.DirectionLeft,
+                    Key.DirectionRight -> {
+                        if (errorState == null && controlsVisible && rootIsDirectlyFocused) {
+                            interactionTick++
+                            runCatching { playPauseFocusRequester.requestFocus() }
+                            true
+                        } else {
+                            false
+                        }
+                    }
+
+                    else -> false
+                }
+            }
+            .focusable()
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
@@ -220,6 +329,8 @@ fun PlayerScreen(
                 PlayerView(ctx).apply {
                     useController = false
                     keepScreenOn = true
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -275,7 +386,6 @@ fun PlayerScreen(
         }
 
         // Playback Error Overlay
-        val errorState = playbackStatus as? PlaybackStatus.Error
         if (errorState != null) {
             Box(
                 modifier = Modifier
@@ -287,6 +397,7 @@ fun PlayerScreen(
                 PlayerErrorCard(
                     channel = channel,
                     error = errorState.error,
+                    retryFocusRequester = errorRetryFocusRequester,
                     onRetry = {
                         interactionTick++
                         controller.retry()
@@ -321,7 +432,7 @@ fun PlayerScreen(
                             )
                         )
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(horizontal = if (isTvDevice) 24.dp else 8.dp, vertical = if (isTvDevice) 14.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
@@ -329,7 +440,9 @@ fun PlayerScreen(
                             controller.release()
                             onBack()
                         },
-                        modifier = Modifier.testTag("player_back_button"),
+                        modifier = Modifier
+                            .dpadIconFocusRing()
+                            .testTag("player_back_button"),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -395,7 +508,9 @@ fun PlayerScreen(
                             interactionTick++
                             controller.toggleMute()
                         },
-                        modifier = Modifier.testTag("player_mute_button"),
+                        modifier = Modifier
+                            .dpadIconFocusRing()
+                            .testTag("player_mute_button"),
                     ) {
                         Icon(
                             imageVector = if (isMuted) {
@@ -415,7 +530,9 @@ fun PlayerScreen(
                             interactionTick++
                             resizeMode = resizeMode.next()
                         },
-                        modifier = Modifier.testTag("player_resize_button"),
+                        modifier = Modifier
+                            .dpadIconFocusRing()
+                            .testTag("player_resize_button"),
                     ) {
                         val cdRes = when (resizeMode) {
                             VideoResizeMode.FIT -> R.string.player_resize_fit
@@ -429,22 +546,26 @@ fun PlayerScreen(
                         )
                     }
 
-                    IconButton(
-                        onClick = {
-                            interactionTick++
-                            activity?.requestedOrientation = if (isLandscape) {
-                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            }
-                        },
-                        modifier = Modifier.testTag("player_rotate_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ScreenRotation,
-                            contentDescription = stringResource(R.string.player_rotate_screen),
-                            tint = Color.White,
-                        )
+                    if (!isTvDevice) {
+                        IconButton(
+                            onClick = {
+                                interactionTick++
+                                activity?.requestedOrientation = if (isLandscape) {
+                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                }
+                            },
+                            modifier = Modifier
+                                .dpadIconFocusRing()
+                                .testTag("player_rotate_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ScreenRotation,
+                                contentDescription = stringResource(R.string.player_rotate_screen),
+                                tint = Color.White,
+                            )
+                        }
                     }
                 }
 
@@ -464,7 +585,9 @@ fun PlayerScreen(
                                 shape = CircleShape,
                                 color = Color.Black.copy(alpha = 0.52f),
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                                modifier = Modifier.testTag("player_prev_button"),
+                                modifier = Modifier
+                                    .dpadFocusRing(shape = CircleShape, borderWidth = 2.5.dp, scaleOnFocus = 1.08f)
+                                    .testTag("player_prev_button"),
                             ) {
                                 Box(
                                     modifier = Modifier.size(52.dp),
@@ -487,7 +610,15 @@ fun PlayerScreen(
                             },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
-                            modifier = Modifier.testTag("player_play_pause_button"),
+                            modifier = Modifier
+                                .focusRequester(playPauseFocusRequester)
+                                .dpadFocusRing(
+                                    shape = CircleShape,
+                                    borderWidth = 3.dp,
+                                    scaleOnFocus = 1.08f,
+                                    focusedColor = Color.White,
+                                )
+                                .testTag("player_play_pause_button"),
                         ) {
                             Box(
                                 modifier = Modifier.size(68.dp),
@@ -518,7 +649,9 @@ fun PlayerScreen(
                                 shape = CircleShape,
                                 color = Color.Black.copy(alpha = 0.52f),
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                                modifier = Modifier.testTag("player_next_button"),
+                                modifier = Modifier
+                                    .dpadFocusRing(shape = CircleShape, borderWidth = 2.5.dp, scaleOnFocus = 1.08f)
+                                    .testTag("player_next_button"),
                             ) {
                                 Box(
                                     modifier = Modifier.size(52.dp),
@@ -536,7 +669,7 @@ fun PlayerScreen(
                     }
                 }
 
-                // Bottom Bar showing group title + resize mode pill
+                // Bottom Bar showing group title + remote hint on TV + resize mode pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -550,9 +683,9 @@ fun PlayerScreen(
                             )
                         )
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = if (isTvDevice) 28.dp else 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
                         text = channel.groupTitle,
@@ -562,6 +695,14 @@ fun PlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    if (isTvDevice) {
+                        Text(
+                            text = stringResource(R.string.tv_player_remote_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
+                    }
                     Surface(
                         color = Color.White.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(8.dp),
@@ -587,6 +728,7 @@ fun PlayerScreen(
 private fun PlayerErrorCard(
     channel: Channel,
     error: PlaybackError,
+    retryFocusRequester: FocusRequester,
     onRetry: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -684,6 +826,7 @@ private fun PlayerErrorCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
                         .testTag("player_error_back_button"),
                     shape = RoundedCornerShape(12.dp),
                 ) {
@@ -694,6 +837,8 @@ private fun PlayerErrorCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .focusRequester(retryFocusRequester)
+                        .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.5.dp, scaleOnFocus = 1.03f)
                         .testTag("player_error_retry_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(

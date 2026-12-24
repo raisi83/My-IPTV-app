@@ -182,11 +182,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openChannel(channel: Channel) {
-        _uiState.update { it.copy(activeChannel = channel) }
+        _uiState.update {
+            it.copy(
+                activeChannel = channel,
+                lastFocusedChannelId = channel.id,
+                restoreChannelFocus = false,
+            )
+        }
     }
 
     fun closePlayer() {
-        _uiState.update { it.copy(activeChannel = null) }
+        _uiState.update {
+            it.copy(
+                lastFocusedChannelId = it.activeChannel?.id ?: it.lastFocusedChannelId,
+                activeChannel = null,
+                restoreChannelFocus = true,
+            )
+        }
+    }
+
+    fun onChannelFocusRestored() {
+        _uiState.update { it.copy(restoreChannelFocus = false) }
     }
 
     fun playNextChannel() {
@@ -197,7 +213,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (list.isEmpty()) return
         val currentIndex = list.indexOfFirst { it.id == current.id }
         val nextIndex = if (currentIndex == -1) 0 else (currentIndex + 1) % list.size
-        _uiState.update { it.copy(activeChannel = list[nextIndex]) }
+        val nextChannel = list[nextIndex]
+        _uiState.update {
+            it.copy(
+                activeChannel = nextChannel,
+                lastFocusedChannelId = nextChannel.id,
+            )
+        }
     }
 
     fun playPreviousChannel() {
@@ -208,7 +230,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (list.isEmpty()) return
         val currentIndex = list.indexOfFirst { it.id == current.id }
         val prevIndex = if (currentIndex <= 0) list.lastIndex else currentIndex - 1
-        _uiState.update { it.copy(activeChannel = list[prevIndex]) }
+        val prevChannel = list[prevIndex]
+        _uiState.update {
+            it.copy(
+                activeChannel = prevChannel,
+                lastFocusedChannelId = prevChannel.id,
+            )
+        }
     }
 
     companion object {

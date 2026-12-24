@@ -33,5 +33,7 @@ data class MainUiState(
     val searchQuery: String = "",
     val collapsedGroups: Set<String> = emptySet(),
     val activeChannel: Channel? = null,
+    val lastFocusedChannelId: String? = null,
+    val restoreChannelFocus: Boolean = false,
     val showChangeUrlSheet: Boolean = false,
 )

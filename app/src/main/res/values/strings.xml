@@ -61,4 +61,11 @@
     <string name="no_bundled_channels_hint">No channels are included with this app.</string>
     <string name="cancel">Cancel</string>
     <string name="change_playlist_title">Load Playlist</string>
+    <string name="tv_groups_heading">Groups</string>
+    <string name="tv_channels_heading">Channels</string>
+    <string name="tv_all_channels">All Channels</string>
+    <string name="tv_url_helpers_hint">Quick insert for remote:</string>
+    <string name="tv_player_remote_hint">OK Controls • Up/Down &amp; Ch+/− Switch • Back List</string>
+    <string name="tv_edit_url_button">Edit URL</string>
+    <string name="tv_open_keyboard">Edit with keyboard</string>
 </resources>
