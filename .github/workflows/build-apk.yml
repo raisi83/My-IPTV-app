@@ -2,8 +2,7 @@ name: Build APK
 on: workflow_dispatch
 
 permissions:
-  contents: read
-  actions: write
+  contents: write
 
 jobs:
   build:
@@ -22,17 +21,9 @@ jobs:
       - name: Build
         run: bash gradlew assembleDebug
 
-      - name: Delete old APK artifacts
+      - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=my-iptv-apk&per_page=100" --jq '.artifacts[].id' |
-          while read id; do
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
-          done
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: my-iptv-apk
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 1
+          gh release delete test-apk --yes --cleanup-tag || true
+          gh release create test-apk app/build/outputs/apk/debug/*.apk --target "$GITHUB_SHA" --title "Test APK" --notes "Latest test build"
