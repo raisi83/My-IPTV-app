@@ -41,9 +41,9 @@ class PlaylistRepository(
             return PlaylistLoadResult.EmptyPlaylist
         }
 
-        val (channels, groups) = withContext(Dispatchers.Default) {
-            val parsed = M3uParser.parse(bodyText, basePlaylistUrl = url)
-            parsed to M3uParser.groupChannels(parsed)
+        val (channels, groups, epgUrl) = withContext(Dispatchers.Default) {
+            val parsed = M3uParser.parsePlaylist(bodyText, basePlaylistUrl = url)
+            Triple(parsed.channels, M3uParser.groupChannels(parsed.channels), parsed.epgUrl)
         }
 
         if (channels.isEmpty()) {
@@ -55,6 +55,7 @@ class PlaylistRepository(
             playlistUrl = url,
             channels = channels,
             groups = groups,
+            epgUrl = epgUrl,
         )
     }
 

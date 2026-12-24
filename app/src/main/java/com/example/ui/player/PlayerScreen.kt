@@ -67,7 +67,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.example.ui.playlist.dpadIconFocusRing
 import com.example.R
+import com.example.model.BufferMode
 import com.example.model.Channel
+import com.example.model.EpgNowNext
 import com.example.model.PlaybackStatus
 import com.example.model.VideoResizeMode
 import com.example.player.PlayerController
@@ -83,6 +85,9 @@ fun PlayerScreen(
     onNextChannel: () -> Unit,
     onBack: () -> Unit,
     onUseMpv: () -> Unit,
+    bufferMode: BufferMode = BufferMode.NORMAL,
+    onSelectBufferMode: (BufferMode) -> Unit = {},
+    epgNowNext: EpgNowNext? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -91,13 +96,16 @@ fun PlayerScreen(
     val activity = remember(context) { context.findActivity() }
     val isTvDevice = rememberIsTvDevice()
 
-    val controller = remember(context) { PlayerController(context.applicationContext) }
+    val controller = remember(context, bufferMode) {
+        PlayerController(context.applicationContext, bufferMode)
+    }
     val playbackStatus by controller.playbackStatus.collectAsState()
     val isMuted by controller.isMuted.collectAsState()
     val videoResolution by controller.videoResolution.collectAsState()
 
     var resizeMode by remember { mutableStateOf(VideoResizeMode.FIT) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var showBufferDialog by remember { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val currentChannel by rememberUpdatedState(channel)
@@ -184,8 +192,8 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls while playing smoothly
-    LaunchedEffect(controlsVisible, playbackStatus, interactionTick) {
-        if (controlsVisible && playbackStatus is PlaybackStatus.Playing) {
+    LaunchedEffect(controlsVisible, showBufferDialog, playbackStatus, interactionTick) {
+        if (controlsVisible && !showBufferDialog && playbackStatus is PlaybackStatus.Playing) {
             delay(4_000L)
             controlsVisible = false
         }
@@ -356,6 +364,12 @@ fun PlayerScreen(
             PlayerControlsOverlay(
                 channel = channel,
                 onUseMpv = onUseMpv,
+                bufferMode = bufferMode,
+                onOpenBufferDialog = {
+                    interactionTick++
+                    showBufferDialog = true
+                },
+                epgNowNext = epgNowNext,
                 playbackStatus = playbackStatus,
                 isMuted = isMuted,
                 videoResolution = videoResolution,
@@ -394,6 +408,21 @@ fun PlayerScreen(
                 onNextChannel = {
                     interactionTick++
                     onNextChannel()
+                },
+            )
+        }
+
+        if (showBufferDialog) {
+            BufferSettingsDialog(
+                selectedMode = bufferMode,
+                onSelectMode = { selected ->
+                    showBufferDialog = false
+                    interactionTick++
+                    onSelectBufferMode(selected)
+                },
+                onDismiss = {
+                    showBufferDialog = false
+                    interactionTick++
                 },
             )
         }

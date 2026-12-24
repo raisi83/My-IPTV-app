@@ -5,12 +5,15 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.BufferMode
+import com.example.model.EpgNowNext
 import com.example.model.PlaylistUiState
 import com.example.ui.player.MpvPlayerScreen
 import com.example.ui.player.PlayerScreen
@@ -22,38 +25,58 @@ fun MyIptvApp(
     viewModel: MainViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val nowEpochMs by viewModel.nowEpochMs.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activeChannel = state.activeChannel
     val enginePrefs = remember { context.getSharedPreferences("player_engine", Context.MODE_PRIVATE) }
     var useMpv by remember { mutableStateOf(enginePrefs.getBoolean("use_mpv", false)) }
+    var bufferMode by remember {
+        mutableStateOf(BufferMode.fromStorage(enginePrefs.getString("buffer_mode", null)))
+    }
     fun selectMpv(value: Boolean) {
         useMpv = value
         enginePrefs.edit().putBoolean("use_mpv", value).apply()
+    }
+    fun selectBufferMode(mode: BufferMode) {
+        bufferMode = mode
+        enginePrefs.edit().putString("buffer_mode", mode.storageValue).apply()
     }
 
     if (activeChannel != null) {
         val loaded = state.playlistState as? PlaylistUiState.Loaded
         val canZap = (loaded?.channels?.size ?: 0) > 1
-        if (useMpv) {
-            MpvPlayerScreen(
+        val activeEpg = remember(state.epgByChannelId, activeChannel.id, nowEpochMs) {
+            EpgNowNext.compute(state.epgByChannelId[activeChannel.id], nowEpochMs)
+        }
+        key(bufferMode) {
+            if (useMpv) {
+                MpvPlayerScreen(
+                    channel = activeChannel,
+                    canZapChannels = canZap,
+                    onPreviousChannel = viewModel::playPreviousChannel,
+                    onNextChannel = viewModel::playNextChannel,
+                    onBack = viewModel::closePlayer,
+                    onUseExoPlayer = { selectMpv(false) },
+                    bufferMode = bufferMode,
+                    onSelectBufferMode = ::selectBufferMode,
+                    epgNowNext = activeEpg,
+                )
+            } else PlayerScreen(
                 channel = activeChannel,
+                onUseMpv = { selectMpv(true) },
                 canZapChannels = canZap,
                 onPreviousChannel = viewModel::playPreviousChannel,
                 onNextChannel = viewModel::playNextChannel,
                 onBack = viewModel::closePlayer,
-                onUseExoPlayer = { selectMpv(false) },
+                bufferMode = bufferMode,
+                onSelectBufferMode = ::selectBufferMode,
+                epgNowNext = activeEpg,
             )
-        } else PlayerScreen(
-            channel = activeChannel,
-            onUseMpv = { selectMpv(true) },
-            canZapChannels = canZap,
-            onPreviousChannel = viewModel::playPreviousChannel,
-            onNextChannel = viewModel::playNextChannel,
-            onBack = viewModel::closePlayer,
-        )
+        }
     } else {
         PlaylistScreen(
             state = state,
+            nowEpochMs = nowEpochMs,
             onSelectSourceMode = viewModel::selectSourceMode,
             onUrlChange = viewModel::onUrlInputChange,
             onClearUrl = viewModel::clearUrlInput,
@@ -65,6 +88,13 @@ fun MyIptvApp(
             onClearSavedXtream = viewModel::clearSavedXtreamCredentials,
             onReload = viewModel::reloadCurrentPlaylist,
             onDismissError = viewModel::dismissError,
+            onOpenEpgDialog = viewModel::openEpgDialog,
+            onDismissEpgDialog = viewModel::dismissEpgDialog,
+            onManualEpgUrlInputChange = viewModel::onManualEpgUrlInputChange,
+            onClearManualEpgUrlInput = viewModel::clearManualEpgUrlInput,
+            onSaveAndLoadManualEpgUrl = viewModel::saveAndLoadManualEpgUrl,
+            onClearSavedManualEpgUrl = viewModel::clearSavedManualEpgUrl,
+            onRefreshEpg = viewModel::refreshEpg,
             onOpenChangeUrlSheet = viewModel::openChangeUrlSheet,
             onDismissChangeUrlSheet = viewModel::dismissChangeUrlSheet,
             onOpenLanguageDialog = viewModel::openLanguageDialog,

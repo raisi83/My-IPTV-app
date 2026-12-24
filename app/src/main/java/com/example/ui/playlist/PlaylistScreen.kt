@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun PlaylistScreen(
     state: MainUiState,
+    nowEpochMs: Long,
     onSelectSourceMode: (LoginSourceMode) -> Unit,
     onUrlChange: (String) -> Unit,
     onClearUrl: () -> Unit,
@@ -51,6 +52,13 @@ fun PlaylistScreen(
     onClearSavedXtream: () -> Unit,
     onReload: () -> Unit,
     onDismissError: () -> Unit,
+    onOpenEpgDialog: () -> Unit,
+    onDismissEpgDialog: () -> Unit,
+    onManualEpgUrlInputChange: (String) -> Unit,
+    onClearManualEpgUrlInput: () -> Unit,
+    onSaveAndLoadManualEpgUrl: () -> Unit,
+    onClearSavedManualEpgUrl: () -> Unit,
+    onRefreshEpg: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
     onDismissChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
@@ -150,6 +158,23 @@ fun PlaylistScreen(
                 )
             }
 
+            if (state.showEpgDialog) {
+                EpgSettingsDialog(
+                    isTvLayout = useTvLayout,
+                    epgSourceKind = state.epgSourceKind,
+                    epgState = state.epgState,
+                    manualEpgUrl = state.manualEpgUrl,
+                    manualEpgUrlInput = state.manualEpgUrlInput,
+                    onManualEpgUrlInputChange = onManualEpgUrlInputChange,
+                    onClearManualEpgUrlInput = onClearManualEpgUrlInput,
+                    onPasteManualEpgUrl = { readClipboardUrl()?.let(onManualEpgUrlInputChange) },
+                    onSaveAndLoad = onSaveAndLoadManualEpgUrl,
+                    onClearSavedManual = onClearSavedManualEpgUrl,
+                    onRefresh = onRefreshEpg,
+                    onDismiss = onDismissEpgDialog,
+                )
+            }
+
             AnimatedContent(
                 targetState = state.playlistState is PlaylistUiState.Loaded,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -164,9 +189,12 @@ fun PlaylistScreen(
                             selectedGroup = state.selectedGroup,
                             searchQuery = state.searchQuery,
                             favoriteStreamUrls = state.favoriteStreamUrls,
+                            epgByChannelId = state.epgByChannelId,
+                            nowEpochMs = nowEpochMs,
                             lastFocusedChannelId = state.lastFocusedChannelId,
                             restoreChannelFocus = state.restoreChannelFocus,
                             onReload = onReload,
+                            onOpenEpgDialog = onOpenEpgDialog,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                             onOpenLanguageDialog = onOpenLanguageDialog,
                             onGroupSelected = onGroupSelected,
@@ -192,9 +220,12 @@ fun PlaylistScreen(
                                     searchQuery = state.searchQuery,
                                     collapsedGroups = state.collapsedGroups,
                                     favoriteStreamUrls = state.favoriteStreamUrls,
+                                    epgByChannelId = state.epgByChannelId,
+                                    nowEpochMs = nowEpochMs,
                                     lastFocusedChannelId = state.lastFocusedChannelId,
                                     restoreChannelFocus = state.restoreChannelFocus,
                                     onReload = onReload,
+                                    onOpenEpgDialog = onOpenEpgDialog,
                                     onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                                     onOpenLanguageDialog = onOpenLanguageDialog,
                                     onGroupSelected = onGroupSelected,
@@ -235,6 +266,7 @@ fun PlaylistScreen(
                                 onReload()
                             },
                             onDismissError = onDismissError,
+                            onOpenEpgDialog = onOpenEpgDialog,
                             onOpenLanguageDialog = onOpenLanguageDialog,
                         )
                     } else {
@@ -271,6 +303,7 @@ fun PlaylistScreen(
                                         onReload()
                                     },
                                     onDismissError = onDismissError,
+                                    onOpenEpgDialog = onOpenEpgDialog,
                                     onOpenLanguageDialog = onOpenLanguageDialog,
                                 )
                             }

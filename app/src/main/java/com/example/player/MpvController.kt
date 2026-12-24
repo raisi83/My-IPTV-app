@@ -8,13 +8,17 @@ import android.view.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.model.BufferMode
 import com.example.network.HttpClientProvider
 import dev.jdtech.mpv.MPVLib
 
 enum class MpvStatus { LOADING, PLAYING, ERROR }
 
 /** Small wrapper around libmpv for live streams. All calls are ignored after [release]. */
-class MpvController(context: Context) : MPVLib.EventObserver {
+class MpvController(
+    context: Context,
+    bufferMode: BufferMode = BufferMode.NORMAL,
+) : MPVLib.EventObserver {
     var status by mutableStateOf(MpvStatus.LOADING)
         private set
     var paused by mutableStateOf(false)
@@ -49,7 +53,8 @@ class MpvController(context: Context) : MPVLib.EventObserver {
                 setOptionString("ao", "audiotrack,opensles")
                 setOptionString("user-agent", HttpClientProvider.USER_AGENT)
                 setOptionString("network-timeout", "20")
-                setOptionString("demuxer-max-bytes", "32MiB")
+                setOptionString("cache-secs", bufferMode.mpvCacheSecs.toString())
+                setOptionString("demuxer-max-bytes", bufferMode.mpvDemuxerMaxBytes)
                 setOptionString("demuxer-max-back-bytes", "8MiB")
                 setOptionString("msg-level", "all=no")
                 init()

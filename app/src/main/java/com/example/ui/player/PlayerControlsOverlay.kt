@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.BufferMode
 import com.example.model.Channel
+import com.example.model.EpgNowNext
 import com.example.model.PlaybackStatus
 import com.example.model.VideoResizeMode
 import com.example.ui.playlist.StreamTypeBadge
@@ -78,6 +81,9 @@ internal fun PlayerControlsOverlay(
     onTogglePlayPause: () -> Unit,
     onNextChannel: () -> Unit,
     onUseMpv: () -> Unit,
+    bufferMode: BufferMode = BufferMode.NORMAL,
+    onOpenBufferDialog: () -> Unit = {},
+    epgNowNext: EpgNowNext? = null,
 ) {
     val resizeLabelRes = when (resizeMode) {
         VideoResizeMode.FIT -> R.string.player_resize_fit
@@ -173,6 +179,19 @@ internal fun PlayerControlsOverlay(
                 modifier = Modifier.dpadIconFocusRing(),
             ) {
                 Text(text = "mpv", color = Color.White)
+            }
+
+            IconButton(
+                onClick = onOpenBufferDialog,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("player_buffer_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Speed,
+                    contentDescription = stringResource(R.string.player_buffer_button_cd),
+                    tint = Color.White,
+                )
             }
 
             IconButton(
@@ -276,47 +295,66 @@ internal fun PlayerControlsOverlay(
             }
         }
 
-        // Bottom Bar showing group title + remote hint on TV + resize mode pill
-        Row(
+        // Bottom Bar showing optional EPG now/next card + group title + remote hint on TV + resize mode pill
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
                     )
                 )
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = if (isTvDevice) 28.dp else 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = displayGroupTitle(channel.groupTitle),
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                color = Color.White.copy(alpha = 0.85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (isTvDevice) {
-                Text(
-                    text = stringResource(R.string.tv_player_remote_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.72f),
-                    maxLines = 1,
-                )
+            if (epgNowNext != null && epgNowNext.hasAny) {
+                PlayerEpgBar(epg = epgNowNext)
             }
-            Surface(
-                color = Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(8.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = stringResource(resizeLabelRes),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    text = displayGroupTitle(channel.groupTitle),
+                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (isTvDevice) {
+                    Text(
+                        text = stringResource(R.string.tv_player_remote_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                    )
+                }
+                Surface(
+                    color = Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Text(
+                        text = "${stringResource(R.string.player_buffer_button)}: ${stringResource(bufferModeLabelRes(bufferMode))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                Surface(
+                    color = Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(resizeLabelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
     }

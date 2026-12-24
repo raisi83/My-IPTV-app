@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
 import com.example.model.ChannelGroup
+import com.example.model.EpgNowNext
+import com.example.model.EpgProgramme
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.PlaylistUiState
 import kotlinx.coroutines.delay
@@ -52,9 +55,12 @@ internal fun PhoneLoadedChannelsView(
     searchQuery: String,
     collapsedGroups: Set<String>,
     favoriteStreamUrls: Set<String>,
+    epgByChannelId: Map<String, List<EpgProgramme>>,
+    nowEpochMs: Long,
     lastFocusedChannelId: String?,
     restoreChannelFocus: Boolean,
     onReload: () -> Unit,
+    onOpenEpgDialog: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onGroupSelected: (String?) -> Unit,
@@ -177,6 +183,22 @@ internal fun PhoneLoadedChannelsView(
                 )
             }
             IconButton(
+                onClick = onOpenEpgDialog,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("epg_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.EventNote,
+                    contentDescription = stringResource(R.string.epg_button_cd),
+                    tint = if (epgByChannelId.isNotEmpty()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+            IconButton(
                 onClick = onOpenChangeUrlSheet,
                 modifier = Modifier
                     .dpadIconFocusRing()
@@ -276,6 +298,9 @@ internal fun PhoneLoadedChannelsView(
                                 isLastWatched = isTarget,
                                 isFavorite = channel.streamUrl in favoriteStreamUrls,
                                 onToggleFavorite = { onToggleFavorite(channel) },
+                                epgNowNext = remember(epgByChannelId, channel.id, nowEpochMs) {
+                                    EpgNowNext.compute(epgByChannelId[channel.id], nowEpochMs)
+                                },
                             )
                         }
                     }

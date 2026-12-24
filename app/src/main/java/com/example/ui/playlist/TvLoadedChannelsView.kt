@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
+import com.example.model.EpgNowNext
+import com.example.model.EpgProgramme
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.PlaylistUiState
 import com.example.viewmodel.MainViewModel
@@ -64,9 +67,12 @@ internal fun TvLoadedChannelsView(
     selectedGroup: String?,
     searchQuery: String,
     favoriteStreamUrls: Set<String>,
+    epgByChannelId: Map<String, List<EpgProgramme>>,
+    nowEpochMs: Long,
     lastFocusedChannelId: String?,
     restoreChannelFocus: Boolean,
     onReload: () -> Unit,
+    onOpenEpgDialog: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onGroupSelected: (String?) -> Unit,
@@ -188,6 +194,23 @@ internal fun TvLoadedChannelsView(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(text = stringResource(R.string.tv_edit_url_button), maxLines = 1)
+            }
+
+            IconButton(
+                onClick = onOpenEpgDialog,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("epg_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.EventNote,
+                    contentDescription = stringResource(R.string.epg_button_cd),
+                    tint = if (epgByChannelId.isNotEmpty()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
             }
 
             IconButton(
@@ -331,6 +354,9 @@ internal fun TvLoadedChannelsView(
                                     isLastWatched = isTarget,
                                     isFavorite = channel.streamUrl in favoriteStreamUrls,
                                     onToggleFavorite = { onToggleFavorite(channel) },
+                                    epgNowNext = remember(epgByChannelId, channel.id, nowEpochMs) {
+                                        EpgNowNext.compute(epgByChannelId[channel.id], nowEpochMs)
+                                    },
                                 )
                             }
                         }

@@ -60,6 +60,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.model.Channel
+import com.example.model.EpgNowNext
 import com.example.model.StreamType
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -75,6 +76,7 @@ fun ChannelRowCard(
     isLastWatched: Boolean = false,
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    epgNowNext: EpgNowNext? = null,
 ) {
     val channelDisplayName = displayChannelName(channel)
     val groupDisplayTitle = displayGroupTitle(channel.groupTitle)
@@ -246,6 +248,13 @@ fun ChannelRowCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (epgNowNext != null && epgNowNext.hasAny) {
+                    ChannelEpgSummary(
+                        epg = epgNowNext,
+                        isFocused = isFocused,
                     )
                 }
             }

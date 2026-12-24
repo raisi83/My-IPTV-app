@@ -93,7 +93,25 @@ class XtreamApiClient(
             playlistUrl = normalizedServer,
             channels = channels,
             groups = groups,
+            epgUrl = buildXmltvUrl(credentials),
         )
+    }
+
+    /**
+     * Builds the standard Xtream Codes XMLTV endpoint URL with safe query encoding.
+     * Never log the returned string because it contains credentials.
+     */
+    fun buildXmltvUrl(credentials: XtreamCredentials): String? {
+        val normalizedServer = credentials.serverUrl.trim().trimEnd('/')
+        if (!M3uParser.isValidHttpUrl(normalizedServer)) return null
+        val baseUrl = normalizedServer.toHttpUrlOrNull() ?: return null
+        if (credentials.username.isBlank() || credentials.password.isBlank()) return null
+        return baseUrl.newBuilder()
+            .addPathSegment("xmltv.php")
+            .addQueryParameter("username", credentials.username)
+            .addQueryParameter("password", credentials.password)
+            .build()
+            .toString()
     }
 
     private fun buildApiUrl(
@@ -288,6 +306,8 @@ class XtreamApiClient(
             val categoryId = obj.optString("category_id").trim()
             val groupTitle = categoryNames[categoryId]?.takeIf { it.isNotBlank() }
                 ?: M3uParser.DEFAULT_GROUP
+            val epgChannelId = obj.optString("epg_channel_id").trim()
+                .takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
 
             channels.add(
                 Channel(
@@ -298,6 +318,7 @@ class XtreamApiClient(
                     groupTitle = groupTitle,
                     streamType = streamType,
                     fallbackIndex = fallbackIndex,
+                    tvgId = epgChannelId,
                 )
             )
         }

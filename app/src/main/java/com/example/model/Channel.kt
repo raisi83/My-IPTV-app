@@ -22,6 +22,8 @@ data class Channel(
     val groupTitle: String,
     val streamType: StreamType,
     val fallbackIndex: Int? = null,
+    val tvgId: String? = null,
+    val tvgName: String? = null,
 )
 
 data class ChannelGroup(
@@ -34,6 +36,7 @@ sealed interface PlaylistLoadResult {
         val playlistUrl: String,
         val channels: List<Channel>,
         val groups: List<ChannelGroup>,
+        val epgUrl: String? = null,
     ) : PlaylistLoadResult
 
     data object InvalidUrl : PlaylistLoadResult

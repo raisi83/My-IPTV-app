@@ -48,3 +48,32 @@ sealed interface PlaybackStatus {
     data object Ended : PlaybackStatus
     data class Error(val error: PlaybackError) : PlaybackStatus
 }
+
+enum class BufferMode(
+    val storageValue: String,
+    val mpvCacheSecs: Int,
+    val mpvDemuxerMaxBytes: String,
+) {
+    LOW(
+        storageValue = "low",
+        mpvCacheSecs = 5,
+        mpvDemuxerMaxBytes = "16MiB",
+    ),
+    NORMAL(
+        storageValue = "normal",
+        mpvCacheSecs = 15,
+        mpvDemuxerMaxBytes = "32MiB",
+    ),
+    HIGH(
+        storageValue = "high",
+        mpvCacheSecs = 45,
+        mpvDemuxerMaxBytes = "64MiB",
+    ),
+    ;
+
+    companion object {
+        fun fromStorage(raw: String?): BufferMode {
+            return entries.firstOrNull { it.storageValue == raw } ?: NORMAL
+        }
+    }
+}

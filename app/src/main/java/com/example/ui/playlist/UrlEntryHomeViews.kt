@@ -44,6 +44,7 @@ internal fun TvUrlEntryHomeView(
     onClearSavedXtream: () -> Unit,
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
+    onOpenEpgDialog: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
 ) {
     val isLoading = state.playlistState is PlaylistUiState.Loading
@@ -80,7 +81,10 @@ internal fun TvUrlEntryHomeView(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.Start,
         ) {
-            BrandHeader(onOpenLanguageDialog = onOpenLanguageDialog)
+            BrandHeader(
+                onOpenLanguageDialog = onOpenLanguageDialog,
+                onOpenEpgDialog = onOpenEpgDialog,
+            )
             Spacer(modifier = Modifier.height(18.dp))
             HeroBannerCard()
             Spacer(modifier = Modifier.height(12.dp))
@@ -161,6 +165,7 @@ internal fun PhoneUrlEntryHomeView(
     onClearSavedXtream: () -> Unit,
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
+    onOpenEpgDialog: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
 ) {
     val isLoading = state.playlistState is PlaylistUiState.Loading
@@ -174,6 +179,7 @@ internal fun PhoneUrlEntryHomeView(
     ) {
         BrandHeader(
             onOpenLanguageDialog = onOpenLanguageDialog,
+            onOpenEpgDialog = onOpenEpgDialog,
             modifier = Modifier.padding(top = 8.dp),
         )
         Spacer(modifier = Modifier.height(18.dp))

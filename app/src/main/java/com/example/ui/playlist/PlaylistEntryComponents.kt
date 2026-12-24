@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
@@ -47,6 +48,7 @@ import com.example.R
 @Composable
 internal fun BrandHeader(
     onOpenLanguageDialog: () -> Unit,
+    onOpenEpgDialog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -78,6 +80,18 @@ internal fun BrandHeader(
                 text = stringResource(R.string.subtitle_player),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(
+            onClick = onOpenEpgDialog,
+            modifier = Modifier
+                .dpadIconFocusRing()
+                .testTag("epg_button"),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.EventNote,
+                contentDescription = stringResource(R.string.epg_button_cd),
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
         IconButton(

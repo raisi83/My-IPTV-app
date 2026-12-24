@@ -7,6 +7,7 @@ sealed interface PlaylistUiState {
         val playlistUrl: String,
         val channels: List<Channel>,
         val groups: List<ChannelGroup>,
+        val epgUrl: String? = null,
     ) : PlaylistUiState
 
     data class Error(
@@ -50,4 +51,11 @@ data class MainUiState(
     val showChangeUrlSheet: Boolean = false,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val showLanguageDialog: Boolean = false,
+    val manualEpgUrl: String = "",
+    val manualEpgUrlInput: String = "",
+    val playlistEpgUrl: String? = null,
+    val epgSourceKind: EpgSourceKind = EpgSourceKind.NONE,
+    val epgState: EpgUiState = EpgUiState.Idle,
+    val epgByChannelId: Map<String, List<EpgProgramme>> = emptyMap(),
+    val showEpgDialog: Boolean = false,
 )

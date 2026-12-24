@@ -46,11 +46,21 @@ object M3uParser {
         }
     }
 
+    data class ParsedM3uPlaylist(
+        val channels: List<Channel>,
+        val epgUrl: String?,
+    )
+
     fun parse(content: String, basePlaylistUrl: String? = null): List<Channel> {
+        return parsePlaylist(content, basePlaylistUrl).channels
+    }
+
+    fun parsePlaylist(content: String, basePlaylistUrl: String? = null): ParsedM3uPlaylist {
         val sanitized = content.removePrefix("\uFEFF")
         val lines = sanitized.lineSequence()
 
         val channels = mutableListOf<Channel>()
+        var headerEpgUrl: String? = null
         var pendingExtInf: PendingChannelInfo? = null
         var pendingExtGrp: String? = null
         var index = 0
@@ -60,6 +70,12 @@ object M3uParser {
             if (line.isEmpty()) continue
 
             when {
+                line.startsWith("#EXTM3U", ignoreCase = true) -> {
+                    if (headerEpgUrl == null) {
+                        headerEpgUrl = parseHeaderEpgUrl(line, basePlaylistUrl)
+                    }
+                }
+
                 line.startsWith("#EXTINF:", ignoreCase = true) -> {
                     pendingExtInf = parseExtInfLine(line)
                     pendingExtGrp = null
@@ -73,7 +89,7 @@ object M3uParser {
                 }
 
                 line.startsWith("#") -> {
-                    // Ignore other directive lines (#EXTM3U, #EXTVLCOPT, #KODIPROP, comments, etc.)
+                    // Ignore other directive lines (#EXTVLCOPT, #KODIPROP, comments, etc.)
                 }
 
                 else -> {
@@ -99,6 +115,8 @@ object M3uParser {
                                 groupTitle = group,
                                 streamType = detectStreamType(resolvedUrl),
                                 fallbackIndex = if (isFallback) index + 1 else null,
+                                tvgId = info?.tvgId,
+                                tvgName = info?.tvgName,
                             )
                         )
                         index++
@@ -109,7 +127,25 @@ object M3uParser {
             }
         }
 
-        return channels
+        return ParsedM3uPlaylist(
+            channels = channels,
+            epgUrl = headerEpgUrl,
+        )
+    }
+
+    private fun parseHeaderEpgUrl(line: String, basePlaylistUrl: String?): String? {
+        val attrs = parseAttributes(line)
+        val rawValue = attrs["url-tvg"]
+            ?: attrs["x-tvg-url"]
+            ?: attrs["tvg-url"]
+            ?: attrs["epg-url"]
+            ?: return null
+
+        // Some playlists provide comma-separated EPG URLs; pick the first valid HTTP/HTTPS URL
+        return rawValue
+            .split(',')
+            .mapNotNull { candidate -> resolveStreamUrl(candidate, basePlaylistUrl) }
+            .firstOrNull { isValidHttpUrl(it) }
     }
 
     fun groupChannels(channels: List<Channel>): List<ChannelGroup> {
@@ -122,11 +158,7 @@ object M3uParser {
         }
     }
 
-    private fun parseExtInfLine(line: String): PendingChannelInfo {
-        val commaIndex = findHeaderCommaIndex(line)
-        val headerPart = if (commaIndex != -1) line.substring(0, commaIndex) else line
-        val displayName = if (commaIndex != -1) line.substring(commaIndex + 1).trim() else ""
-
+    private fun parseAttributes(headerPart: String): HashMap<String, String> {
         val attrs = HashMap<String, String>()
         ATTR_REGEX.findAll(headerPart).forEach { match ->
             attrs[match.groupValues[1].lowercase(Locale.ROOT)] = match.groupValues[2].trim()
@@ -139,10 +171,25 @@ object M3uParser {
                 attrs[key] = match.groupValues[2].trim()
             }
         }
+        return attrs
+    }
+
+    private fun parseExtInfLine(line: String): PendingChannelInfo {
+        val commaIndex = findHeaderCommaIndex(line)
+        val headerPart = if (commaIndex != -1) line.substring(0, commaIndex) else line
+        val displayName = if (commaIndex != -1) line.substring(commaIndex + 1).trim() else ""
+
+        val attrs = parseAttributes(headerPart)
+
+        val tvgId = attrs["tvg-id"]
+            ?: attrs["tvg_id"]
+            ?: attrs["channel-id"]
+        val tvgName = attrs["tvg-name"]
+            ?: attrs["tvg_name"]
 
         val name = displayName
-            .ifBlank { attrs["tvg-name"].orEmpty() }
-            .ifBlank { attrs["tvg-id"].orEmpty() }
+            .ifBlank { tvgName.orEmpty() }
+            .ifBlank { tvgId.orEmpty() }
 
         val logoUrl = attrs["tvg-logo"]
             ?: attrs["logo"]
@@ -156,6 +203,8 @@ object M3uParser {
             name = name,
             logoUrl = logoUrl?.takeIf { it.isNotBlank() },
             groupTitle = groupTitle?.takeIf { it.isNotBlank() },
+            tvgId = tvgId?.takeIf { it.isNotBlank() },
+            tvgName = tvgName?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -208,5 +257,7 @@ object M3uParser {
         val name: String,
         val logoUrl: String?,
         val groupTitle: String?,
+        val tvgId: String?,
+        val tvgName: String?,
     )
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -50,7 +51,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.model.BufferMode
 import com.example.model.Channel
+import com.example.model.EpgNowNext
 import com.example.player.MpvController
 import com.example.player.MpvStatus
 import com.example.ui.playlist.displayChannelName
@@ -65,15 +68,19 @@ fun MpvPlayerScreen(
     onNextChannel: () -> Unit,
     onBack: () -> Unit,
     onUseExoPlayer: () -> Unit,
+    bufferMode: BufferMode = BufferMode.NORMAL,
+    onSelectBufferMode: (BufferMode) -> Unit = {},
+    epgNowNext: EpgNowNext? = null,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val controller = remember { MpvController(context.applicationContext) }
+    val controller = remember(bufferMode) { MpvController(context.applicationContext, bufferMode) }
     val rootFocus = remember { FocusRequester() }
     val switchFocus = remember { FocusRequester() }
     var rootFocused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
+    var showBufferDialog by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     val failed = controller.status == MpvStatus.ERROR
 
@@ -111,8 +118,8 @@ fun MpvPlayerScreen(
         controller.play(channel.streamUrl)
     }
 
-    LaunchedEffect(tick, controller.status, controller.paused) {
-        if (controller.status == MpvStatus.PLAYING && !controller.paused) {
+    LaunchedEffect(tick, showBufferDialog, controller.status, controller.paused) {
+        if (!showBufferDialog && controller.status == MpvStatus.PLAYING && !controller.paused) {
             delay(4_000L)
             controlsVisible = false
         }
@@ -224,12 +231,44 @@ fun MpvPlayerScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Button(
+                    onClick = { showBufferDialog = true; showControls() },
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("player_buffer_button"),
+                ) {
+                    Text(text = stringResource(R.string.player_buffer_button))
+                }
+                Button(
                     onClick = onUseExoPlayer,
                     modifier = Modifier.focusRequester(switchFocus).dpadIconFocusRing(),
                 ) {
                     Text(text = "ExoPlayer")
                 }
             }
+            if (epgNowNext != null && epgNowNext.hasAny) {
+                PlayerEpgBar(
+                    epg = epgNowNext,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                )
+            }
+        }
+
+        if (showBufferDialog) {
+            BufferSettingsDialog(
+                selectedMode = bufferMode,
+                onSelectMode = { selected ->
+                    showBufferDialog = false
+                    showControls()
+                    onSelectBufferMode(selected)
+                },
+                onDismiss = {
+                    showBufferDialog = false
+                    showControls()
+                },
+            )
         }
     }
 }

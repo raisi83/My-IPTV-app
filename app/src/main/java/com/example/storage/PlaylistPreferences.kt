@@ -23,9 +23,19 @@ class PlaylistPreferences(private val context: Context) {
     private val lastPlaylistUrlKey = stringPreferencesKey("last_playlist_url")
     private val lastSourceModeKey = stringPreferencesKey("last_source_mode")
     private val favoriteStreamUrlsKey = stringSetPreferencesKey("favorite_stream_urls")
+    private val manualEpgUrlKey = stringPreferencesKey("manual_epg_url")
+    private val playlistEpgUrlKey = stringPreferencesKey("playlist_epg_url")
 
     val lastPlaylistUrl: Flow<String> = context.playlistDataStore.data.map { prefs ->
         UrlCipher.decrypt(prefs[lastPlaylistUrlKey].orEmpty())
+    }.flowOn(Dispatchers.IO)
+
+    val manualEpgUrl: Flow<String> = context.playlistDataStore.data.map { prefs ->
+        UrlCipher.decrypt(prefs[manualEpgUrlKey].orEmpty())
+    }.flowOn(Dispatchers.IO)
+
+    val playlistEpgUrl: Flow<String> = context.playlistDataStore.data.map { prefs ->
+        UrlCipher.decrypt(prefs[playlistEpgUrlKey].orEmpty())
     }.flowOn(Dispatchers.IO)
 
     val lastSourceMode: Flow<LoginSourceMode> = context.playlistDataStore.data.map { prefs ->
@@ -43,6 +53,40 @@ class PlaylistPreferences(private val context: Context) {
                 prefs[lastPlaylistUrlKey] = encrypted
             } else {
                 prefs.remove(lastPlaylistUrlKey)
+            }
+        }
+    }
+
+    /** Encrypts and stores the user's manual EPG URL; never stores plaintext. */
+    suspend fun saveManualEpgUrl(url: String) {
+        val trimmed = url.trim()
+        context.playlistDataStore.edit { prefs ->
+            if (trimmed.isEmpty()) {
+                prefs.remove(manualEpgUrlKey)
+            } else {
+                val encrypted = UrlCipher.encrypt(trimmed)
+                if (encrypted != null) {
+                    prefs[manualEpgUrlKey] = encrypted
+                } else {
+                    prefs.remove(manualEpgUrlKey)
+                }
+            }
+        }
+    }
+
+    /** Encrypts and stores the M3U header url-tvg URL; never stores plaintext. */
+    suspend fun savePlaylistEpgUrl(url: String?) {
+        val trimmed = url?.trim().orEmpty()
+        context.playlistDataStore.edit { prefs ->
+            if (trimmed.isEmpty()) {
+                prefs.remove(playlistEpgUrlKey)
+            } else {
+                val encrypted = UrlCipher.encrypt(trimmed)
+                if (encrypted != null) {
+                    prefs[playlistEpgUrlKey] = encrypted
+                } else {
+                    prefs.remove(playlistEpgUrlKey)
+                }
             }
         }
     }

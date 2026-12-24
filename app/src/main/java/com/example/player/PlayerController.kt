@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
+import com.example.model.BufferMode
 import com.example.model.Channel
 import com.example.model.PlaybackError
 import com.example.model.PlaybackErrorKind
@@ -38,6 +39,7 @@ import java.net.UnknownHostException
 @OptIn(UnstableApi::class)
 class PlayerController(
     private val context: Context,
+    private val bufferMode: BufferMode = BufferMode.NORMAL,
 ) {
     private val _playbackStatus = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
     val playbackStatus: StateFlow<PlaybackStatus> = _playbackStatus.asStateFlow()
@@ -168,14 +170,27 @@ class PlayerController(
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 50_000,
-                /* bufferForPlaybackMs = */ 2_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 4_000,
-            )
-            .build()
+        val loadControl = when (bufferMode) {
+            BufferMode.LOW -> DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    /* minBufferMs = */ 5_000,
+                    /* maxBufferMs = */ 15_000,
+                    /* bufferForPlaybackMs = */ 1_000,
+                    /* bufferForPlaybackAfterRebufferMs = */ 2_000,
+                )
+                .build()
+
+            BufferMode.NORMAL -> DefaultLoadControl.Builder().build()
+
+            BufferMode.HIGH -> DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    /* minBufferMs = */ 30_000,
+                    /* maxBufferMs = */ 60_000,
+                    /* bufferForPlaybackMs = */ 3_000,
+                    /* bufferForPlaybackAfterRebufferMs = */ 8_000,
+                )
+                .build()
+        }
 
         return ExoPlayer.Builder(context)
             .setMediaSourceFactory(defaultMediaSourceFactory)
