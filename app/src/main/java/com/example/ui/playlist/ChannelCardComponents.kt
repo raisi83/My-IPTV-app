@@ -1,8 +1,10 @@
 package com.example.ui.playlist
 
+import android.view.ViewConfiguration
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,14 +20,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,8 +39,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -48,7 +61,11 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.model.Channel
 import com.example.model.StreamType
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChannelRowCard(
     channel: Channel,
@@ -56,12 +73,30 @@ fun ChannelRowCard(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     isLastWatched: Boolean = false,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
 ) {
     val channelDisplayName = displayChannelName(channel)
     val groupDisplayTitle = displayGroupTitle(channel.groupTitle)
     val playCd = stringResource(R.string.play_channel_cd, channelDisplayName)
+    val longClickLabel = stringResource(
+        if (isFavorite) R.string.remove_from_favorites_action else R.string.add_to_favorites_action
+    )
     val isHttp = channel.streamUrl.startsWith("http://", ignoreCase = true)
     var isFocused by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
+    var okLongPressJob by remember { mutableStateOf<Job?>(null) }
+    var okLongPressTriggered by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            okLongPressJob?.cancel()
+            okLongPressJob = null
+        }
+    }
 
     val focusModifier = if (focusRequester != null) {
         Modifier.focusRequester(focusRequester)
@@ -74,14 +109,66 @@ fun ChannelRowCard(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .then(focusModifier)
+            .onPreviewKeyEvent { keyEvent ->
+                val toggle = currentOnToggleFavorite ?: return@onPreviewKeyEvent false
+                val isOkKey = keyEvent.key == Key.DirectionCenter ||
+                    keyEvent.key == Key.Enter ||
+                    keyEvent.key == Key.NumPadEnter
+                if (!isOkKey) return@onPreviewKeyEvent false
+
+                when (keyEvent.type) {
+                    KeyEventType.KeyDown -> {
+                        if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                            okLongPressTriggered = false
+                            okLongPressJob?.cancel()
+                            okLongPressJob = coroutineScope.launch {
+                                delay(ViewConfiguration.getLongPressTimeout().toLong())
+                                okLongPressTriggered = true
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                toggle()
+                            }
+                        }
+                        true
+                    }
+
+                    KeyEventType.KeyUp -> {
+                        okLongPressJob?.cancel()
+                        okLongPressJob = null
+                        val wasLongPress = okLongPressTriggered
+                        okLongPressTriggered = false
+                        if (!wasLongPress) {
+                            currentOnClick()
+                        }
+                        true
+                    }
+
+                    else -> false
+                }
+            }
             .dpadFocusRing(
                 shape = MaterialTheme.shapes.medium,
                 borderWidth = 2.5.dp,
                 scaleOnFocus = 1.02f,
-                onFocusChange = { isFocused = it },
+                onFocusChange = { focused ->
+                    isFocused = focused
+                    if (!focused) {
+                        okLongPressJob?.cancel()
+                        okLongPressJob = null
+                        okLongPressTriggered = false
+                    }
+                },
             )
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = if (onToggleFavorite != null) longClickLabel else null,
+                onLongClick = onToggleFavorite?.let { toggle ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        toggle()
+                    }
+                },
+            )
             .semantics { contentDescription = playCd }
             .testTag("channel_item_card"),
         color = when {
@@ -164,6 +251,16 @@ fun ChannelRowCard(
             }
 
             Spacer(modifier = Modifier.width(8.dp))
+
+            if (isFavorite) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = stringResource(R.string.favorite_badge_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
 
             Box(
                 modifier = Modifier

@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.model.AppLanguage
 import com.example.model.Channel
+import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.MainUiState
 import com.example.model.PlaylistErrorKind
 import com.example.model.PlaylistLoadResult
@@ -41,6 +42,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         lastSavedUrl = savedUrl,
                         urlInput = if (state.urlInput.isBlank()) savedUrl else state.urlInput,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferences.favoriteStreamUrls.collect { favorites ->
+                _uiState.update { state ->
+                    val loaded = state.playlistState as? PlaylistUiState.Loaded
+                    val hasAnyFavorite = loaded?.channels?.any { it.streamUrl in favorites } == true
+                    val nextSelectedGroup = if (state.selectedGroup == FAVORITES_GROUP_KEY && !hasAnyFavorite) {
+                        null
+                    } else {
+                        state.selectedGroup
+                    }
+                    state.copy(
+                        favoriteStreamUrls = favorites,
+                        selectedGroup = nextSelectedGroup,
                     )
                 }
             }
@@ -215,6 +233,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleFavorite(channel: Channel) {
+        viewModelScope.launch {
+            preferences.toggleFavorite(channel.streamUrl)
+        }
+    }
+
     fun openChannel(channel: Channel) {
         _uiState.update {
             it.copy(
@@ -242,8 +266,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playNextChannel() {
         val loaded = _uiState.value.playlistState as? PlaylistUiState.Loaded ?: return
         val current = _uiState.value.activeChannel ?: return
-        val list = filteredChannels(loaded.channels, _uiState.value.selectedGroup, _uiState.value.searchQuery)
-            .ifEmpty { loaded.channels }
+        val list = filteredChannels(
+            loaded.channels,
+            _uiState.value.selectedGroup,
+            _uiState.value.searchQuery,
+            _uiState.value.favoriteStreamUrls,
+        ).ifEmpty { loaded.channels }
         if (list.isEmpty()) return
         val currentIndex = list.indexOfFirst { it.id == current.id }
         val nextIndex = if (currentIndex == -1) 0 else (currentIndex + 1) % list.size
@@ -259,8 +287,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playPreviousChannel() {
         val loaded = _uiState.value.playlistState as? PlaylistUiState.Loaded ?: return
         val current = _uiState.value.activeChannel ?: return
-        val list = filteredChannels(loaded.channels, _uiState.value.selectedGroup, _uiState.value.searchQuery)
-            .ifEmpty { loaded.channels }
+        val list = filteredChannels(
+            loaded.channels,
+            _uiState.value.selectedGroup,
+            _uiState.value.searchQuery,
+            _uiState.value.favoriteStreamUrls,
+        ).ifEmpty { loaded.channels }
         if (list.isEmpty()) return
         val currentIndex = list.indexOfFirst { it.id == current.id }
         val prevIndex = if (currentIndex <= 0) list.lastIndex else currentIndex - 1
@@ -278,10 +310,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             channels: List<Channel>,
             selectedGroup: String?,
             searchQuery: String,
+            favoriteStreamUrls: Set<String> = emptySet(),
         ): List<Channel> {
             val query = searchQuery.trim()
             return channels.filter { channel ->
-                val matchesGroup = selectedGroup == null || channel.groupTitle == selectedGroup
+                val matchesGroup = when (selectedGroup) {
+                    null -> true
+                    FAVORITES_GROUP_KEY -> channel.streamUrl in favoriteStreamUrls
+                    else -> channel.groupTitle == selectedGroup
+                }
                 val matchesQuery = query.isEmpty() ||
                     channel.name.contains(query, ignoreCase = true) ||
                     channel.groupTitle.contains(query, ignoreCase = true)

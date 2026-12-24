@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ChannelGroup
+import com.example.model.FAVORITES_GROUP_KEY
 
 @Composable
 fun GroupFilterRow(
@@ -54,6 +56,7 @@ fun GroupFilterRow(
     selectedGroup: String?,
     onSelectGroup: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    favoriteCount: Int = 0,
 ) {
     LazyRow(
         modifier = modifier.fillMaxWidth(),
@@ -87,6 +90,50 @@ fun GroupFilterRow(
                     selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
                 ),
             )
+        }
+
+        if (favoriteCount > 0) {
+            item(key = FAVORITES_GROUP_KEY) {
+                val isSelected = selectedGroup == FAVORITES_GROUP_KEY
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelectGroup(if (isSelected) null else FAVORITES_GROUP_KEY) },
+                    modifier = Modifier
+                        .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.04f)
+                        .testTag("group_chip_favorites"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "${stringResource(R.string.favorites_group)} ($favoriteCount)",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                    ),
+                )
+            }
         }
 
         items(groups, key = { it.title }) { group ->
@@ -131,6 +178,7 @@ fun TvGroupListItem(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isFavorites: Boolean = false,
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
@@ -182,6 +230,15 @@ fun TvGroupListItem(
                     ),
             )
             Spacer(modifier = Modifier.width(10.dp))
+            if (isFavorites) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(
@@ -264,6 +321,15 @@ fun GroupHeaderRow(
                     .background(MaterialTheme.colorScheme.primary),
             )
             Spacer(modifier = Modifier.width(10.dp))
+            if (title == FAVORITES_GROUP_KEY) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             Text(
                 text = displayTitle,
                 style = MaterialTheme.typography.titleMedium.copy(

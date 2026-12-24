@@ -25,6 +25,8 @@ enum class PlaylistErrorKind {
     NETWORK_ERROR,
 }
 
+const val FAVORITES_GROUP_KEY = "__favorites__"
+
 data class MainUiState(
     val urlInput: String = "",
     val lastSavedUrl: String = "",
@@ -32,6 +34,7 @@ data class MainUiState(
     val selectedGroup: String? = null,
     val searchQuery: String = "",
     val collapsedGroups: Set<String> = emptySet(),
+    val favoriteStreamUrls: Set<String> = emptySet(),
     val activeChannel: Channel? = null,
     val lastFocusedChannelId: String? = null,
     val restoreChannelFocus: Boolean = false,

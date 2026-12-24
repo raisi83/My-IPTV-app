@@ -45,6 +45,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.Channel
+import com.example.model.FAVORITES_GROUP_KEY
 import com.example.parser.M3uParser
 
 @Composable
@@ -239,9 +240,9 @@ fun displayChannelName(channel: Channel): String {
 
 @Composable
 fun displayGroupTitle(groupTitle: String): String {
-    return if (groupTitle == M3uParser.DEFAULT_GROUP) {
-        stringResource(R.string.ungrouped_label)
-    } else {
-        groupTitle
+    return when (groupTitle) {
+        FAVORITES_GROUP_KEY -> stringResource(R.string.favorites_group)
+        M3uParser.DEFAULT_GROUP -> stringResource(R.string.ungrouped_label)
+        else -> groupTitle
     }
 }

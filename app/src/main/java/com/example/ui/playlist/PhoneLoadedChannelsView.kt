@@ -39,6 +39,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
+import com.example.model.ChannelGroup
+import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.PlaylistUiState
 import kotlinx.coroutines.delay
 
@@ -49,6 +51,7 @@ internal fun PhoneLoadedChannelsView(
     selectedGroup: String?,
     searchQuery: String,
     collapsedGroups: Set<String>,
+    favoriteStreamUrls: Set<String>,
     lastFocusedChannelId: String?,
     restoreChannelFocus: Boolean,
     onReload: () -> Unit,
@@ -59,23 +62,36 @@ internal fun PhoneLoadedChannelsView(
     onClearFilters: () -> Unit,
     onToggleGroupCollapsed: (String) -> Unit,
     onChannelClick: (Channel) -> Unit,
+    onToggleFavorite: (Channel) -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
-    val visibleGroups = remember(loaded.groups, selectedGroup, searchQuery) {
+    val favoriteChannels = remember(loaded.channels, favoriteStreamUrls) {
+        loaded.channels.filter { it.streamUrl in favoriteStreamUrls }
+    }
+    val visibleGroups = remember(loaded.groups, favoriteChannels, selectedGroup, searchQuery) {
         val query = searchQuery.trim()
-        loaded.groups.mapNotNull { group ->
-            if (selectedGroup != null && group.title != selectedGroup) {
-                return@mapNotNull null
-            }
-            val matching = if (query.isEmpty()) {
-                group.channels
-            } else {
-                group.channels.filter { channel ->
-                    channel.name.contains(query, ignoreCase = true) ||
-                        channel.groupTitle.contains(query, ignoreCase = true)
+        fun matchesQuery(channel: Channel): Boolean = query.isEmpty() ||
+            channel.name.contains(query, ignoreCase = true) ||
+            channel.groupTitle.contains(query, ignoreCase = true)
+
+        buildList {
+            if ((selectedGroup == null || selectedGroup == FAVORITES_GROUP_KEY) && favoriteChannels.isNotEmpty()) {
+                val matchingFavs = favoriteChannels.filter(::matchesQuery)
+                if (matchingFavs.isNotEmpty()) {
+                    add(ChannelGroup(title = FAVORITES_GROUP_KEY, channels = matchingFavs))
                 }
             }
-            if (matching.isEmpty()) null else group.copy(channels = matching)
+            if (selectedGroup != FAVORITES_GROUP_KEY) {
+                loaded.groups.forEach { group ->
+                    if (selectedGroup != null && group.title != selectedGroup) {
+                        return@forEach
+                    }
+                    val matching = group.channels.filter(::matchesQuery)
+                    if (matching.isNotEmpty()) {
+                        add(group.copy(channels = matching))
+                    }
+                }
+            }
         }
     }
 
@@ -196,13 +212,14 @@ internal fun PhoneLoadedChannelsView(
         )
 
         // Group Filter Chips
-        if (loaded.groups.size > 1) {
+        if (loaded.groups.size > 1 || favoriteChannels.isNotEmpty()) {
             Spacer(modifier = Modifier.height(2.dp))
             GroupFilterRow(
                 groups = loaded.groups,
                 totalChannels = loaded.channels.size,
                 selectedGroup = selectedGroup,
                 onSelectGroup = onGroupSelected,
+                favoriteCount = favoriteChannels.size,
             )
             Spacer(modifier = Modifier.height(4.dp))
         }
@@ -239,16 +256,26 @@ internal fun PhoneLoadedChannelsView(
                     }
 
                     if (!isCollapsed) {
+                        val isFavGroup = group.title == FAVORITES_GROUP_KEY
+                        val firstMatchingGroupTitle = visibleGroups.firstOrNull { g ->
+                            val collapsed = searchQuery.isBlank() &&
+                                selectedGroup == null &&
+                                g.title in collapsedGroups
+                            !collapsed && g.channels.any { it.id == lastFocusedChannelId }
+                        }?.title
                         items(
                             items = group.channels,
-                            key = { it.id },
+                            key = { if (isFavGroup) "fav_${it.id}" else it.id },
                         ) { channel ->
                             val isTarget = channel.id == lastFocusedChannelId
+                            val attachFocusRequester = isTarget && group.title == firstMatchingGroupTitle
                             ChannelRowCard(
                                 channel = channel,
                                 onClick = { onChannelClick(channel) },
-                                focusRequester = if (isTarget) targetChannelRequester else null,
+                                focusRequester = if (attachFocusRequester) targetChannelRequester else null,
                                 isLastWatched = isTarget,
+                                isFavorite = channel.streamUrl in favoriteStreamUrls,
+                                onToggleFavorite = { onToggleFavorite(channel) },
                             )
                         }
                     }

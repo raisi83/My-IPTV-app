@@ -17,17 +17,24 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.Channel
 import com.example.model.MainUiState
 import com.example.model.PlaylistUiState
+import kotlinx.coroutines.launch
 
 @Composable
 fun PlaylistScreen(
@@ -47,11 +54,33 @@ fun PlaylistScreen(
     onClearFilters: () -> Unit,
     onToggleGroupCollapsed: (String) -> Unit,
     onChannelClick: (Channel) -> Unit,
+    onToggleFavorite: (Channel) -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val isTvDevice = rememberIsTvDevice()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    fun handleToggleFavorite(channel: Channel) {
+        val wasFavorite = channel.streamUrl in state.favoriteStreamUrls
+        onToggleFavorite(channel)
+        val displayName = channel.fallbackIndex?.let {
+            context.getString(R.string.channel_fallback_name_format, it)
+        } ?: channel.name
+        val message = context.getString(
+            if (wasFavorite) R.string.favorite_removed else R.string.favorite_added,
+            displayName,
+        )
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short,
+            )
+        }
+    }
 
     fun readClipboardUrl(): String? {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -63,6 +92,7 @@ fun PlaylistScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
@@ -116,6 +146,7 @@ fun PlaylistScreen(
                             isTvDevice = isTvDevice,
                             selectedGroup = state.selectedGroup,
                             searchQuery = state.searchQuery,
+                            favoriteStreamUrls = state.favoriteStreamUrls,
                             lastFocusedChannelId = state.lastFocusedChannelId,
                             restoreChannelFocus = state.restoreChannelFocus,
                             onReload = onReload,
@@ -125,6 +156,7 @@ fun PlaylistScreen(
                             onSearchQueryChange = onSearchQueryChange,
                             onClearFilters = onClearFilters,
                             onChannelClick = onChannelClick,
+                            onToggleFavorite = ::handleToggleFavorite,
                             onChannelFocusRestored = onChannelFocusRestored,
                         )
                     } else {
@@ -142,6 +174,7 @@ fun PlaylistScreen(
                                     selectedGroup = state.selectedGroup,
                                     searchQuery = state.searchQuery,
                                     collapsedGroups = state.collapsedGroups,
+                                    favoriteStreamUrls = state.favoriteStreamUrls,
                                     lastFocusedChannelId = state.lastFocusedChannelId,
                                     restoreChannelFocus = state.restoreChannelFocus,
                                     onReload = onReload,
@@ -152,6 +185,7 @@ fun PlaylistScreen(
                                     onClearFilters = onClearFilters,
                                     onToggleGroupCollapsed = onToggleGroupCollapsed,
                                     onChannelClick = onChannelClick,
+                                    onToggleFavorite = ::handleToggleFavorite,
                                     onChannelFocusRestored = onChannelFocusRestored,
                                 )
                             }

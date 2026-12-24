@@ -82,4 +82,10 @@
     <string name="language_system_default">پیش‌فرض سیستم</string>
     <string name="language_persian">فارسی</string>
     <string name="language_english">English</string>
+    <string name="favorites_group">علاقه‌مندی‌ها</string>
+    <string name="favorite_added">«%1$s» به علاقه‌مندی‌ها اضافه شد</string>
+    <string name="favorite_removed">«%1$s» از علاقه‌مندی‌ها حذف شد</string>
+    <string name="favorite_badge_cd">علاقه‌مندی</string>
+    <string name="add_to_favorites_action">افزودن به علاقه‌مندی‌ها</string>
+    <string name="remove_from_favorites_action">حذف از علاقه‌مندی‌ها</string>
 </resources>

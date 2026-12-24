@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
+import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.PlaylistUiState
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
@@ -62,6 +63,7 @@ internal fun TvLoadedChannelsView(
     isTvDevice: Boolean,
     selectedGroup: String?,
     searchQuery: String,
+    favoriteStreamUrls: Set<String>,
     lastFocusedChannelId: String?,
     restoreChannelFocus: Boolean,
     onReload: () -> Unit,
@@ -71,10 +73,14 @@ internal fun TvLoadedChannelsView(
     onSearchQueryChange: (String) -> Unit,
     onClearFilters: () -> Unit,
     onChannelClick: (Channel) -> Unit,
+    onToggleFavorite: (Channel) -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
-    val visibleChannels = remember(loaded.channels, selectedGroup, searchQuery) {
-        MainViewModel.filteredChannels(loaded.channels, selectedGroup, searchQuery)
+    val favoriteCount = remember(loaded.channels, favoriteStreamUrls) {
+        loaded.channels.count { it.streamUrl in favoriteStreamUrls }
+    }
+    val visibleChannels = remember(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls) {
+        MainViewModel.filteredChannels(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls)
     }
     val channelListState = rememberLazyListState()
     val groupListState = rememberLazyListState()
@@ -231,6 +237,17 @@ internal fun TvLoadedChannelsView(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (favoriteCount > 0) {
+                            item(key = FAVORITES_GROUP_KEY) {
+                                TvGroupListItem(
+                                    title = stringResource(R.string.favorites_group),
+                                    count = favoriteCount,
+                                    isSelected = selectedGroup == FAVORITES_GROUP_KEY,
+                                    onClick = { onGroupSelected(FAVORITES_GROUP_KEY) },
+                                    isFavorites = true,
+                                )
+                            }
+                        }
                         item(key = "__tv_all__") {
                             TvGroupListItem(
                                 title = stringResource(R.string.tv_all_channels),
@@ -312,6 +329,8 @@ internal fun TvLoadedChannelsView(
                                     onClick = { onChannelClick(channel) },
                                     focusRequester = if (isTarget) targetChannelRequester else null,
                                     isLastWatched = isTarget,
+                                    isFavorite = channel.streamUrl in favoriteStreamUrls,
+                                    onToggleFavorite = { onToggleFavorite(channel) },
                                 )
                             }
                         }
