@@ -23,13 +23,22 @@ enum class PlaylistErrorKind {
     INVALID_URL,
     EMPTY_PLAYLIST,
     NETWORK_ERROR,
+    XTREAM_WRONG_CREDENTIALS,
+    XTREAM_EXPIRED_ACCOUNT,
+    XTREAM_SERVER_UNREACHABLE,
 }
 
 const val FAVORITES_GROUP_KEY = "__favorites__"
 
 data class MainUiState(
+    val sourceMode: LoginSourceMode = LoginSourceMode.M3U_URL,
+    val loadedSourceMode: LoginSourceMode? = null,
     val urlInput: String = "",
     val lastSavedUrl: String = "",
+    val xtreamServerUrl: String = "",
+    val xtreamUsername: String = "",
+    val xtreamPassword: String = "",
+    val hasSavedXtreamCredentials: Boolean = false,
     val playlistState: PlaylistUiState = PlaylistUiState.Idle,
     val selectedGroup: String? = null,
     val searchQuery: String = "",

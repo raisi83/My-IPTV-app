@@ -15,6 +15,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlaylistRemove
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WifiOff
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.LoginSourceMode
 import com.example.model.PlaylistErrorKind
 import com.example.model.PlaylistNetworkErrorKind
 import com.example.model.PlaylistUiState
@@ -48,13 +51,19 @@ internal fun PlaylistStatusFeedback(
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
     retryFocusRequester: FocusRequester? = null,
+    sourceMode: LoginSourceMode = LoginSourceMode.M3U_URL,
 ) {
     when (playlistState) {
         is PlaylistUiState.Loading -> {
+            val isXtream = sourceMode == LoginSourceMode.XTREAM
             StatusCard(
                 icon = null,
-                title = stringResource(R.string.loading_playlist_title),
-                message = stringResource(R.string.loading_playlist_subtitle),
+                title = stringResource(
+                    if (isXtream) R.string.xtream_loading_title else R.string.loading_playlist_title
+                ),
+                message = stringResource(
+                    if (isXtream) R.string.xtream_loading_subtitle else R.string.loading_playlist_subtitle
+                ),
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 accentColor = MaterialTheme.colorScheme.primary,
                 showProgress = true,
@@ -63,21 +72,52 @@ internal fun PlaylistStatusFeedback(
         }
 
         is PlaylistUiState.Error -> {
+            val isXtream = sourceMode == LoginSourceMode.XTREAM
             val (icon, title, message, containerColor, accentColor) = when (playlistState.kind) {
                 PlaylistErrorKind.INVALID_URL -> StatusStyle(
                     icon = Icons.Rounded.ErrorOutline,
                     title = stringResource(R.string.error_invalid_url_title),
-                    message = stringResource(R.string.error_invalid_url_message),
+                    message = stringResource(
+                        if (isXtream) R.string.xtream_error_missing_fields_message else R.string.error_invalid_url_message
+                    ),
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     accentColor = MaterialTheme.colorScheme.error,
                 )
 
                 PlaylistErrorKind.EMPTY_PLAYLIST -> StatusStyle(
                     icon = Icons.Rounded.PlaylistRemove,
-                    title = stringResource(R.string.error_empty_playlist_title),
-                    message = stringResource(R.string.error_empty_playlist_message),
+                    title = stringResource(
+                        if (isXtream) R.string.xtream_error_empty_title else R.string.error_empty_playlist_title
+                    ),
+                    message = stringResource(
+                        if (isXtream) R.string.xtream_error_empty_message else R.string.error_empty_playlist_message
+                    ),
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     accentColor = MaterialTheme.colorScheme.tertiary,
+                )
+
+                PlaylistErrorKind.XTREAM_WRONG_CREDENTIALS -> StatusStyle(
+                    icon = Icons.Rounded.Lock,
+                    title = stringResource(R.string.xtream_error_wrong_credentials_title),
+                    message = stringResource(R.string.xtream_error_wrong_credentials_message),
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    accentColor = MaterialTheme.colorScheme.error,
+                )
+
+                PlaylistErrorKind.XTREAM_EXPIRED_ACCOUNT -> StatusStyle(
+                    icon = Icons.Rounded.EventBusy,
+                    title = stringResource(R.string.xtream_error_expired_title),
+                    message = stringResource(R.string.xtream_error_expired_message),
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    accentColor = MaterialTheme.colorScheme.tertiary,
+                )
+
+                PlaylistErrorKind.XTREAM_SERVER_UNREACHABLE -> StatusStyle(
+                    icon = Icons.Rounded.WifiOff,
+                    title = stringResource(R.string.xtream_error_unreachable_title),
+                    message = stringResource(R.string.xtream_error_unreachable_message),
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    accentColor = MaterialTheme.colorScheme.error,
                 )
 
                 PlaylistErrorKind.NETWORK_ERROR -> {
@@ -125,7 +165,9 @@ internal fun PlaylistStatusFeedback(
                 message = message,
                 containerColor = containerColor,
                 accentColor = accentColor,
-                showRetry = playlistState.kind != PlaylistErrorKind.INVALID_URL,
+                showRetry = playlistState.kind != PlaylistErrorKind.INVALID_URL &&
+                    playlistState.kind != PlaylistErrorKind.XTREAM_WRONG_CREDENTIALS &&
+                    playlistState.kind != PlaylistErrorKind.XTREAM_EXPIRED_ACCOUNT,
                 onRetry = onRetry,
                 onDismiss = onDismissError,
                 retryFocusRequester = retryFocusRequester,

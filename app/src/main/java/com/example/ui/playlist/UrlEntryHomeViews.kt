@@ -22,37 +22,44 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.LoginSourceMode
+import com.example.model.MainUiState
 import com.example.model.PlaylistUiState
 import kotlinx.coroutines.delay
 
 @Composable
 internal fun TvUrlEntryHomeView(
     isTvDevice: Boolean,
-    urlInput: String,
-    lastSavedUrl: String,
-    playlistState: PlaylistUiState,
+    state: MainUiState,
+    onSelectSourceMode: (LoginSourceMode) -> Unit,
     onUrlChange: (String) -> Unit,
     onClearUrl: () -> Unit,
     onPasteUrl: () -> Unit,
     onLoadClick: () -> Unit,
+    onXtreamServerUrlChange: (String) -> Unit,
+    onXtreamUsernameChange: (String) -> Unit,
+    onXtreamPasswordChange: (String) -> Unit,
+    onPasteXtreamServer: () -> Unit,
+    onLoginXtream: () -> Unit,
+    onClearSavedXtream: () -> Unit,
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
 ) {
-    val isLoading = playlistState is PlaylistUiState.Loading
+    val isLoading = state.playlistState is PlaylistUiState.Loading
     val inputFocusRequester = remember { FocusRequester() }
     val retryFocusRequester = remember { FocusRequester() }
     val horizontalPad = if (isTvDevice) 32.dp else 20.dp
     val verticalPad = if (isTvDevice) 24.dp else 16.dp
 
-    LaunchedEffect(Unit) {
-        if (playlistState !is PlaylistUiState.Error) {
+    LaunchedEffect(state.sourceMode) {
+        if (state.playlistState !is PlaylistUiState.Error) {
             runCatching { inputFocusRequester.requestFocus() }
         }
     }
 
-    LaunchedEffect(playlistState) {
-        if (playlistState is PlaylistUiState.Error) {
+    LaunchedEffect(state.playlistState) {
+        if (state.playlistState is PlaylistUiState.Error) {
             delay(80L)
             runCatching { retryFocusRequester.requestFocus() }
         }
@@ -84,27 +91,52 @@ internal fun TvUrlEntryHomeView(
             )
         }
 
-        // Right column: Remote-friendly URL entry + Status
+        // Right column: Source mode toggle + M3U/Xtream entry + Status
         Column(
             modifier = Modifier
                 .weight(1.1f)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            UrlEntryCard(
-                urlInput = urlInput,
-                lastSavedUrl = lastSavedUrl,
-                isLoading = isLoading,
-                showRemoteHelpers = true,
-                onUrlChange = onUrlChange,
-                onClearUrl = onClearUrl,
-                onPasteUrl = onPasteUrl,
-                onLoadClick = onLoadClick,
-                inputFocusRequester = inputFocusRequester,
+            SourceModeToggle(
+                selectedMode = state.sourceMode,
+                enabled = !isLoading,
+                onSelectMode = onSelectSourceMode,
             )
 
+            if (state.sourceMode == LoginSourceMode.M3U_URL) {
+                UrlEntryCard(
+                    urlInput = state.urlInput,
+                    lastSavedUrl = state.lastSavedUrl,
+                    isLoading = isLoading,
+                    showRemoteHelpers = true,
+                    onUrlChange = onUrlChange,
+                    onClearUrl = onClearUrl,
+                    onPasteUrl = onPasteUrl,
+                    onLoadClick = onLoadClick,
+                    inputFocusRequester = inputFocusRequester,
+                )
+            } else {
+                XtreamLoginCard(
+                    serverUrl = state.xtreamServerUrl,
+                    username = state.xtreamUsername,
+                    password = state.xtreamPassword,
+                    hasSavedCredentials = state.hasSavedXtreamCredentials,
+                    isLoading = isLoading,
+                    showRemoteHelpers = true,
+                    onServerUrlChange = onXtreamServerUrlChange,
+                    onUsernameChange = onXtreamUsernameChange,
+                    onPasswordChange = onXtreamPasswordChange,
+                    onPasteServerUrl = onPasteXtreamServer,
+                    onLoginClick = onLoginXtream,
+                    onClearSavedCredentials = onClearSavedXtream,
+                    serverFocusRequester = inputFocusRequester,
+                )
+            }
+
             PlaylistStatusFeedback(
-                playlistState = playlistState,
+                playlistState = state.playlistState,
+                sourceMode = state.sourceMode,
                 onRetry = onRetry,
                 onDismissError = onDismissError,
                 retryFocusRequester = retryFocusRequester,
@@ -115,18 +147,23 @@ internal fun TvUrlEntryHomeView(
 
 @Composable
 internal fun PhoneUrlEntryHomeView(
-    urlInput: String,
-    lastSavedUrl: String,
-    playlistState: PlaylistUiState,
+    state: MainUiState,
+    onSelectSourceMode: (LoginSourceMode) -> Unit,
     onUrlChange: (String) -> Unit,
     onClearUrl: () -> Unit,
     onPasteUrl: () -> Unit,
     onLoadClick: () -> Unit,
+    onXtreamServerUrlChange: (String) -> Unit,
+    onXtreamUsernameChange: (String) -> Unit,
+    onXtreamPasswordChange: (String) -> Unit,
+    onPasteXtreamServer: () -> Unit,
+    onLoginXtream: () -> Unit,
+    onClearSavedXtream: () -> Unit,
     onRetry: () -> Unit,
     onDismissError: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
 ) {
-    val isLoading = playlistState is PlaylistUiState.Loading
+    val isLoading = state.playlistState is PlaylistUiState.Loading
 
     Column(
         modifier = Modifier
@@ -139,25 +176,50 @@ internal fun PhoneUrlEntryHomeView(
             onOpenLanguageDialog = onOpenLanguageDialog,
             modifier = Modifier.padding(top = 8.dp),
         )
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(18.dp))
         HeroBannerCard()
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        UrlEntryCard(
-            urlInput = urlInput,
-            lastSavedUrl = lastSavedUrl,
-            isLoading = isLoading,
-            showRemoteHelpers = false,
-            onUrlChange = onUrlChange,
-            onClearUrl = onClearUrl,
-            onPasteUrl = onPasteUrl,
-            onLoadClick = onLoadClick,
+        SourceModeToggle(
+            selectedMode = state.sourceMode,
+            enabled = !isLoading,
+            onSelectMode = onSelectSourceMode,
         )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (state.sourceMode == LoginSourceMode.M3U_URL) {
+            UrlEntryCard(
+                urlInput = state.urlInput,
+                lastSavedUrl = state.lastSavedUrl,
+                isLoading = isLoading,
+                showRemoteHelpers = false,
+                onUrlChange = onUrlChange,
+                onClearUrl = onClearUrl,
+                onPasteUrl = onPasteUrl,
+                onLoadClick = onLoadClick,
+            )
+        } else {
+            XtreamLoginCard(
+                serverUrl = state.xtreamServerUrl,
+                username = state.xtreamUsername,
+                password = state.xtreamPassword,
+                hasSavedCredentials = state.hasSavedXtreamCredentials,
+                isLoading = isLoading,
+                showRemoteHelpers = false,
+                onServerUrlChange = onXtreamServerUrlChange,
+                onUsernameChange = onXtreamUsernameChange,
+                onPasswordChange = onXtreamPasswordChange,
+                onPasteServerUrl = onPasteXtreamServer,
+                onLoginClick = onLoginXtream,
+                onClearSavedCredentials = onClearSavedXtream,
+            )
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
         PlaylistStatusFeedback(
-            playlistState = playlistState,
+            playlistState = state.playlistState,
+            sourceMode = state.sourceMode,
             onRetry = onRetry,
             onDismissError = onDismissError,
         )

@@ -46,4 +46,8 @@ sealed interface PlaylistLoadResult {
         val httpMessage: String? = null,
         val detail: String? = null,
     ) : PlaylistLoadResult
+
+    data class XtreamError(
+        val kind: XtreamAuthErrorKind,
+    ) : PlaylistLoadResult
 }

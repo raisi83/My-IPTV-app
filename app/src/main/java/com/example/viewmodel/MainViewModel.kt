@@ -6,14 +6,20 @@ import androidx.lifecycle.viewModelScope
 import com.example.model.AppLanguage
 import com.example.model.Channel
 import com.example.model.FAVORITES_GROUP_KEY
+import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
 import com.example.model.PlaylistErrorKind
 import com.example.model.PlaylistLoadResult
 import com.example.model.PlaylistUiState
+import com.example.model.XtreamAuthErrorKind
+import com.example.model.XtreamCredentials
 import com.example.network.PlaylistRepository
+import com.example.network.XtreamApiClient
 import com.example.parser.M3uParser
 import com.example.storage.LocaleHelper
 import com.example.storage.PlaylistPreferences
+import com.example.storage.XtreamCredentialsStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,11 +27,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferences = PlaylistPreferences(application.applicationContext)
     private val repository = PlaylistRepository(preferences = preferences)
+    private val xtreamStore = XtreamCredentialsStore(application.applicationContext)
+    private val xtreamClient = XtreamApiClient()
 
     private val _uiState = MutableStateFlow(
         MainUiState(appLanguage = LocaleHelper.getSavedLanguage(application.applicationContext))
@@ -37,13 +46,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val savedUrl = repository.lastPlaylistUrlFlow.first()
-            if (savedUrl.isNotBlank()) {
-                _uiState.update { state ->
-                    state.copy(
-                        lastSavedUrl = savedUrl,
-                        urlInput = if (state.urlInput.isBlank()) savedUrl else state.urlInput,
-                    )
-                }
+            val savedMode = preferences.lastSourceMode.first()
+            val savedXtream = withContext(Dispatchers.IO) { xtreamStore.load() }
+            _uiState.update { state ->
+                state.copy(
+                    sourceMode = savedMode,
+                    lastSavedUrl = savedUrl,
+                    urlInput = if (state.urlInput.isBlank() && savedUrl.isNotBlank()) savedUrl else state.urlInput,
+                    xtreamServerUrl = if (state.xtreamServerUrl.isBlank() && savedXtream != null) {
+                        savedXtream.serverUrl
+                    } else {
+                        state.xtreamServerUrl
+                    },
+                    xtreamUsername = if (state.xtreamUsername.isBlank() && savedXtream != null) {
+                        savedXtream.username
+                    } else {
+                        state.xtreamUsername
+                    },
+                    xtreamPassword = if (state.xtreamPassword.isBlank() && savedXtream != null) {
+                        savedXtream.password
+                    } else {
+                        state.xtreamPassword
+                    },
+                    hasSavedXtreamCredentials = savedXtream != null,
+                )
             }
         }
         viewModelScope.launch {
@@ -89,6 +115,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return current != language
     }
 
+    fun selectSourceMode(mode: LoginSourceMode) {
+        _uiState.update {
+            it.copy(
+                sourceMode = mode,
+                playlistState = if (it.playlistState is PlaylistUiState.Error) {
+                    PlaylistUiState.Idle
+                } else {
+                    it.playlistState
+                },
+            )
+        }
+    }
+
+    fun onXtreamServerUrlChange(value: String) {
+        _uiState.update { it.copy(xtreamServerUrl = value) }
+    }
+
+    fun onXtreamUsernameChange(value: String) {
+        _uiState.update { it.copy(xtreamUsername = value) }
+    }
+
+    fun onXtreamPasswordChange(value: String) {
+        _uiState.update { it.copy(xtreamPassword = value) }
+    }
+
+    fun clearSavedXtreamCredentials() {
+        viewModelScope.launch(Dispatchers.IO) {
+            xtreamStore.clear()
+        }
+        _uiState.update {
+            it.copy(
+                xtreamServerUrl = "",
+                xtreamUsername = "",
+                xtreamPassword = "",
+                hasSavedXtreamCredentials = false,
+            )
+        }
+    }
+
     fun onUrlInputChange(newUrl: String) {
         _uiState.update { it.copy(urlInput = newUrl) }
     }
@@ -99,9 +164,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openChangeUrlSheet() {
         _uiState.update { state ->
-            val currentLoadedUrl = (state.playlistState as? PlaylistUiState.Loaded)?.playlistUrl
+            val currentLoadedUrl = if (state.loadedSourceMode == LoginSourceMode.M3U_URL) {
+                (state.playlistState as? PlaylistUiState.Loaded)?.playlistUrl
+            } else {
+                null
+            }
             state.copy(
                 showChangeUrlSheet = true,
+                sourceMode = state.loadedSourceMode ?: state.sourceMode,
                 urlInput = currentLoadedUrl ?: state.urlInput,
             )
         }
@@ -139,8 +209,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             when (val result = repository.fetchAndParsePlaylist(rawUrl)) {
                 is PlaylistLoadResult.Success -> {
+                    preferences.saveLastSourceMode(LoginSourceMode.M3U_URL)
                     _uiState.update {
                         it.copy(
+                            sourceMode = LoginSourceMode.M3U_URL,
+                            loadedSourceMode = LoginSourceMode.M3U_URL,
                             lastSavedUrl = result.playlistUrl,
                             urlInput = result.playlistUrl,
                             selectedGroup = null,
@@ -191,16 +264,144 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
+
+                is PlaylistLoadResult.XtreamError -> Unit
+            }
+        }
+    }
+
+    fun loginXtream() {
+        val snapshot = _uiState.value
+        val serverUrl = snapshot.xtreamServerUrl.trim().trimEnd('/')
+        val username = snapshot.xtreamUsername.trim()
+        val password = snapshot.xtreamPassword
+
+        if (!M3uParser.isValidHttpUrl(serverUrl) || username.isEmpty() || password.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    xtreamServerUrl = serverUrl,
+                    xtreamUsername = username,
+                    showChangeUrlSheet = false,
+                    playlistState = PlaylistUiState.Error(
+                        kind = PlaylistErrorKind.INVALID_URL,
+                        attemptedUrl = "",
+                    ),
+                )
+            }
+            return
+        }
+
+        val credentials = XtreamCredentials(
+            serverUrl = serverUrl,
+            username = username,
+            password = password,
+        )
+
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    sourceMode = LoginSourceMode.XTREAM,
+                    xtreamServerUrl = serverUrl,
+                    xtreamUsername = username,
+                    showChangeUrlSheet = false,
+                    playlistState = PlaylistUiState.Loading(url = ""),
+                )
+            }
+
+            when (val result = xtreamClient.loadLiveChannels(credentials)) {
+                is PlaylistLoadResult.Success -> {
+                    val savedOk = withContext(Dispatchers.IO) { xtreamStore.save(credentials) }
+                    preferences.saveLastSourceMode(LoginSourceMode.XTREAM)
+                    _uiState.update {
+                        it.copy(
+                            sourceMode = LoginSourceMode.XTREAM,
+                            loadedSourceMode = LoginSourceMode.XTREAM,
+                            hasSavedXtreamCredentials = savedOk || it.hasSavedXtreamCredentials,
+                            selectedGroup = null,
+                            searchQuery = "",
+                            collapsedGroups = emptySet(),
+                            playlistState = PlaylistUiState.Loaded(
+                                playlistUrl = result.playlistUrl,
+                                channels = result.channels,
+                                groups = result.groups,
+                            ),
+                        )
+                    }
+                }
+
+                is PlaylistLoadResult.InvalidUrl -> {
+                    _uiState.update {
+                        it.copy(
+                            playlistState = PlaylistUiState.Error(
+                                kind = PlaylistErrorKind.INVALID_URL,
+                                attemptedUrl = "",
+                            ),
+                        )
+                    }
+                }
+
+                is PlaylistLoadResult.EmptyPlaylist -> {
+                    _uiState.update {
+                        it.copy(
+                            playlistState = PlaylistUiState.Error(
+                                kind = PlaylistErrorKind.EMPTY_PLAYLIST,
+                                attemptedUrl = "",
+                            ),
+                        )
+                    }
+                }
+
+                is PlaylistLoadResult.NetworkError -> {
+                    _uiState.update {
+                        it.copy(
+                            playlistState = PlaylistUiState.Error(
+                                kind = PlaylistErrorKind.NETWORK_ERROR,
+                                networkErrorKind = result.kind,
+                                httpCode = result.httpCode,
+                                httpMessage = result.httpMessage,
+                                detail = null,
+                                attemptedUrl = "",
+                            ),
+                        )
+                    }
+                }
+
+                is PlaylistLoadResult.XtreamError -> {
+                    val errorKind = when (result.kind) {
+                        XtreamAuthErrorKind.WRONG_CREDENTIALS -> PlaylistErrorKind.XTREAM_WRONG_CREDENTIALS
+                        XtreamAuthErrorKind.EXPIRED_ACCOUNT -> PlaylistErrorKind.XTREAM_EXPIRED_ACCOUNT
+                        XtreamAuthErrorKind.SERVER_UNREACHABLE -> PlaylistErrorKind.XTREAM_SERVER_UNREACHABLE
+                    }
+                    _uiState.update {
+                        it.copy(
+                            playlistState = PlaylistUiState.Error(
+                                kind = errorKind,
+                                attemptedUrl = "",
+                            ),
+                        )
+                    }
+                }
             }
         }
     }
 
     fun reloadCurrentPlaylist() {
-        val url = when (val state = _uiState.value.playlistState) {
-            is PlaylistUiState.Loaded -> state.playlistUrl
-            is PlaylistUiState.Error -> state.attemptedUrl
-            is PlaylistUiState.Loading -> state.url
-            PlaylistUiState.Idle -> _uiState.value.urlInput
+        val state = _uiState.value
+        val activeMode = if (state.playlistState is PlaylistUiState.Loaded) {
+            state.loadedSourceMode ?: state.sourceMode
+        } else {
+            state.sourceMode
+        }
+        if (activeMode == LoginSourceMode.XTREAM) {
+            loginXtream()
+            return
+        }
+        val url = when (val playlistState = state.playlistState) {
+            is PlaylistUiState.Loaded -> playlistState.playlistUrl
+            is PlaylistUiState.Error -> playlistState.attemptedUrl
+            is PlaylistUiState.Loading -> playlistState.url
+            PlaylistUiState.Idle -> state.urlInput
         }
         if (url.isNotBlank()) {
             loadPlaylist(url)

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.Channel
+import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
 import com.example.model.PlaylistUiState
 import kotlinx.coroutines.launch
@@ -39,9 +40,15 @@ import kotlinx.coroutines.launch
 @Composable
 fun PlaylistScreen(
     state: MainUiState,
+    onSelectSourceMode: (LoginSourceMode) -> Unit,
     onUrlChange: (String) -> Unit,
     onClearUrl: () -> Unit,
     onLoadPlaylist: () -> Unit,
+    onXtreamServerUrlChange: (String) -> Unit,
+    onXtreamUsernameChange: (String) -> Unit,
+    onXtreamPasswordChange: (String) -> Unit,
+    onLoginXtream: () -> Unit,
+    onClearSavedXtream: () -> Unit,
     onReload: () -> Unit,
     onDismissError: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
@@ -116,11 +123,21 @@ fun PlaylistScreen(
             if (state.showChangeUrlSheet) {
                 ChangePlaylistUrlOverlay(
                     isTvLayout = useTvLayout,
+                    sourceMode = state.sourceMode,
                     urlInput = state.urlInput,
+                    xtreamServerUrl = state.xtreamServerUrl,
+                    xtreamUsername = state.xtreamUsername,
+                    xtreamPassword = state.xtreamPassword,
+                    onSelectSourceMode = onSelectSourceMode,
                     onUrlChange = onUrlChange,
                     onClearUrl = onClearUrl,
                     onPasteUrl = { readClipboardUrl()?.let { onUrlChange(it) } },
                     onLoadPlaylist = onLoadPlaylist,
+                    onXtreamServerUrlChange = onXtreamServerUrlChange,
+                    onXtreamUsernameChange = onXtreamUsernameChange,
+                    onXtreamPasswordChange = onXtreamPasswordChange,
+                    onPasteXtreamServer = { readClipboardUrl()?.let { onXtreamServerUrlChange(it) } },
+                    onLoginXtream = onLoginXtream,
                     onDismiss = onDismissChangeUrlSheet,
                 )
             }
@@ -195,9 +212,8 @@ fun PlaylistScreen(
                     if (useTvLayout) {
                         TvUrlEntryHomeView(
                             isTvDevice = isTvDevice,
-                            urlInput = state.urlInput,
-                            lastSavedUrl = state.lastSavedUrl,
-                            playlistState = state.playlistState,
+                            state = state,
+                            onSelectSourceMode = onSelectSourceMode,
                             onUrlChange = onUrlChange,
                             onClearUrl = onClearUrl,
                             onPasteUrl = { readClipboardUrl()?.let { onUrlChange(it) } },
@@ -205,6 +221,15 @@ fun PlaylistScreen(
                                 keyboard?.hide()
                                 onLoadPlaylist()
                             },
+                            onXtreamServerUrlChange = onXtreamServerUrlChange,
+                            onXtreamUsernameChange = onXtreamUsernameChange,
+                            onXtreamPasswordChange = onXtreamPasswordChange,
+                            onPasteXtreamServer = { readClipboardUrl()?.let { onXtreamServerUrlChange(it) } },
+                            onLoginXtream = {
+                                keyboard?.hide()
+                                onLoginXtream()
+                            },
+                            onClearSavedXtream = onClearSavedXtream,
                             onRetry = {
                                 keyboard?.hide()
                                 onReload()
@@ -223,9 +248,8 @@ fun PlaylistScreen(
                                     .widthIn(max = 680.dp),
                             ) {
                                 PhoneUrlEntryHomeView(
-                                    urlInput = state.urlInput,
-                                    lastSavedUrl = state.lastSavedUrl,
-                                    playlistState = state.playlistState,
+                                    state = state,
+                                    onSelectSourceMode = onSelectSourceMode,
                                     onUrlChange = onUrlChange,
                                     onClearUrl = onClearUrl,
                                     onPasteUrl = { readClipboardUrl()?.let { onUrlChange(it) } },
@@ -233,6 +257,15 @@ fun PlaylistScreen(
                                         keyboard?.hide()
                                         onLoadPlaylist()
                                     },
+                                    onXtreamServerUrlChange = onXtreamServerUrlChange,
+                                    onXtreamUsernameChange = onXtreamUsernameChange,
+                                    onXtreamPasswordChange = onXtreamPasswordChange,
+                                    onPasteXtreamServer = { readClipboardUrl()?.let { onXtreamServerUrlChange(it) } },
+                                    onLoginXtream = {
+                                        keyboard?.hide()
+                                        onLoginXtream()
+                                    },
+                                    onClearSavedXtream = onClearSavedXtream,
                                     onRetry = {
                                         keyboard?.hide()
                                         onReload()

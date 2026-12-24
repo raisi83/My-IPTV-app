@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -39,16 +41,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.model.LoginSourceMode
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChangePlaylistUrlOverlay(
     isTvLayout: Boolean,
+    sourceMode: LoginSourceMode,
     urlInput: String,
+    xtreamServerUrl: String,
+    xtreamUsername: String,
+    xtreamPassword: String,
+    onSelectSourceMode: (LoginSourceMode) -> Unit,
     onUrlChange: (String) -> Unit,
     onClearUrl: () -> Unit,
     onPasteUrl: () -> Unit,
     onLoadPlaylist: () -> Unit,
+    onXtreamServerUrlChange: (String) -> Unit,
+    onXtreamUsernameChange: (String) -> Unit,
+    onXtreamPasswordChange: (String) -> Unit,
+    onPasteXtreamServer: () -> Unit,
+    onLoginXtream: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -58,6 +71,7 @@ fun ChangePlaylistUrlOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = if (isTvLayout) 20.dp else 0.dp, bottom = if (isTvLayout) 20.dp else 28.dp)
                 .windowInsetsPadding(WindowInsets(0, 0, 0, 0)),
@@ -83,33 +97,64 @@ fun ChangePlaylistUrlOverlay(
                 }
             }
 
-            PlaylistUrlInputField(
-                urlInput = urlInput,
+            SourceModeToggle(
+                selectedMode = sourceMode,
                 enabled = true,
-                onUrlChange = onUrlChange,
-                onClearUrl = onClearUrl,
-                onPasteUrl = onPasteUrl,
-                onSubmit = {
-                    keyboard?.hide()
-                    onLoadPlaylist()
-                },
-                testTag = "sheet_url_input",
-                modifier = Modifier.focusRequester(inputFocusRequester),
+                onSelectMode = onSelectSourceMode,
             )
 
-            RemoteUrlHelperRow(
-                urlInput = urlInput,
-                enabled = true,
-                onUrlChange = onUrlChange,
-                onPasteUrl = onPasteUrl,
-                onClearUrl = onClearUrl,
-            )
+            if (sourceMode == LoginSourceMode.M3U_URL) {
+                PlaylistUrlInputField(
+                    urlInput = urlInput,
+                    enabled = true,
+                    onUrlChange = onUrlChange,
+                    onClearUrl = onClearUrl,
+                    onPasteUrl = onPasteUrl,
+                    onSubmit = {
+                        keyboard?.hide()
+                        onLoadPlaylist()
+                    },
+                    testTag = "sheet_url_input",
+                    modifier = Modifier.focusRequester(inputFocusRequester),
+                )
 
-            Text(
-                text = stringResource(R.string.http_supported_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                RemoteUrlHelperRow(
+                    urlInput = urlInput,
+                    enabled = true,
+                    onUrlChange = onUrlChange,
+                    onPasteUrl = onPasteUrl,
+                    onClearUrl = onClearUrl,
+                )
+
+                Text(
+                    text = stringResource(R.string.http_supported_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                XtreamLoginFormFields(
+                    serverUrl = xtreamServerUrl,
+                    username = xtreamUsername,
+                    password = xtreamPassword,
+                    enabled = true,
+                    showRemoteHelpers = isTvLayout,
+                    onServerUrlChange = onXtreamServerUrlChange,
+                    onUsernameChange = onXtreamUsernameChange,
+                    onPasswordChange = onXtreamPasswordChange,
+                    onPasteServerUrl = onPasteXtreamServer,
+                    onSubmit = {
+                        keyboard?.hide()
+                        onLoginXtream()
+                    },
+                    serverFocusRequester = inputFocusRequester,
+                )
+
+                Text(
+                    text = stringResource(R.string.xtream_encrypted_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -129,7 +174,11 @@ fun ChangePlaylistUrlOverlay(
                 Button(
                     onClick = {
                         keyboard?.hide()
-                        onLoadPlaylist()
+                        if (sourceMode == LoginSourceMode.M3U_URL) {
+                            onLoadPlaylist()
+                        } else {
+                            onLoginXtream()
+                        }
                     },
                     modifier = Modifier
                         .weight(1.3f)
@@ -143,7 +192,9 @@ fun ChangePlaylistUrlOverlay(
                     ),
                 ) {
                     Text(
-                        text = stringResource(R.string.load_playlist),
+                        text = stringResource(
+                            if (sourceMode == LoginSourceMode.M3U_URL) R.string.load_playlist else R.string.xtream_sign_in
+                        ),
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -167,7 +218,7 @@ fun ChangePlaylistUrlOverlay(
                 content()
             }
         }
-        LaunchedEffect(Unit) {
+        LaunchedEffect(sourceMode) {
             runCatching { inputFocusRequester.requestFocus() }
         }
     } else {

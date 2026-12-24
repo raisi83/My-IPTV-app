@@ -34,9 +34,15 @@ fun MyIptvApp(
     } else {
         PlaylistScreen(
             state = state,
+            onSelectSourceMode = viewModel::selectSourceMode,
             onUrlChange = viewModel::onUrlInputChange,
             onClearUrl = viewModel::clearUrlInput,
             onLoadPlaylist = { viewModel.loadPlaylist() },
+            onXtreamServerUrlChange = viewModel::onXtreamServerUrlChange,
+            onXtreamUsernameChange = viewModel::onXtreamUsernameChange,
+            onXtreamPasswordChange = viewModel::onXtreamPasswordChange,
+            onLoginXtream = viewModel::loginXtream,
+            onClearSavedXtream = viewModel::clearSavedXtreamCredentials,
             onReload = viewModel::reloadCurrentPlaylist,
             onDismissError = viewModel::dismissError,
             onOpenChangeUrlSheet = viewModel::openChangeUrlSheet,
