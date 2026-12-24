@@ -1,0 +1,407 @@
+package com.example.ui.player
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import com.example.ui.playlist.dpadIconFocusRing
+import com.example.R
+import com.example.model.Channel
+import com.example.model.PlaybackStatus
+import com.example.model.VideoResizeMode
+import com.example.player.PlayerController
+import com.example.ui.playlist.rememberIsTvDevice
+import kotlinx.coroutines.delay
+
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(
+    channel: Channel,
+    canZapChannels: Boolean,
+    onPreviousChannel: () -> Unit,
+    onNextChannel: () -> Unit,
+    onBack: () -> Unit,
+    onUseMpv: () -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val configuration = LocalConfiguration.current
+    val activity = remember(context) { context.findActivity() }
+    val isTvDevice = rememberIsTvDevice()
+
+    val controller = remember(context) { PlayerController(context.applicationContext) }
+    val playbackStatus by controller.playbackStatus.collectAsState()
+    val isMuted by controller.isMuted.collectAsState()
+    val videoResolution by controller.videoResolution.collectAsState()
+
+    var resizeMode by remember { mutableStateOf(VideoResizeMode.FIT) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    val currentChannel by rememberUpdatedState(channel)
+    val rootFocusRequester = remember { FocusRequester() }
+    val playPauseFocusRequester = remember { FocusRequester() }
+    val errorRetryFocusRequester = remember { FocusRequester() }
+    var rootIsDirectlyFocused by remember { mutableStateOf(false) }
+
+    // Keep back gesture / button cleanly releasing the player and returning to the list
+    BackHandler {
+        controller.release()
+        onBack()
+    }
+
+    // Immersive fullscreen system bars + keep screen on while playing
+    DisposableEffect(activity, view) {
+        val window = activity?.window
+        val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        insetsController?.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insetsController?.hide(WindowInsetsCompat.Type.systemBars())
+
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    // Lifecycle-aware ExoPlayer creation & release
+    DisposableEffect(lifecycleOwner, controller) {
+        var releasedOnStop = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    if (releasedOnStop) {
+                        releasedOnStop = false
+                        val player = controller.ensurePlayer()
+                        playerViewRef?.player = player
+                        controller.prepareAndPlay(currentChannel)
+                    }
+                }
+
+                Lifecycle.Event.ON_STOP -> {
+                    releasedOnStop = true
+                    playerViewRef?.player = null
+                    controller.release()
+                }
+
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            playerViewRef?.player = null
+            controller.release()
+        }
+    }
+
+    // Prepare selected channel whenever the user taps/zaps to a new channel
+    LaunchedEffect(channel.id) {
+        controlsVisible = true
+        interactionTick++
+        val player = controller.ensurePlayer()
+        playerViewRef?.player = player
+        controller.prepareAndPlay(channel)
+    }
+
+    // Ensure the player container holds remote focus when controls hide or player opens
+    LaunchedEffect(controlsVisible, playbackStatus is PlaybackStatus.Error) {
+        if (playbackStatus is PlaybackStatus.Error) {
+            delay(80L)
+            runCatching { errorRetryFocusRequester.requestFocus() }
+        } else if (!controlsVisible) {
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
+
+    // Request initial focus on root so D-pad Up/Down/Ch+/Ch-/OK work immediately
+    LaunchedEffect(Unit) {
+        runCatching { rootFocusRequester.requestFocus() }
+    }
+
+    // Auto-hide controls while playing smoothly
+    LaunchedEffect(controlsVisible, playbackStatus, interactionTick) {
+        if (controlsVisible && playbackStatus is PlaybackStatus.Playing) {
+            delay(4_000L)
+            controlsVisible = false
+        }
+    }
+
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val errorState = playbackStatus as? PlaybackStatus.Error
+    val showOverlay = controlsVisible ||
+        playbackStatus is PlaybackStatus.Paused ||
+        errorState != null ||
+        playbackStatus is PlaybackStatus.Ended
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(rootFocusRequester)
+            .onFocusChanged { focusState ->
+                rootIsDirectlyFocused = focusState.isFocused
+            }
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+
+                when (keyEvent.key) {
+                    Key.ChannelUp -> if (canZapChannels) {
+                        controlsVisible = true; interactionTick++; onNextChannel(); true
+                    } else false
+
+                    Key.ChannelDown -> if (canZapChannels) {
+                        controlsVisible = true; interactionTick++; onPreviousChannel(); true
+                    } else false
+
+                    Key.DirectionUp -> if (canZapChannels && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
+                        controlsVisible = true; interactionTick++; onPreviousChannel(); true
+                    } else false
+
+                    Key.DirectionDown -> if (canZapChannels && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
+                        controlsVisible = true; interactionTick++; onNextChannel(); true
+                    } else false
+
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
+                        controlsVisible = true; interactionTick++; true
+                    } else false
+
+                    Key.DirectionLeft, Key.DirectionRight -> if (errorState == null && controlsVisible && rootIsDirectlyFocused) {
+                        interactionTick++; runCatching { playPauseFocusRequester.requestFocus() }; true
+                    } else false
+
+                    else -> false
+                }
+            }
+            .focusable()
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+            ) {
+                controlsVisible = !controlsVisible
+                interactionTick++
+            },
+    ) {
+        // Media3 Video Surface
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("media3_player_view"),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    keepScreenOn = true
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    player = controller.ensurePlayer()
+                    this.resizeMode = resizeMode.toMedia3ResizeMode()
+                    playerViewRef = this
+                }
+            },
+            update = { playerView ->
+                playerViewRef = playerView
+                val expectedPlayer = controller.exoPlayer
+                if (playerView.player !== expectedPlayer) {
+                    playerView.player = expectedPlayer
+                }
+                val targetResize = resizeMode.toMedia3ResizeMode()
+                if (playerView.resizeMode != targetResize) {
+                    playerView.resizeMode = targetResize
+                }
+            },
+        )
+
+        // Buffering Indicator
+        AnimatedVisibility(
+            visible = playbackStatus is PlaybackStatus.Buffering,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.5.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = stringResource(R.string.player_buffering),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+        }
+
+        // Playback Error Overlay
+        if (errorState != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.8f))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                androidx.compose.material3.Button(
+                    onClick = onUseMpv,
+                    modifier = Modifier.padding(bottom = 8.dp).dpadIconFocusRing(),
+                ) {
+                    Text(text = stringResource(R.string.player_use_mpv))
+                }
+                PlayerErrorCard(
+                    channel = channel,
+                    error = errorState.error,
+                    retryFocusRequester = errorRetryFocusRequester,
+                    onRetry = {
+                        interactionTick++
+                        controller.retry()
+                    },
+                    onBack = {
+                        controller.release()
+                        onBack()
+                    },
+                )
+                }
+            }
+        }
+
+        // Interactive Controls Overlay
+        AnimatedVisibility(
+            visible = showOverlay && errorState == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            PlayerControlsOverlay(
+                channel = channel,
+                onUseMpv = onUseMpv,
+                playbackStatus = playbackStatus,
+                isMuted = isMuted,
+                videoResolution = videoResolution,
+                resizeMode = resizeMode,
+                isTvDevice = isTvDevice,
+                canZapChannels = canZapChannels,
+                playPauseFocusRequester = playPauseFocusRequester,
+                onBack = {
+                    controller.release()
+                    onBack()
+                },
+                onToggleMute = {
+                    interactionTick++
+                    controller.toggleMute()
+                },
+                onCycleResizeMode = {
+                    interactionTick++
+                    resizeMode = resizeMode.next()
+                },
+                onToggleOrientation = {
+                    interactionTick++
+                    activity?.requestedOrientation = if (isLandscape) {
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
+                },
+                onPreviousChannel = {
+                    interactionTick++
+                    onPreviousChannel()
+                },
+                onTogglePlayPause = {
+                    interactionTick++
+                    controller.togglePlayPause()
+                },
+                onNextChannel = {
+                    interactionTick++
+                    onNextChannel()
+                },
+            )
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

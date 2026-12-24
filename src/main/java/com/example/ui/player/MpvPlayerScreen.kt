@@ -1,0 +1,235 @@
+package com.example.ui.player
+
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.R
+import com.example.model.Channel
+import com.example.player.MpvController
+import com.example.player.MpvStatus
+import com.example.ui.playlist.displayChannelName
+import com.example.ui.playlist.dpadIconFocusRing
+import kotlinx.coroutines.delay
+
+@Composable
+fun MpvPlayerScreen(
+    channel: Channel,
+    canZapChannels: Boolean,
+    onPreviousChannel: () -> Unit,
+    onNextChannel: () -> Unit,
+    onBack: () -> Unit,
+    onUseExoPlayer: () -> Unit,
+) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val controller = remember { MpvController(context.applicationContext) }
+    val rootFocus = remember { FocusRequester() }
+    val switchFocus = remember { FocusRequester() }
+    var rootFocused by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var tick by remember { mutableIntStateOf(0) }
+    val failed = controller.status == MpvStatus.ERROR
+
+    fun showControls() {
+        controlsVisible = true
+        tick++
+    }
+
+    BackHandler(onBack = onBack)
+
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val insets = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        insets?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            insets?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    DisposableEffect(controller, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) controller.pause(true)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            controller.release()
+        }
+    }
+
+    LaunchedEffect(channel.id) {
+        showControls()
+        controller.play(channel.streamUrl)
+    }
+
+    LaunchedEffect(tick, controller.status, controller.paused) {
+        if (controller.status == MpvStatus.PLAYING && !controller.paused) {
+            delay(4_000L)
+            controlsVisible = false
+        }
+    }
+
+    val showBar = controlsVisible || failed || controller.paused
+
+    LaunchedEffect(showBar, failed) {
+        delay(80L)
+        runCatching { if (failed) switchFocus.requestFocus() else if (!showBar) rootFocus.requestFocus() }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { rootFocus.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(rootFocus)
+            .onFocusChanged { rootFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val zapKey = event.key == Key.ChannelUp || event.key == Key.ChannelDown ||
+                    (rootFocused && (event.key == Key.DirectionUp || event.key == Key.DirectionDown))
+                when {
+                    zapKey && canZapChannels -> {
+                        if (event.key == Key.ChannelUp || event.key == Key.DirectionDown) {
+                            onNextChannel()
+                        } else {
+                            onPreviousChannel()
+                        }
+                        showControls()
+                        true
+                    }
+
+                    rootFocused && (event.key == Key.DirectionCenter || event.key == Key.Enter) -> {
+                        controller.pause(!controller.paused)
+                        showControls()
+                        true
+                    }
+
+                    rootFocused && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight) -> {
+                        showControls()
+                        runCatching { switchFocus.requestFocus() }
+                        true
+                    }
+
+                    else -> false
+                }
+            }
+            .focusable()
+            .clickable { showControls() },
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                SurfaceView(ctx).apply {
+                    isFocusable = false
+                    holder.addCallback(object : SurfaceHolder.Callback {
+                        override fun surfaceCreated(holder: SurfaceHolder) {
+                            controller.attach(holder.surface)
+                        }
+
+                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                            controller.resize(width, height)
+                        }
+
+                        override fun surfaceDestroyed(holder: SurfaceHolder) {
+                            controller.detach()
+                        }
+                    })
+                }
+            },
+        )
+
+        if (controller.status == MpvStatus.LOADING) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        }
+
+        if (failed) {
+            Button(
+                onClick = { controller.retry() },
+                modifier = Modifier.align(Alignment.Center).dpadIconFocusRing(),
+            ) {
+                Text(text = "${stringResource(R.string.player_error_title)} • ${stringResource(R.string.retry)}")
+            }
+        }
+
+        if (showBar) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.7f))
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(onClick = onBack, modifier = Modifier.dpadIconFocusRing()) {
+                    Text(text = stringResource(R.string.player_back))
+                }
+                Text(
+                    text = displayChannelName(channel),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = onUseExoPlayer,
+                    modifier = Modifier.focusRequester(switchFocus).dpadIconFocusRing(),
+                ) {
+                    Text(text = "ExoPlayer")
+                }
+            }
+        }
+    }
+}
