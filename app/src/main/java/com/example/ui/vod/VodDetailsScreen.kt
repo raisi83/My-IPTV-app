@@ -44,13 +44,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +73,7 @@ import com.example.model.VodLoadState
 import com.example.model.VodProgressEntry
 import com.example.ui.playlist.dpadFocusRing
 import com.example.ui.playlist.dpadIconFocusRing
+import com.example.ui.playlist.rememberIsTvDevice
 import com.example.viewmodel.VodViewModel
 
 @Composable
@@ -82,6 +88,7 @@ fun MovieDetailsScreen(
     val playRequester = remember { FocusRequester() }
     val details = (detailsState as? VodLoadState.Loaded)?.data
 
+    val isTvDevice = rememberIsTvDevice()
     LaunchedEffect(details != null) {
         if (details != null) runCatching { playRequester.requestFocus() }
     }
@@ -94,13 +101,19 @@ fun MovieDetailsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
-                            MaterialTheme.colorScheme.background,
+                .then(
+                    if (isTvDevice) {
+                        Modifier.background(MaterialTheme.colorScheme.background)
+                    } else {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                                    MaterialTheme.colorScheme.background,
+                                )
+                            )
                         )
-                    )
+                    }
                 )
                 .padding(innerPadding),
             contentPadding = PaddingValues(20.dp),
@@ -215,6 +228,7 @@ fun SeriesDetailsScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    val isTvDevice = rememberIsTvDevice()
     val details = (detailsState as? VodLoadState.Loaded)?.data
     val activeSeason = details?.seasons?.firstOrNull { it.seasonNumber == selectedSeasonNumber }
         ?: details?.seasons?.firstOrNull()
@@ -227,13 +241,19 @@ fun SeriesDetailsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
-                            MaterialTheme.colorScheme.background,
+                .then(
+                    if (isTvDevice) {
+                        Modifier.background(MaterialTheme.colorScheme.background)
+                    } else {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                                    MaterialTheme.colorScheme.background,
+                                )
+                            )
                         )
-                    )
+                    }
                 )
                 .padding(innerPadding),
             contentPadding = PaddingValues(20.dp),
@@ -463,16 +483,49 @@ private fun EpisodeRowCard(
     progress: VodProgressEntry?,
     onClick: () -> Unit,
 ) {
+    val isTvDevice = rememberIsTvDevice()
+    var isFocused by remember { mutableStateOf(false) }
+    val cardColor = when {
+        isTvDevice && isFocused -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val titleColor = if (isTvDevice && isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val subColor = if (isTvDevice && isFocused) {
+        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val badgeBg = if (isTvDevice && isFocused) {
+        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val badgeFg = if (isTvDevice && isFocused) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    val iconTint = if (isTvDevice && isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.5.dp, scaleOnFocus = 1.02f)
-            .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (isTvDevice) {
+                    Modifier.onFocusChanged { isFocused = it.isFocused }
+                } else {
+                    Modifier.dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.5.dp, scaleOnFocus = 1.02f)
+                }
+            )
+            .clip(RoundedCornerShape(if (isTvDevice) 6.dp else 14.dp))
             .clickable(onClick = onClick)
             .testTag("episode_card_${episode.id}"),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(if (isTvDevice) 6.dp else 14.dp),
+        color = cardColor,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isTvDevice && isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -483,8 +536,8 @@ private fun EpisodeRowCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(if (isTvDevice) 4.dp else 10.dp),
+                    color = badgeBg,
                 ) {
                     Text(
                         text = stringResource(R.string.vod_episode_badge_format, episode.episodeNumber),
@@ -492,7 +545,7 @@ private fun EpisodeRowCard(
                             fontWeight = FontWeight.Bold,
                             textDirection = TextDirection.Ltr,
                         ),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = badgeFg,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
@@ -506,7 +559,7 @@ private fun EpisodeRowCard(
                             fontWeight = FontWeight.SemiBold,
                             textDirection = TextDirection.Content,
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = titleColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -521,7 +574,7 @@ private fun EpisodeRowCard(
                         Text(
                             text = meta,
                             style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = subColor,
                         )
                     }
                 }
@@ -529,13 +582,13 @@ private fun EpisodeRowCard(
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = stringResource(R.string.vod_watched_cd),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = iconTint,
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(R.string.player_play),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = iconTint,
                     )
                 }
             }
@@ -545,6 +598,8 @@ private fun EpisodeRowCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp),
+                    color = if (isTvDevice && isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                    trackColor = if (isTvDevice && isFocused) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerHighest,
                 )
             }
         }

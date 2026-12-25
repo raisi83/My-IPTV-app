@@ -100,6 +100,7 @@ fun VodLibraryScreen(
     onMovieClick: (MovieItem) -> Unit,
     onSeriesClick: (SeriesItem) -> Unit,
     onResumeEntry: (VodProgressEntry) -> Unit,
+    onOpenBufferSettings: (() -> Unit)? = null,
 ) {
     val isTvDevice = rememberIsTvDevice()
     val isMovies = vodState.activeSection == HomeSection.MOVIES
@@ -148,6 +149,36 @@ fun VodLibraryScreen(
                 .imePadding(),
         ) {
             val isWide = isTvDevice || (maxWidth >= 640.dp && maxWidth > maxHeight)
+            if (isWide) {
+                val moviesList = remember(entries) {
+                    entries.mapNotNull { (it as? PosterEntry.Movie)?.movie }
+                }
+                val seriesList = remember(entries) {
+                    entries.mapNotNull { (it as? PosterEntry.Series)?.series }
+                }
+                TvVodLibraryPane(
+                    isMovies = isMovies,
+                    categoriesState = categoriesState,
+                    selectedCategoryId = selectedCategoryId,
+                    categoryContentState = categoryContentState,
+                    movies = moviesList,
+                    series = seriesList,
+                    continueWatching = continueWatching,
+                    progressByKey = vodState.progressByKey,
+                    searchQuery = searchQuery,
+                    onSelectSection = onSelectSection,
+                    onSelectCategory = onSelectCategory,
+                    onRefreshCategory = onRefreshCategory,
+                    onRetryCategories = onRetryCategories,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onMovieClick = onMovieClick,
+                    onSeriesClick = onSeriesClick,
+                    onResumeEntry = onResumeEntry,
+                    onOpenChangeSource = onOpenChangeSource,
+                    onOpenLanguageDialog = onOpenLanguageDialog,
+                    onOpenBufferSettings = onOpenBufferSettings,
+                )
+            } else {
             val horizontalPad = if (isTvDevice) 28.dp else 16.dp
 
             Column(
@@ -336,6 +367,7 @@ fun VodLibraryScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

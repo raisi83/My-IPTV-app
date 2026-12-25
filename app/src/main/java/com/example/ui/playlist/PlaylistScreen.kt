@@ -103,6 +103,8 @@ fun PlaylistScreen(
     onSelectChannelMergeMode: (ChannelMergeMode) -> Unit = {},
     onSelectManualQuality: (Channel, ChannelQualityVariant) -> Unit = { _, _ -> },
     onDismissManualQualityDialog: () -> Unit = {},
+    onOpenEpgGrid: () -> Unit = {},
+    onOpenBufferSettings: () -> Unit = {},
     onResetPlaylistLayout: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
@@ -165,22 +167,33 @@ fun PlaylistScreen(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f),
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.16f),
-                            MaterialTheme.colorScheme.background,
-                            MaterialTheme.colorScheme.surfaceContainerLowest,
-                        ),
-                    )
-                )
                 .padding(innerPadding)
                 .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             val isLandscapeWide = maxWidth >= 640.dp && maxWidth > maxHeight
             val useTvLayout = isTvDevice || isLandscapeWide
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (useTvLayout) {
+                            Modifier.background(MaterialTheme.colorScheme.background)
+                        } else {
+                            Modifier.background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f),
+                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.16f),
+                                        MaterialTheme.colorScheme.background,
+                                        MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    ),
+                                )
+                            )
+                        }
+                    ),
+                contentAlignment = Alignment.TopCenter,
+            ) {
 
             if (state.showChangeUrlSheet) {
                 ChangePlaylistUrlOverlay(
@@ -344,10 +357,13 @@ fun PlaylistScreen(
                             activeSection = activeSection,
                             showHomeSections = showHomeSections,
                             livePreviewEnabled = livePreviewEnabled,
+                            channelMergeMode = state.channelMergeMode,
                             onToggleLivePreview = { setLivePreviewEnabled(!livePreviewEnabled) },
                             onSelectSection = onSelectSection,
                             onReload = onReload,
                             onOpenEpgDialog = onOpenEpgDialog,
+                            onOpenEpgGrid = onOpenEpgGrid,
+                            onOpenBufferSettings = onOpenBufferSettings,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                             onOpenLanguageDialog = onOpenLanguageDialog,
                             onOpenLayoutSettingsDialog = onOpenLayoutSettingsDialog,
@@ -491,6 +507,7 @@ fun PlaylistScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

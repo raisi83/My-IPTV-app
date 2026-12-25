@@ -28,6 +28,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,8 +45,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -55,14 +61,22 @@ import com.example.model.BufferMode
 import com.example.model.Channel
 import com.example.model.ChannelQualityVariant
 import com.example.model.EpgNowNext
+import com.example.model.EpgProgramme
 import com.example.model.activeQualityLabel
+import com.example.model.matchesFavorite
 import com.example.parser.ChannelMerger
 import com.example.player.MpvController
 import com.example.player.MpvStatus
 import com.example.ui.playlist.ChannelQualityDialog
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.dpadIconFocusRing
+import com.example.ui.playlist.rememberIsTvDevice
+import com.example.ui.tv.TvPlayerBottomInfoBar
+import com.example.ui.tv.TvPlayerChannelDrawer
+import com.example.ui.tv.TvPlayerOptionsDialog
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun MpvPlayerScreen(
@@ -78,10 +92,18 @@ fun MpvPlayerScreen(
     onOpenMultiView: (() -> Unit)? = null,
     onOpenCatchup: (() -> Unit)? = null,
     onSelectQualityVariant: (ChannelQualityVariant) -> Unit = {},
+    channels: List<Channel> = emptyList(),
+    epgByChannelId: Map<String, List<EpgProgramme>> = emptyMap(),
+    nowEpochMs: Long = 0L,
+    favoriteStreamUrls: Set<String> = emptySet(),
+    onSelectChannel: ((Channel) -> Unit)? = null,
+    onToggleFavorite: ((Channel) -> Unit)? = null,
+    onOpenEpgGrid: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isTvDevice = rememberIsTvDevice()
     val isInPipMode = LocalIsInPipMode.current
     val pipState = LocalPipPlaybackState.current
     val showPipButton = remember(context) { canUsePictureInPicture(context) }
@@ -93,14 +115,28 @@ fun MpvPlayerScreen(
     var showBufferDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
+    var showChannelDrawer by remember { mutableStateOf(false) }
+    var showOptionsDialog by remember { mutableStateOf(false) }
     var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSeconds by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
     val failed = controller.status == MpvStatus.ERROR
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val openDrawerKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+    val scope = rememberCoroutineScope()
+    var okLongPressJob by remember { mutableStateOf<Job?>(null) }
+    var okLongPressFired by remember { mutableStateOf(false) }
+    val channelNumber = remember(channels, channel.id) {
+        val idx = channels.indexOfFirst { it.id == channel.id }
+        if (idx >= 0) idx + 1 else null
+    }
 
     DisposableEffect(pipState) {
         pipState.isVideoActive = true
-        onDispose { pipState.isVideoActive = false }
+        onDispose {
+            okLongPressJob?.cancel()
+            pipState.isVideoActive = false
+        }
     }
 
     LaunchedEffect(sleepRemainingSeconds) {
@@ -120,7 +156,19 @@ fun MpvPlayerScreen(
         tick++
     }
 
-    BackHandler(onBack = onBack)
+    BackHandler {
+        when {
+            showOptionsDialog -> { showOptionsDialog = false; showControls() }
+            showBufferDialog -> { showBufferDialog = false; showControls() }
+            showQualityDialog -> { showQualityDialog = false; showControls() }
+            showSleepDialog -> { showSleepDialog = false; showControls() }
+            showChannelDrawer -> { showChannelDrawer = false; showControls() }
+            isTvDevice && controlsVisible && controller.status == MpvStatus.PLAYING && !controller.paused -> {
+                controlsVisible = false
+            }
+            else -> onBack()
+        }
+    }
 
     DisposableEffect(activity) {
         val window = activity?.window
@@ -149,18 +197,40 @@ fun MpvPlayerScreen(
         controller.play(channel.streamUrl)
     }
 
-    LaunchedEffect(tick, showBufferDialog, showQualityDialog, showSleepDialog, controller.status, controller.paused) {
-        if (!showBufferDialog && !showQualityDialog && !showSleepDialog && controller.status == MpvStatus.PLAYING && !controller.paused) {
-            delay(4_000L)
+    LaunchedEffect(
+        tick,
+        showBufferDialog,
+        showQualityDialog,
+        showSleepDialog,
+        showChannelDrawer,
+        showOptionsDialog,
+        controller.status,
+        controller.paused,
+    ) {
+        if (
+            !showBufferDialog &&
+            !showQualityDialog &&
+            !showSleepDialog &&
+            !showChannelDrawer &&
+            !showOptionsDialog &&
+            controller.status == MpvStatus.PLAYING &&
+            !controller.paused
+        ) {
+            delay(4_500L)
             controlsVisible = false
         }
     }
 
     val showBar = !isInPipMode && (controlsVisible || failed || controller.paused)
 
-    LaunchedEffect(showBar, failed) {
+    LaunchedEffect(showBar, showChannelDrawer, showOptionsDialog, failed) {
         delay(80L)
-        runCatching { if (failed) switchFocus.requestFocus() else if (!showBar) rootFocus.requestFocus() }
+        runCatching {
+            when {
+                failed -> switchFocus.requestFocus()
+                !showBar && !showChannelDrawer && !showOptionsDialog -> rootFocus.requestFocus()
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -174,17 +244,66 @@ fun MpvPlayerScreen(
             .focusRequester(rootFocus)
             .onFocusChanged { rootFocused = it.isFocused }
             .onPreviewKeyEvent { event ->
+                val isOkKey = event.key == Key.DirectionCenter ||
+                    event.key == Key.Enter ||
+                    event.key == Key.NumPadEnter
+
+                if (isTvDevice && isOkKey && !showChannelDrawer && !showOptionsDialog && !failed &&
+                    (!controlsVisible || rootFocused)
+                ) {
+                    if (event.type == KeyEventType.KeyDown) {
+                        val repeat = event.nativeKeyEvent.repeatCount
+                        if (repeat == 0) {
+                            okLongPressFired = false
+                            okLongPressJob?.cancel()
+                            okLongPressJob = scope.launch {
+                                delay(550L)
+                                okLongPressFired = true
+                                showOptionsDialog = true
+                                showControls()
+                            }
+                        } else if (!okLongPressFired) {
+                            okLongPressJob?.cancel()
+                            okLongPressFired = true
+                            showOptionsDialog = true
+                            showControls()
+                        }
+                        return@onPreviewKeyEvent true
+                    } else if (event.type == KeyEventType.KeyUp) {
+                        okLongPressJob?.cancel()
+                        okLongPressJob = null
+                        if (!okLongPressFired) {
+                            showControls()
+                            scope.launch {
+                                delay(60L)
+                                runCatching { switchFocus.requestFocus() }
+                            }
+                        }
+                        okLongPressFired = false
+                        return@onPreviewKeyEvent true
+                    }
+                }
+
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val zapKey = event.key == Key.ChannelUp || event.key == Key.ChannelDown ||
-                    (rootFocused && (event.key == Key.DirectionUp || event.key == Key.DirectionDown))
+                    (rootFocused && !showChannelDrawer && (event.key == Key.DirectionUp || event.key == Key.DirectionDown))
                 when {
-                    zapKey && canZapChannels -> {
+                    zapKey && canZapChannels && !showChannelDrawer -> {
                         if (event.key == Key.ChannelUp || event.key == Key.DirectionDown) {
                             onNextChannel()
                         } else {
                             onPreviousChannel()
                         }
                         showControls()
+                        true
+                    }
+
+                    isTvDevice && event.key == openDrawerKey && !showChannelDrawer &&
+                        channels.isNotEmpty() && onSelectChannel != null && !failed &&
+                        (!controlsVisible || rootFocused) -> {
+                        showChannelDrawer = true
+                        controlsVisible = false
+                        tick++
                         true
                     }
 
@@ -241,7 +360,99 @@ fun MpvPlayerScreen(
             }
         }
 
-        if (showBar) {
+        if (isTvDevice) {
+            AnimatedVisibility(
+                visible = showBar && !showChannelDrawer && !failed,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                TvPlayerBottomInfoBar(
+                    channel = channel,
+                    channelNumber = channelNumber,
+                    epgNowNext = epgNowNext,
+                    isPlaying = !controller.paused && controller.status != MpvStatus.ERROR,
+                    isMuted = null,
+                    videoResolution = null,
+                    activeQualityLabel = if (channel.qualityVariants.size >= 2) channel.activeQualityLabel() else null,
+                    bufferMode = bufferMode,
+                    sleepRemainingSeconds = sleepRemainingSeconds,
+                    canOpenChannelList = channels.isNotEmpty() && onSelectChannel != null,
+                    primaryFocusRequester = switchFocus,
+                    onOpenChannelList = {
+                        controlsVisible = false
+                        showChannelDrawer = true
+                        tick++
+                    },
+                    onOpenEpgGrid = onOpenEpgGrid,
+                    onOpenOptions = {
+                        showOptionsDialog = true
+                        showControls()
+                    },
+                    onOpenQuality = if (channel.qualityVariants.size >= 2) {
+                        { showQualityDialog = true; showControls() }
+                    } else null,
+                    onOpenCatchup = onOpenCatchup,
+                    onOpenMultiView = onOpenMultiView,
+                    onTogglePlayPause = {
+                        controller.pause(!controller.paused)
+                        showControls()
+                    },
+                    onToggleMute = null,
+                )
+            }
+
+            if (showChannelDrawer && channels.isNotEmpty() && onSelectChannel != null) {
+                TvPlayerChannelDrawer(
+                    channels = channels,
+                    currentChannelId = channel.id,
+                    epgByChannelId = epgByChannelId,
+                    favoriteStreamUrls = favoriteStreamUrls,
+                    nowEpochMs = nowEpochMs,
+                    onSelectChannel = { ch ->
+                        showChannelDrawer = false
+                        showControls()
+                        onSelectChannel(ch)
+                    },
+                    onDismiss = {
+                        showChannelDrawer = false
+                        showControls()
+                    },
+                )
+            }
+
+            if (showOptionsDialog) {
+                val isFav = channel.matchesFavorite(favoriteStreamUrls)
+                TvPlayerOptionsDialog(
+                    channelName = displayChannelName(channel),
+                    isFavorite = isFav,
+                    onToggleFavorite = onToggleFavorite?.let { cb -> { cb(channel) } },
+                    activeQualityLabel = if (channel.qualityVariants.size >= 2) channel.activeQualityLabel() else null,
+                    onOpenQuality = if (channel.qualityVariants.size >= 2) {
+                        { showQualityDialog = true; showControls() }
+                    } else null,
+                    onOpenEpgGrid = onOpenEpgGrid,
+                    onOpenCatchup = onOpenCatchup,
+                    onOpenMultiView = onOpenMultiView,
+                    bufferMode = bufferMode,
+                    onOpenBuffer = { showBufferDialog = true; showControls() },
+                    sleepRemainingSeconds = sleepRemainingSeconds,
+                    onOpenSleep = { showSleepDialog = true; showControls() },
+                    resizeMode = null,
+                    onCycleResizeMode = null,
+                    isMuted = null,
+                    onToggleMute = null,
+                    switchEngineLabel = stringResource(R.string.player_use_exoplayer),
+                    onSwitchEngine = onUseExoPlayer,
+                    showPipButton = showPipButton,
+                    onEnterPip = { enterPlayerPip(activity) },
+                    onDismiss = {
+                        showOptionsDialog = false
+                        showControls()
+                    },
+                )
+            }
+        } else if (showBar) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

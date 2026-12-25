@@ -237,4 +237,27 @@
     <string name="quality_picker_title">انتخاب کیفیت</string>
     <string name="quality_standard_label">استاندارد</string>
     <string name="quality_highest_badge">بالاترین</string>
+    <string name="tv_nav_search">جستجو</string>
+    <string name="tv_nav_tv">تلویزیون</string>
+    <string name="tv_nav_movies">فیلم‌ها</string>
+    <string name="tv_nav_series">سریال‌ها</string>
+    <string name="tv_nav_settings">تنظیمات</string>
+    <string name="tv_epg_grid_title">جدول پخش</string>
+    <string name="tv_epg_grid_desc">نمایش کامل کانال‌ها و زمان‌بندی برنامه‌ها</string>
+    <string name="tv_epg_no_programme">بدون اطلاعات برنامه</string>
+    <string name="tv_epg_now_marker">اکنون</string>
+    <string name="tv_setting_on">فعال</string>
+    <string name="tv_setting_off">غیرفعال</string>
+    <string name="tv_multiview_desc">تماشای همزمان ۲ تا ۴ کانال</string>
+    <string name="tv_reload_desc">به‌روزرسانی فهرست کانال‌ها از سرور</string>
+    <string name="tv_change_source_desc">تغییر آدرس M3U یا حساب Xtream</string>
+    <string name="tv_language_desc">تغییر زبان رابط کاربری</string>
+    <string name="tv_live_controls_hint">OK پخش • نگه‌داشتن OK گزینه‌ها • → جدول پخش</string>
+    <string name="tv_vod_requires_xtream">فیلم‌ها و سریال‌ها فقط با حساب Xtream در دسترس هستند.</string>
+    <string name="tv_player_channels_label">کانال‌ها</string>
+    <string name="tv_player_options_title">گزینه‌های پخش</string>
+    <string name="tv_player_bottom_hint">↑↓ کانال • ← فهرست • OK کنترل‌ها • نگه‌داشتن OK گزینه‌ها</string>
+    <string name="player_use_exoplayer">تغییر به ExoPlayer</string>
+    <string name="tv_player_aspect_ratio">نسبت تصویر</string>
+    <string name="tv_player_options_action">گزینه‌ها</string>
 </resources>

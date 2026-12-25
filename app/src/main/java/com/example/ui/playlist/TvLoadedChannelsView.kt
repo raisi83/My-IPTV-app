@@ -1,7 +1,6 @@
 package com.example.ui.playlist
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,25 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.EventNote
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,15 +29,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
+import com.example.model.ChannelMergeMode
 import com.example.model.EpgNowNext
 import com.example.model.EpgProgramme
 import com.example.model.FAVORITES_GROUP_KEY
@@ -57,14 +47,22 @@ import com.example.model.HomeSection
 import com.example.model.MoveTarget
 import com.example.model.PlaylistUiState
 import com.example.model.matchesFavorite
-import com.example.ui.vod.HomeSectionBar
+import com.example.ui.tv.TvLiveChannelRow
+import com.example.ui.tv.TvLiveGroupRow
+import com.example.ui.tv.TvLiveTopHero
+import com.example.ui.tv.TvNavItem
+import com.example.ui.tv.TvSearchOverlay
+import com.example.ui.tv.TvSettingsOverlay
+import com.example.ui.tv.TvSideMenu
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
 
 /**
- * Landscape Android TV / wide screen layout:
- * Groups list on the left, Channels list on the right, with clear D-pad focus
- * and automatic focus restoration to the last watched channel on Back from player.
+ * TiviMate-style Android TV Live screen:
+ * - Narrow collapsible left side menu (Search, TV, Movies, Series, Settings)
+ * - Top hero area: muted live preview + focused programme details + TV Guide action
+ * - Two flat high-contrast columns: Groups & compact Channels (number, logo, name, programme + progress)
+ * - Strict one-level-up Back navigation and automatic focus restoration
  */
 @Composable
 internal fun TvLoadedChannelsView(
@@ -83,10 +81,13 @@ internal fun TvLoadedChannelsView(
     activeSection: HomeSection = HomeSection.LIVE,
     showHomeSections: Boolean = false,
     livePreviewEnabled: Boolean = true,
+    channelMergeMode: ChannelMergeMode = ChannelMergeMode.OFF,
     onToggleLivePreview: () -> Unit = {},
     onSelectSection: (HomeSection) -> Unit = {},
     onReload: () -> Unit,
     onOpenEpgDialog: () -> Unit,
+    onOpenEpgGrid: () -> Unit = {},
+    onOpenBufferSettings: () -> Unit = {},
     onOpenChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenLayoutSettingsDialog: () -> Unit,
@@ -106,32 +107,41 @@ internal fun TvLoadedChannelsView(
     onCancelMove: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
-    BackHandler(enabled = activeMoveTarget != null) {
-        onCancelMove()
-    }
-
     val favoriteCount = remember(loaded.channels, favoriteStreamUrls) {
         loaded.channels.count { it.matchesFavorite(favoriteStreamUrls) }
     }
     val visibleChannels = remember(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls) {
         MainViewModel.filteredChannels(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls)
     }
+
     val channelListState = rememberLazyListState()
     val groupListState = rememberLazyListState()
+
+    val sideMenuFocus = remember { FocusRequester() }
+    val selectedGroupFocus = remember { FocusRequester() }
     val targetChannelRequester = remember { FocusRequester() }
+    val firstChannelRequester = remember { FocusRequester() }
     val moveChannelRequester = remember { FocusRequester() }
     val moveCategoryRequester = remember { FocusRequester() }
-    val horizontalPad = if (isTvDevice) 24.dp else 14.dp
-    val verticalPad = if (isTvDevice) 18.dp else 10.dp
 
-    // Debounced live preview state driven by D-pad focus (or initial last-watched / first channel)
+    var showSearchOverlay by remember { mutableStateOf(false) }
+    var showSettingsOverlay by remember { mutableStateOf(false) }
+    var showVodHint by remember { mutableStateOf(false) }
+    var channelsHaveFocus by remember { mutableStateOf(false) }
+    var groupsHaveFocus by remember { mutableStateOf(false) }
+
+    // Stable 1-based channel numbers across the active filtered list
+    val numberById = remember(visibleChannels) {
+        visibleChannels.mapIndexed { idx, ch -> ch.id to (idx + 1) }.toMap()
+    }
+
+    // Debounced live preview driven by D-pad focus
     var pendingPreviewChannelId by remember { mutableStateOf<String?>(lastFocusedChannelId) }
     var activePreviewChannelId by remember { mutableStateOf<String?>(lastFocusedChannelId) }
 
-    LaunchedEffect(visibleChannels, livePreviewEnabled) {
-        if (!livePreviewEnabled) return@LaunchedEffect
-        val validCurrent = activePreviewChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
-        if (validCurrent == null) {
+    LaunchedEffect(visibleChannels) {
+        val valid = activePreviewChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
+        if (valid == null) {
             val fallback = lastFocusedChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
                 ?: visibleChannels.firstOrNull()?.id
             pendingPreviewChannelId = fallback
@@ -139,20 +149,20 @@ internal fun TvLoadedChannelsView(
         }
     }
 
-    LaunchedEffect(pendingPreviewChannelId, livePreviewEnabled) {
-        if (!livePreviewEnabled) return@LaunchedEffect
+    LaunchedEffect(pendingPreviewChannelId) {
         val targetId = pendingPreviewChannelId ?: return@LaunchedEffect
         if (targetId == activePreviewChannelId) return@LaunchedEffect
-        delay(600L)
+        delay(450L)
         activePreviewChannelId = targetId
     }
 
-    val activePreviewChannel = remember(visibleChannels, loaded.channels, activePreviewChannelId, livePreviewEnabled) {
-        if (!livePreviewEnabled) null
-        else visibleChannels.firstOrNull { it.id == activePreviewChannelId }
+    val activePreviewChannel = remember(visibleChannels, loaded.channels, activePreviewChannelId) {
+        visibleChannels.firstOrNull { it.id == activePreviewChannelId }
             ?: loaded.channels.firstOrNull { it.id == activePreviewChannelId }
+            ?: visibleChannels.firstOrNull()
     }
 
+    // Restore focus to last watched/focused channel after closing player or overlays
     LaunchedEffect(restoreChannelFocus, lastFocusedChannelId, visibleChannels) {
         if (restoreChannelFocus && lastFocusedChannelId != null) {
             val targetIndex = visibleChannels.indexOfFirst { it.id == lastFocusedChannelId }
@@ -160,23 +170,14 @@ internal fun TvLoadedChannelsView(
                 channelListState.scrollToItem(targetIndex)
                 delay(60L)
                 runCatching { targetChannelRequester.requestFocus() }
+            } else {
+                runCatching { firstChannelRequester.requestFocus() }
             }
             onChannelFocusRestored()
         }
     }
 
-    // On TV, open with the remote on a channel instead of the search box.
-    LaunchedEffect(Unit) {
-        if (isTvDevice && !restoreChannelFocus && activeMoveTarget == null) {
-            val index = visibleChannels.indexOfFirst { it.id == lastFocusedChannelId }.coerceAtLeast(0)
-            if (visibleChannels.isNotEmpty()) {
-                channelListState.scrollToItem(index)
-                delay(120L)
-                runCatching { targetChannelRequester.requestFocus() }
-            }
-        }
-    }
-
+    // Keep focus attached when entering Move mode
     LaunchedEffect(activeMoveTarget) {
         when (activeMoveTarget) {
             is MoveTarget.ChannelMove -> {
@@ -187,7 +188,6 @@ internal fun TvLoadedChannelsView(
                     runCatching { moveChannelRequester.requestFocus() }
                 }
             }
-
             is MoveTarget.CategoryMove -> {
                 val offset = (if (favoriteCount > 0) 1 else 0) + 1
                 val groupIdx = loaded.groups.indexOfFirst { it.title == activeMoveTarget.groupTitle }
@@ -197,386 +197,409 @@ internal fun TvLoadedChannelsView(
                     runCatching { moveCategoryRequester.requestFocus() }
                 }
             }
-
             null -> Unit
         }
     }
 
-    Column(
+    // Initial focus into channel list on first open
+    LaunchedEffect(Unit) {
+        delay(100L)
+        if (!restoreChannelFocus) {
+            val hasTarget = lastFocusedChannelId != null && visibleChannels.any { it.id == lastFocusedChannelId }
+            runCatching {
+                if (hasTarget) targetChannelRequester.requestFocus() else firstChannelRequester.requestFocus()
+            }
+        }
+    }
+
+    // Auto-dismiss transient "Movies/Series requires Xtream" toast message
+    LaunchedEffect(showVodHint) {
+        if (showVodHint) {
+            delay(3_000L)
+            showVodHint = false
+        }
+    }
+
+    // One-level-up Back behavior — never exits abruptly on TV
+    BackHandler(enabled = activeMoveTarget != null) {
+        onCancelMove()
+    }
+    BackHandler(enabled = activeMoveTarget == null && showSearchOverlay) {
+        showSearchOverlay = false
+        runCatching { sideMenuFocus.requestFocus() }
+    }
+    BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && showSettingsOverlay) {
+        showSettingsOverlay = false
+        runCatching { sideMenuFocus.requestFocus() }
+    }
+    BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && !showSettingsOverlay && channelsHaveFocus) {
+        runCatching { selectedGroupFocus.requestFocus() }
+    }
+    BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && !showSettingsOverlay && !channelsHaveFocus && groupsHaveFocus) {
+        runCatching { sideMenuFocus.requestFocus() }
+    }
+
+    val activeNavItem = when {
+        showSearchOverlay -> TvNavItem.SEARCH
+        showSettingsOverlay -> TvNavItem.SETTINGS
+        activeSection == HomeSection.MOVIES -> TvNavItem.MOVIES
+        activeSection == HomeSection.SERIES -> TvNavItem.SERIES
+        else -> TvNavItem.TV
+    }
+
+    Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = horizontalPad, vertical = verticalPad),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // Compact TV Top Bar
-        Row(
+        // Collapsible left side navigation rail (replaces top button bar)
+        TvSideMenu(
+            activeItem = activeNavItem,
+            vodAvailable = showHomeSections,
+            focusRequesterForActive = sideMenuFocus,
+            onExitToContent = {
+                if (showSearchOverlay) {
+                    showSearchOverlay = false
+                }
+                runCatching { selectedGroupFocus.requestFocus() }
+            },
+            onSelectItem = { navItem ->
+                when (navItem) {
+                    TvNavItem.SEARCH -> {
+                        showSettingsOverlay = false
+                        showSearchOverlay = true
+                    }
+                    TvNavItem.TV -> {
+                        showSearchOverlay = false
+                        showSettingsOverlay = false
+                        onSelectSection(HomeSection.LIVE)
+                    }
+                    TvNavItem.MOVIES -> {
+                        if (showHomeSections) {
+                            showSearchOverlay = false
+                            showSettingsOverlay = false
+                            onSelectSection(HomeSection.MOVIES)
+                        } else {
+                            showVodHint = true
+                        }
+                    }
+                    TvNavItem.SERIES -> {
+                        if (showHomeSections) {
+                            showSearchOverlay = false
+                            showSettingsOverlay = false
+                            onSelectSection(HomeSection.SERIES)
+                        } else {
+                            showVodHint = true
+                        }
+                    }
+                    TvNavItem.SETTINGS -> {
+                        showSearchOverlay = false
+                        showSettingsOverlay = true
+                    }
+                }
+            },
+        )
+
+        // Subtle vertical divider between rail and workspace
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
+
+        // Main Workspace
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.LiveTv,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
+            val previewEpg = remember(epgByChannelId, activePreviewChannel?.id, nowEpochMs) {
+                activePreviewChannel?.let { EpgNowNext.compute(epgByChannelId[it.id], nowEpochMs) }
             }
-            Column(modifier = Modifier.widthIn(min = 128.dp, max = 230.dp)) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top hero strip: Live preview + focused programme details
+                TvLiveTopHero(
+                    channel = activePreviewChannel,
+                    channelNumber = activePreviewChannel?.let { numberById[it.id] },
+                    epgNowNext = previewEpg,
+                    isFavorite = activePreviewChannel?.matchesFavorite(favoriteStreamUrls) == true,
+                    livePreviewEnabled = livePreviewEnabled,
+                    onWatchFullscreen = onChannelClick,
+                    onOpenEpgGrid = onOpenEpgGrid,
+                    modifier = Modifier.weight(if (livePreviewEnabled) 0.34f else 0.22f),
+                )
+
+                // Hairline separator
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant),
+                )
+
+                if (activeMoveTarget != null) {
+                    MoveModeBanner(
+                        target = activeMoveTarget,
+                        isTvDevice = isTvDevice,
+                        onConfirm = onConfirmMove,
+                        onCancel = onCancelMove,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+
+                // Bottom 2-column split: Groups + Channels
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(if (livePreviewEnabled) 0.66f else 0.78f),
                 ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                    )
-                    LiveOnAirPill(
-                        isPulsing = !livePreviewEnabled || activePreviewChannel != null,
-                    )
-                }
-                Text(
-                    text = "${stringResource(R.string.channels_count_format, loaded.channels.size)} • ${
-                        stringResource(R.string.groups_count_format, loaded.groups.size)
-                    }",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            ChannelSearchField(
-                searchQuery = searchQuery,
-                onSearchQueryChange = onSearchQueryChange,
-                modifier = Modifier.weight(1f),
-            )
-
-            IconButton(
-                onClick = onReload,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("reload_playlist_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = stringResource(R.string.reload_playlist),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            IconButton(
-                onClick = onOpenChangeUrlSheet,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("change_url_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Link,
-                    contentDescription = stringResource(R.string.tv_edit_url_button),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-
-            IconButton(
-                onClick = onOpenMultiView,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("multiview_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.GridView,
-                    contentDescription = stringResource(R.string.multiview_button_cd),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            IconButton(
-                onClick = onToggleLivePreview,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("toggle_preview_button"),
-            ) {
-                Icon(
-                    imageVector = if (livePreviewEnabled) {
-                        Icons.Rounded.Visibility
-                    } else {
-                        Icons.Rounded.VisibilityOff
-                    },
-                    contentDescription = stringResource(
-                        if (livePreviewEnabled) R.string.live_preview_hide else R.string.live_preview_show
-                    ),
-                    tint = if (livePreviewEnabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-
-            IconButton(
-                onClick = onOpenEpgDialog,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("epg_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.EventNote,
-                    contentDescription = stringResource(R.string.epg_button_cd),
-                    tint = if (epgByChannelId.isNotEmpty()) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                )
-            }
-
-            IconButton(
-                onClick = onOpenLayoutSettingsDialog,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("customize_layout_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = stringResource(R.string.layout_settings_button_cd),
-                    tint = if (hasCustomLayout || hiddenCount > 0) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                )
-            }
-
-            IconButton(
-                onClick = onOpenLanguageDialog,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("language_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Language,
-                    contentDescription = stringResource(R.string.language_button_cd),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-
-        if (showHomeSections) {
-            HomeSectionBar(
-                activeSection = activeSection,
-                onSelectSection = onSelectSection,
-                modifier = Modifier.padding(bottom = 10.dp),
-            )
-        }
-
-        if (activeMoveTarget != null) {
-            MoveModeBanner(
-                target = activeMoveTarget,
-                isTvDevice = isTvDevice,
-                onConfirm = onConfirmMove,
-                onCancel = onCancelMove,
-                modifier = Modifier.padding(bottom = 10.dp),
-            )
-        }
-
-        // Three-pane broadcast body: Groups left, Channels center, Live Preview right
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // Left pane: Groups
-            Surface(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(if (livePreviewEnabled) 0.24f else 0.30f)
-                    .widthIn(min = 176.dp, max = 260.dp),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Text(
-                        text = stringResource(R.string.tv_groups_heading),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
-                    LazyColumn(
-                        state = groupListState,
+                    // Groups Column
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .testTag("tv_groups_list"),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (favoriteCount > 0) {
-                            item(key = FAVORITES_GROUP_KEY) {
-                                TvGroupListItem(
-                                    title = stringResource(R.string.favorites_group),
-                                    count = favoriteCount,
-                                    isSelected = selectedGroup == FAVORITES_GROUP_KEY,
-                                    onClick = { onGroupSelected(FAVORITES_GROUP_KEY) },
-                                    isFavorites = true,
-                                )
-                            }
-                        }
-                        item(key = "__tv_all__") {
-                            TvGroupListItem(
-                                title = stringResource(R.string.tv_all_channels),
-                                count = loaded.channels.size,
-                                isSelected = selectedGroup == null,
-                                onClick = { onGroupSelected(null) },
-                            )
-                        }
-                        items(loaded.groups, key = { it.title }) { group ->
-                            val isMovingGroup = (activeMoveTarget as? MoveTarget.CategoryMove)?.groupTitle == group.title
-                            TvGroupListItem(
-                                title = displayGroupTitle(group.title),
-                                count = group.channels.size,
-                                isSelected = selectedGroup == group.title,
-                                onClick = { onGroupSelected(group.title) },
-                                focusRequester = if (isMovingGroup) moveCategoryRequester else null,
-                                onLongPressMenu = { onOpenCategoryMenu(group.title) },
-                                isMoving = isMovingGroup,
-                                onMoveUp = onMoveUp,
-                                onMoveDown = onMoveDown,
-                                onMoveToTop = onMoveToTop,
-                                onMoveToBottom = onMoveToBottom,
-                                onConfirmMove = onConfirmMove,
-                                onCancelMove = onCancelMove,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Middle pane: Channels
-            Surface(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(if (livePreviewEnabled) 0.42f else 0.70f),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.56f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .fillMaxHeight()
+                            .weight(0.27f)
+                            .widthIn(min = 170.dp, max = 250.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .onFocusChanged { groupsHaveFocus = it.hasFocus },
                     ) {
                         Text(
-                            text = selectedGroup?.let { displayGroupTitle(it) }
-                                ?: stringResource(R.string.tv_all_channels),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                textDirection = TextDirection.Content,
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = stringResource(R.string.channels_count_format, visibleChannels.size),
-                            style = MaterialTheme.typography.labelSmall,
+                            text = stringResource(R.string.tv_groups_heading),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         )
-                    }
-
-                    if (visibleChannels.isEmpty()) {
-                        EmptyFilterMatchesState(
-                            iconSize = 36.dp,
-                            outerPadding = 24.dp,
-                            onClearFilters = onClearFilters,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
                         LazyColumn(
-                            state = channelListState,
+                            state = groupListState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .testTag("channel_list"),
-                            contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
+                                .testTag("tv_groups_list"),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            items(
-                                items = visibleChannels,
-                                key = { it.id },
-                            ) { channel ->
-                                val isTarget = channel.id == lastFocusedChannelId
-                                val isMovingChannel = (activeMoveTarget as? MoveTarget.ChannelMove)?.channelId == channel.id
-                                val fromFavorites = selectedGroup == FAVORITES_GROUP_KEY
-                                ChannelRowCard(
-                                    channel = channel,
-                                    onClick = { onChannelClick(channel) },
+                            if (favoriteCount > 0) {
+                                item(key = FAVORITES_GROUP_KEY) {
+                                    TvLiveGroupRow(
+                                        title = stringResource(R.string.favorites_group),
+                                        count = favoriteCount,
+                                        isSelected = selectedGroup == FAVORITES_GROUP_KEY,
+                                        isFavorites = true,
+                                        focusRequester = if (selectedGroup == FAVORITES_GROUP_KEY) selectedGroupFocus else null,
+                                        onClick = { onGroupSelected(FAVORITES_GROUP_KEY) },
+                                        onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
+                                        onNavigateToChannels = {
+                                            runCatching { firstChannelRequester.requestFocus() }
+                                        },
+                                    )
+                                }
+                            }
+                            item(key = "__tv_all__") {
+                                TvLiveGroupRow(
+                                    title = stringResource(R.string.tv_all_channels),
+                                    count = loaded.channels.size,
+                                    isSelected = selectedGroup == null,
+                                    focusRequester = if (selectedGroup == null) selectedGroupFocus else null,
+                                    onClick = { onGroupSelected(null) },
+                                    onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
+                                    onNavigateToChannels = {
+                                        runCatching { firstChannelRequester.requestFocus() }
+                                    },
+                                )
+                            }
+                            items(loaded.groups, key = { it.title }) { group ->
+                                val isMovingGroup = (activeMoveTarget as? MoveTarget.CategoryMove)?.groupTitle == group.title
+                                TvLiveGroupRow(
+                                    title = displayGroupTitle(group.title),
+                                    count = group.channels.size,
+                                    isSelected = selectedGroup == group.title,
+                                    isMoving = isMovingGroup,
                                     focusRequester = when {
-                                        isMovingChannel -> moveChannelRequester
-                                        isTarget -> targetChannelRequester
-                                        lastFocusedChannelId == null &&
-                                            channel.id == visibleChannels.firstOrNull()?.id -> targetChannelRequester
+                                        isMovingGroup -> moveCategoryRequester
+                                        selectedGroup == group.title -> selectedGroupFocus
                                         else -> null
                                     },
-                                    isLastWatched = isTarget,
-                                    isPreviewing = livePreviewEnabled && channel.id == activePreviewChannel?.id,
-                                    isFavorite = channel.matchesFavorite(favoriteStreamUrls),
-                                    onToggleFavorite = { onToggleFavorite(channel) },
-                                    onFocusChannel = {
-                                        if (livePreviewEnabled) {
-                                            pendingPreviewChannelId = channel.id
-                                        }
-                                    },
-                                    onLongPressMenu = { onOpenChannelMenu(channel, fromFavorites) },
-                                    isMoving = isMovingChannel,
-                                    isTvDevice = isTvDevice,
+                                    onClick = { onGroupSelected(group.title) },
+                                    onLongPressMenu = { onOpenCategoryMenu(group.title) },
                                     onMoveUp = onMoveUp,
                                     onMoveDown = onMoveDown,
                                     onMoveToTop = onMoveToTop,
                                     onMoveToBottom = onMoveToBottom,
                                     onConfirmMove = onConfirmMove,
                                     onCancelMove = onCancelMove,
-                                    epgNowNext = remember(epgByChannelId, channel.id, nowEpochMs) {
-                                        EpgNowNext.compute(epgByChannelId[channel.id], nowEpochMs)
+                                    onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
+                                    onNavigateToChannels = {
+                                        runCatching { firstChannelRequester.requestFocus() }
                                     },
                                 )
+                            }
+                        }
+                    }
+
+                    // Hairline separator between groups and channels
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(1.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant),
+                    )
+
+                    // Channels Column
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(0.73f)
+                            .background(MaterialTheme.colorScheme.background)
+                            .onFocusChanged { channelsHaveFocus = it.hasFocus },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = selectedGroup?.let { displayGroupTitle(it) }
+                                    ?: stringResource(R.string.tv_all_channels),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textDirection = TextDirection.Content,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = stringResource(R.string.channels_count_format, visibleChannels.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        if (visibleChannels.isEmpty()) {
+                            EmptyFilterMatchesState(
+                                iconSize = 36.dp,
+                                outerPadding = 24.dp,
+                                onClearFilters = onClearFilters,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            LazyColumn(
+                                state = channelListState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .testTag("channel_list"),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                itemsIndexed(
+                                    items = visibleChannels,
+                                    key = { _, ch -> ch.id },
+                                ) { index, channel ->
+                                    val isTarget = channel.id == lastFocusedChannelId
+                                    val isMovingChannel = (activeMoveTarget as? MoveTarget.ChannelMove)?.channelId == channel.id
+                                    val fromFavorites = selectedGroup == FAVORITES_GROUP_KEY
+                                    val requester = when {
+                                        isMovingChannel -> moveChannelRequester
+                                        isTarget -> targetChannelRequester
+                                        index == 0 -> firstChannelRequester
+                                        else -> null
+                                    }
+                                    TvLiveChannelRow(
+                                        channelNumber = index + 1,
+                                        channel = channel,
+                                        epgNowNext = remember(epgByChannelId, channel.id, nowEpochMs) {
+                                            EpgNowNext.compute(epgByChannelId[channel.id], nowEpochMs)
+                                        },
+                                        isFavorite = channel.matchesFavorite(favoriteStreamUrls),
+                                        isLastWatched = isTarget,
+                                        isMoving = isMovingChannel,
+                                        focusRequester = requester,
+                                        onClick = { onChannelClick(channel) },
+                                        onFocusChannel = { pendingPreviewChannelId = channel.id },
+                                        onLongPressMenu = { onOpenChannelMenu(channel, fromFavorites) },
+                                        onMoveUp = onMoveUp,
+                                        onMoveDown = onMoveDown,
+                                        onMoveToTop = onMoveToTop,
+                                        onMoveToBottom = onMoveToBottom,
+                                        onConfirmMove = onConfirmMove,
+                                        onCancelMove = onCancelMove,
+                                        onNavigateToGroups = {
+                                            runCatching { selectedGroupFocus.requestFocus() }
+                                        },
+                                        onNavigateToEpgGrid = onOpenEpgGrid,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Right pane: Embedded Live Video Preview
-            if (livePreviewEnabled) {
-                val previewEpg = remember(epgByChannelId, activePreviewChannel?.id, nowEpochMs) {
-                    activePreviewChannel?.let { EpgNowNext.compute(epgByChannelId[it.id], nowEpochMs) }
-                }
-                LivePreviewPane(
-                    channel = activePreviewChannel,
-                    epgNowNext = previewEpg,
-                    isFavorite = activePreviewChannel?.matchesFavorite(favoriteStreamUrls) == true,
-                    isCompactPhone = false,
-                    onWatchFullscreen = onChannelClick,
-                    onDisablePreview = onToggleLivePreview,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .weight(0.34f)
-                        .widthIn(min = 250.dp, max = 390.dp),
+            // Search Overlay (triggered from Side Menu)
+            if (showSearchOverlay) {
+                TvSearchOverlay(
+                    channels = loaded.channels,
+                    epgByChannelId = epgByChannelId,
+                    favoriteStreamUrls = favoriteStreamUrls,
+                    nowEpochMs = nowEpochMs,
+                    initialQuery = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    onSelectChannel = { ch ->
+                        showSearchOverlay = false
+                        onChannelClick(ch)
+                    },
+                    onDismiss = {
+                        showSearchOverlay = false
+                        runCatching { sideMenuFocus.requestFocus() }
+                    },
                 )
             }
+
+            // Subtle banner when user selects Movies/Series without an Xtream account
+            if (showVodHint) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(
+                        text = stringResource(R.string.tv_vod_requires_xtream),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
+    }
+
+    if (showSettingsOverlay) {
+        TvSettingsOverlay(
+            livePreviewEnabled = livePreviewEnabled,
+            channelMergeMode = channelMergeMode,
+            hiddenCount = hiddenCount,
+            canOpenMultiView = loaded.channels.size >= 2,
+            canOpenEpgGrid = loaded.channels.isNotEmpty(),
+            onOpenEpgGrid = onOpenEpgGrid,
+            onOpenEpgSources = onOpenEpgDialog,
+            onOpenLayoutAndMergeSettings = onOpenLayoutSettingsDialog,
+            onToggleLivePreview = onToggleLivePreview,
+            onOpenMultiView = onOpenMultiView,
+            onReloadPlaylist = onReload,
+            onOpenChangeSource = onOpenChangeUrlSheet,
+            onOpenBufferSettings = onOpenBufferSettings,
+            onOpenLanguageDialog = onOpenLanguageDialog,
+            onDismiss = {
+                showSettingsOverlay = false
+                runCatching { sideMenuFocus.requestFocus() }
+            },
+        )
     }
 }

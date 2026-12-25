@@ -23,6 +23,7 @@ import com.example.model.PlaylistUiState
 import com.example.model.VodContentType
 import com.example.model.VodPlaybackRequest
 import com.example.model.VodProgressEntry
+import com.example.ui.player.BufferSettingsDialog
 import com.example.ui.player.CatchupDialog
 import com.example.ui.player.MpvPlayerScreen
 import com.example.ui.player.MultiViewScreen
@@ -31,6 +32,7 @@ import com.example.ui.playlist.ChangePlaylistUrlOverlay
 import com.example.ui.playlist.LanguagePickerDialog
 import com.example.ui.playlist.PlaylistScreen
 import com.example.ui.playlist.rememberIsTvDevice
+import com.example.ui.tv.TvEpgGridScreen
 import com.example.ui.vod.MovieDetailsScreen
 import com.example.ui.vod.SeriesDetailsScreen
 import com.example.ui.vod.VodLibraryScreen
@@ -57,6 +59,8 @@ fun MyIptvApp(
         mutableStateOf(BufferMode.fromStorage(enginePrefs.getString("buffer_mode", null)))
     }
     var showMultiView by remember { mutableStateOf(false) }
+    var showEpgGrid by remember { mutableStateOf(false) }
+    var showTvBufferDialog by remember { mutableStateOf(false) }
     var catchupDialogChannel by remember { mutableStateOf<Channel?>(null) }
     var activeCatchupPlayback by remember { mutableStateOf<VodPlaybackRequest?>(null) }
     fun selectMpv(value: Boolean) {
@@ -185,6 +189,14 @@ fun MyIptvApp(
         } else {
             null
         }
+        val epgGridOpener: (() -> Unit)? = if (loadedChannels.isNotEmpty()) {
+            {
+                showEpgGrid = true
+                viewModel.closePlayer()
+            }
+        } else {
+            null
+        }
         key(bufferMode) {
             if (useMpv) {
                 MpvPlayerScreen(
@@ -200,6 +212,13 @@ fun MyIptvApp(
                     onOpenMultiView = multiViewOpener,
                     onOpenCatchup = catchupOpener,
                     onSelectQualityVariant = viewModel::switchActiveChannelQuality,
+                    channels = loadedChannels,
+                    epgByChannelId = state.epgByChannelId,
+                    nowEpochMs = nowEpochMs,
+                    favoriteStreamUrls = state.favoriteStreamUrls,
+                    onSelectChannel = viewModel::openChannel,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onOpenEpgGrid = epgGridOpener,
                 )
             } else PlayerScreen(
                 channel = activeChannel,
@@ -214,6 +233,13 @@ fun MyIptvApp(
                 onOpenMultiView = multiViewOpener,
                 onOpenCatchup = catchupOpener,
                 onSelectQualityVariant = viewModel::switchActiveChannelQuality,
+                channels = loadedChannels,
+                epgByChannelId = state.epgByChannelId,
+                nowEpochMs = nowEpochMs,
+                favoriteStreamUrls = state.favoriteStreamUrls,
+                onSelectChannel = viewModel::openChannel,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onOpenEpgGrid = epgGridOpener,
             )
         }
         val dialogCh = catchupDialogChannel
@@ -238,6 +264,16 @@ fun MyIptvApp(
                 onDismiss = { catchupDialogChannel = null },
             )
         }
+    } else if (showEpgGrid && loadedChannels.isNotEmpty()) {
+        TvEpgGridScreen(
+            channels = loadedChannels,
+            epgByChannelId = state.epgByChannelId,
+            favoriteStreamUrls = state.favoriteStreamUrls,
+            nowEpochMs = nowEpochMs,
+            initialChannelId = state.lastFocusedChannelId,
+            onPlayChannel = { ch -> viewModel.openChannel(ch) },
+            onBack = { showEpgGrid = false },
+        )
     } else if (isXtreamLoaded && vodState.activeSection != HomeSection.LIVE) {
         val selectedMovie = vodState.selectedMovie
         val selectedSeries = vodState.selectedSeries
@@ -300,6 +336,18 @@ fun MyIptvApp(
                 onMovieClick = vodViewModel::openMovieDetails,
                 onSeriesClick = vodViewModel::openSeriesDetails,
                 onResumeEntry = vodViewModel::resumeFromContinueWatching,
+                onOpenBufferSettings = { showTvBufferDialog = true },
+            )
+        }
+
+        if (showTvBufferDialog) {
+            BufferSettingsDialog(
+                selectedMode = bufferMode,
+                onSelectMode = { mode ->
+                    selectBufferMode(mode)
+                    showTvBufferDialog = false
+                },
+                onDismiss = { showTvBufferDialog = false },
             )
         }
 
@@ -409,9 +457,25 @@ fun MyIptvApp(
             onSelectChannelMergeMode = viewModel::setChannelMergeMode,
             onSelectManualQuality = viewModel::selectQualityAndPlay,
             onDismissManualQualityDialog = viewModel::dismissManualQualityDialog,
+            onOpenEpgGrid = {
+                if (loadedChannels.isNotEmpty()) {
+                    showEpgGrid = true
+                }
+            },
+            onOpenBufferSettings = { showTvBufferDialog = true },
             onResetPlaylistLayout = viewModel::resetPlaylistLayout,
             onChannelFocusRestored = viewModel::onChannelFocusRestored,
         )
+        if (showTvBufferDialog) {
+            BufferSettingsDialog(
+                selectedMode = bufferMode,
+                onSelectMode = { mode ->
+                    selectBufferMode(mode)
+                    showTvBufferDialog = false
+                },
+                onDismiss = { showTvBufferDialog = false },
+            )
+        }
     }
 }
 

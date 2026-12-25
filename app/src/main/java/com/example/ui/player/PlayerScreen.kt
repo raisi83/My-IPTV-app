@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,9 +55,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -73,13 +76,21 @@ import com.example.model.BufferMode
 import com.example.model.Channel
 import com.example.model.ChannelQualityVariant
 import com.example.model.EpgNowNext
+import com.example.model.EpgProgramme
 import com.example.model.PlaybackStatus
 import com.example.model.VideoResizeMode
 import com.example.model.activeQualityLabel
+import com.example.model.matchesFavorite
 import com.example.player.PlayerController
 import com.example.ui.playlist.ChannelQualityDialog
+import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.rememberIsTvDevice
+import com.example.ui.tv.TvPlayerBottomInfoBar
+import com.example.ui.tv.TvPlayerChannelDrawer
+import com.example.ui.tv.TvPlayerOptionsDialog
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -96,6 +107,13 @@ fun PlayerScreen(
     onOpenMultiView: (() -> Unit)? = null,
     onOpenCatchup: (() -> Unit)? = null,
     onSelectQualityVariant: (ChannelQualityVariant) -> Unit = {},
+    channels: List<Channel> = emptyList(),
+    epgByChannelId: Map<String, List<EpgProgramme>> = emptyMap(),
+    nowEpochMs: Long = 0L,
+    favoriteStreamUrls: Set<String> = emptySet(),
+    onSelectChannel: ((Channel) -> Unit)? = null,
+    onToggleFavorite: ((Channel) -> Unit)? = null,
+    onOpenEpgGrid: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -119,6 +137,8 @@ fun PlayerScreen(
     var showBufferDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
+    var showChannelDrawer by remember { mutableStateOf(false) }
+    var showOptionsDialog by remember { mutableStateOf(false) }
     var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSeconds by remember { mutableLongStateOf(0L) }
     var gestureHud by remember { mutableStateOf<GestureHudState?>(null) }
@@ -129,10 +149,22 @@ fun PlayerScreen(
     val playPauseFocusRequester = remember { FocusRequester() }
     val errorRetryFocusRequester = remember { FocusRequester() }
     var rootIsDirectlyFocused by remember { mutableStateOf(false) }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val openDrawerKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+    val scope = rememberCoroutineScope()
+    var okLongPressJob by remember { mutableStateOf<Job?>(null) }
+    var okLongPressFired by remember { mutableStateOf(false) }
+    val channelNumber = remember(channels, channel.id) {
+        val idx = channels.indexOfFirst { it.id == channel.id }
+        if (idx >= 0) idx + 1 else null
+    }
 
     DisposableEffect(pipState) {
         pipState.isVideoActive = true
-        onDispose { pipState.isVideoActive = false }
+        onDispose {
+            okLongPressJob?.cancel()
+            pipState.isVideoActive = false
+        }
     }
 
     LaunchedEffect(sleepRemainingSeconds) {
@@ -147,10 +179,22 @@ fun PlayerScreen(
         }
     }
 
-    // Keep back gesture / button cleanly releasing the player and returning to the list
+    // Keep back gesture / button stepping cleanly one level up on TV, or returning on phone
     BackHandler {
-        controller.release()
-        onBack()
+        when {
+            showOptionsDialog -> { showOptionsDialog = false; interactionTick++ }
+            showBufferDialog -> { showBufferDialog = false; interactionTick++ }
+            showQualityDialog -> { showQualityDialog = false; interactionTick++ }
+            showSleepDialog -> { showSleepDialog = false; interactionTick++ }
+            showChannelDrawer -> { showChannelDrawer = false; interactionTick++ }
+            isTvDevice && controlsVisible && playbackStatus is PlaybackStatus.Playing -> {
+                controlsVisible = false
+            }
+            else -> {
+                controller.release()
+                onBack()
+            }
+        }
     }
 
     // Immersive fullscreen system bars + keep screen on while playing
@@ -210,11 +254,11 @@ fun PlayerScreen(
     }
 
     // Ensure the player container holds remote focus when controls hide or player opens
-    LaunchedEffect(controlsVisible, playbackStatus is PlaybackStatus.Error) {
+    LaunchedEffect(controlsVisible, showChannelDrawer, showOptionsDialog, playbackStatus is PlaybackStatus.Error) {
         if (playbackStatus is PlaybackStatus.Error) {
             delay(80L)
             runCatching { errorRetryFocusRequester.requestFocus() }
-        } else if (!controlsVisible) {
+        } else if (!controlsVisible && !showChannelDrawer && !showOptionsDialog) {
             runCatching { rootFocusRequester.requestFocus() }
         }
     }
@@ -225,9 +269,26 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls while playing smoothly
-    LaunchedEffect(controlsVisible, showBufferDialog, showQualityDialog, showSleepDialog, playbackStatus, interactionTick) {
-        if (controlsVisible && !showBufferDialog && !showQualityDialog && !showSleepDialog && playbackStatus is PlaybackStatus.Playing) {
-            delay(4_000L)
+    LaunchedEffect(
+        controlsVisible,
+        showBufferDialog,
+        showQualityDialog,
+        showSleepDialog,
+        showChannelDrawer,
+        showOptionsDialog,
+        playbackStatus,
+        interactionTick,
+    ) {
+        if (
+            controlsVisible &&
+            !showBufferDialog &&
+            !showQualityDialog &&
+            !showSleepDialog &&
+            !showChannelDrawer &&
+            !showOptionsDialog &&
+            playbackStatus is PlaybackStatus.Playing
+        ) {
+            delay(4_500L)
             controlsVisible = false
         }
     }
@@ -250,23 +311,80 @@ fun PlayerScreen(
                 rootIsDirectlyFocused = focusState.isFocused
             }
             .onPreviewKeyEvent { keyEvent ->
+                val isOkKey = keyEvent.key == Key.DirectionCenter ||
+                    keyEvent.key == Key.Enter ||
+                    keyEvent.key == Key.NumPadEnter
+
+                if (isTvDevice && isOkKey && !showChannelDrawer && !showOptionsDialog && errorState == null &&
+                    (!controlsVisible || rootIsDirectlyFocused)
+                ) {
+                    if (keyEvent.type == KeyEventType.KeyDown) {
+                        val repeat = keyEvent.nativeKeyEvent.repeatCount
+                        if (repeat == 0) {
+                            okLongPressFired = false
+                            okLongPressJob?.cancel()
+                            okLongPressJob = scope.launch {
+                                delay(550L)
+                                okLongPressFired = true
+                                showOptionsDialog = true
+                                interactionTick++
+                            }
+                        } else if (!okLongPressFired) {
+                            okLongPressJob?.cancel()
+                            okLongPressFired = true
+                            showOptionsDialog = true
+                            interactionTick++
+                        }
+                        return@onPreviewKeyEvent true
+                    } else if (keyEvent.type == KeyEventType.KeyUp) {
+                        okLongPressJob?.cancel()
+                        okLongPressJob = null
+                        if (!okLongPressFired) {
+                            controlsVisible = true
+                            interactionTick++
+                            scope.launch {
+                                delay(60L)
+                                runCatching { playPauseFocusRequester.requestFocus() }
+                            }
+                        }
+                        okLongPressFired = false
+                        return@onPreviewKeyEvent true
+                    }
+                }
+
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 
                 when (keyEvent.key) {
-                    Key.ChannelUp -> if (canZapChannels) {
+                    Key.ChannelUp -> if (canZapChannels && !showChannelDrawer) {
                         controlsVisible = true; interactionTick++; onNextChannel(); true
                     } else false
 
-                    Key.ChannelDown -> if (canZapChannels) {
+                    Key.ChannelDown -> if (canZapChannels && !showChannelDrawer) {
                         controlsVisible = true; interactionTick++; onPreviousChannel(); true
                     } else false
 
-                    Key.DirectionUp -> if (canZapChannels && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
+                    Key.DirectionUp -> if (canZapChannels && !showChannelDrawer && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
                         controlsVisible = true; interactionTick++; onPreviousChannel(); true
                     } else false
 
-                    Key.DirectionDown -> if (canZapChannels && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
+                    Key.DirectionDown -> if (canZapChannels && !showChannelDrawer && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
                         controlsVisible = true; interactionTick++; onNextChannel(); true
+                    } else false
+
+                    openDrawerKey -> if (
+                        isTvDevice &&
+                        !showChannelDrawer &&
+                        channels.isNotEmpty() &&
+                        onSelectChannel != null &&
+                        errorState == null &&
+                        (!controlsVisible || rootIsDirectlyFocused)
+                    ) {
+                        showChannelDrawer = true
+                        controlsVisible = false
+                        interactionTick++
+                        true
+                    } else if (errorState == null && controlsVisible && rootIsDirectlyFocused) {
+                        interactionTick++; runCatching { playPauseFocusRequester.requestFocus() }; true
                     } else false
 
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {
@@ -409,80 +527,184 @@ fun PlayerScreen(
             }
         }
 
-        // Interactive Controls Overlay
-        AnimatedVisibility(
-            visible = showOverlay && errorState == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            PlayerControlsOverlay(
-                channel = channel,
-                onUseMpv = onUseMpv,
-                bufferMode = bufferMode,
-                onOpenBufferDialog = {
-                    interactionTick++
-                    showBufferDialog = true
-                },
-                sleepRemainingSeconds = sleepRemainingSeconds,
-                onOpenSleepTimer = {
-                    interactionTick++
-                    showSleepDialog = true
-                },
-                showPipButton = showPipButton,
-                onEnterPip = { enterPlayerPip(activity) },
-                onOpenMultiView = onOpenMultiView,
-                onOpenCatchup = onOpenCatchup,
-                activeQualityLabel = if (channel.qualityVariants.size >= 2) channel.activeQualityLabel() else null,
-                onOpenQualityDialog = if (channel.qualityVariants.size >= 2) {
-                    {
+        // Interactive Controls Overlay (TV uses flat bottom info bar; Phone stays untouched)
+        if (isTvDevice) {
+            AnimatedVisibility(
+                visible = showOverlay && !showChannelDrawer && errorState == null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                TvPlayerBottomInfoBar(
+                    channel = channel,
+                    channelNumber = channelNumber,
+                    epgNowNext = epgNowNext,
+                    isPlaying = playbackStatus is PlaybackStatus.Playing || playbackStatus is PlaybackStatus.Buffering,
+                    isMuted = isMuted,
+                    videoResolution = videoResolution,
+                    activeQualityLabel = if (channel.qualityVariants.size >= 2) channel.activeQualityLabel() else null,
+                    bufferMode = bufferMode,
+                    sleepRemainingSeconds = sleepRemainingSeconds,
+                    canOpenChannelList = channels.isNotEmpty() && onSelectChannel != null,
+                    primaryFocusRequester = playPauseFocusRequester,
+                    onOpenChannelList = {
+                        controlsVisible = false
+                        showChannelDrawer = true
                         interactionTick++
-                        showQualityDialog = true
-                    }
-                } else {
-                    null
-                },
-                epgNowNext = epgNowNext,
-                playbackStatus = playbackStatus,
-                isMuted = isMuted,
-                videoResolution = videoResolution,
-                resizeMode = resizeMode,
-                isTvDevice = isTvDevice,
-                canZapChannels = canZapChannels,
-                playPauseFocusRequester = playPauseFocusRequester,
-                onBack = {
-                    controller.release()
-                    onBack()
-                },
-                onToggleMute = {
-                    interactionTick++
-                    controller.toggleMute()
-                },
-                onCycleResizeMode = {
-                    interactionTick++
-                    resizeMode = resizeMode.next()
-                },
-                onToggleOrientation = {
-                    interactionTick++
-                    activity?.requestedOrientation = if (isLandscape) {
-                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    },
+                    onOpenEpgGrid = onOpenEpgGrid,
+                    onOpenOptions = {
+                        showOptionsDialog = true
+                        interactionTick++
+                    },
+                    onOpenQuality = if (channel.qualityVariants.size >= 2) {
+                        { showQualityDialog = true; interactionTick++ }
+                    } else null,
+                    onOpenCatchup = onOpenCatchup,
+                    onOpenMultiView = onOpenMultiView,
+                    onTogglePlayPause = {
+                        interactionTick++
+                        controller.togglePlayPause()
+                    },
+                    onToggleMute = {
+                        interactionTick++
+                        controller.toggleMute()
+                    },
+                )
+            }
+
+            if (showChannelDrawer && channels.isNotEmpty() && onSelectChannel != null) {
+                TvPlayerChannelDrawer(
+                    channels = channels,
+                    currentChannelId = channel.id,
+                    epgByChannelId = epgByChannelId,
+                    favoriteStreamUrls = favoriteStreamUrls,
+                    nowEpochMs = nowEpochMs,
+                    onSelectChannel = { ch ->
+                        showChannelDrawer = false
+                        controlsVisible = true
+                        interactionTick++
+                        onSelectChannel(ch)
+                    },
+                    onDismiss = {
+                        showChannelDrawer = false
+                        interactionTick++
+                    },
+                )
+            }
+
+            if (showOptionsDialog) {
+                val isFav = channel.matchesFavorite(favoriteStreamUrls)
+                TvPlayerOptionsDialog(
+                    channelName = displayChannelName(channel),
+                    isFavorite = isFav,
+                    onToggleFavorite = onToggleFavorite?.let { cb -> { cb(channel) } },
+                    activeQualityLabel = if (channel.qualityVariants.size >= 2) channel.activeQualityLabel() else null,
+                    onOpenQuality = if (channel.qualityVariants.size >= 2) {
+                        { showQualityDialog = true; interactionTick++ }
+                    } else null,
+                    onOpenEpgGrid = onOpenEpgGrid,
+                    onOpenCatchup = onOpenCatchup,
+                    onOpenMultiView = onOpenMultiView,
+                    bufferMode = bufferMode,
+                    onOpenBuffer = { showBufferDialog = true; interactionTick++ },
+                    sleepRemainingSeconds = sleepRemainingSeconds,
+                    onOpenSleep = { showSleepDialog = true; interactionTick++ },
+                    resizeMode = resizeMode,
+                    onCycleResizeMode = {
+                        resizeMode = resizeMode.next()
+                        interactionTick++
+                    },
+                    isMuted = isMuted,
+                    onToggleMute = {
+                        controller.toggleMute()
+                        interactionTick++
+                    },
+                    switchEngineLabel = stringResource(R.string.player_use_mpv),
+                    onSwitchEngine = onUseMpv,
+                    showPipButton = showPipButton,
+                    onEnterPip = { enterPlayerPip(activity) },
+                    onDismiss = {
+                        showOptionsDialog = false
+                        interactionTick++
+                    },
+                )
+            }
+        } else {
+            AnimatedVisibility(
+                visible = showOverlay && errorState == null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                PlayerControlsOverlay(
+                    channel = channel,
+                    onUseMpv = onUseMpv,
+                    bufferMode = bufferMode,
+                    onOpenBufferDialog = {
+                        interactionTick++
+                        showBufferDialog = true
+                    },
+                    sleepRemainingSeconds = sleepRemainingSeconds,
+                    onOpenSleepTimer = {
+                        interactionTick++
+                        showSleepDialog = true
+                    },
+                    showPipButton = showPipButton,
+                    onEnterPip = { enterPlayerPip(activity) },
+                    onOpenMultiView = onOpenMultiView,
+                    onOpenCatchup = onOpenCatchup,
+                    activeQualityLabel = if (channel.qualityVariants.size >= 2) channel.activeQualityLabel() else null,
+                    onOpenQualityDialog = if (channel.qualityVariants.size >= 2) {
+                        {
+                            interactionTick++
+                            showQualityDialog = true
+                        }
                     } else {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    }
-                },
-                onPreviousChannel = {
-                    interactionTick++
-                    onPreviousChannel()
-                },
-                onTogglePlayPause = {
-                    interactionTick++
-                    controller.togglePlayPause()
-                },
-                onNextChannel = {
-                    interactionTick++
-                    onNextChannel()
-                },
-            )
+                        null
+                    },
+                    epgNowNext = epgNowNext,
+                    playbackStatus = playbackStatus,
+                    isMuted = isMuted,
+                    videoResolution = videoResolution,
+                    resizeMode = resizeMode,
+                    isTvDevice = isTvDevice,
+                    canZapChannels = canZapChannels,
+                    playPauseFocusRequester = playPauseFocusRequester,
+                    onBack = {
+                        controller.release()
+                        onBack()
+                    },
+                    onToggleMute = {
+                        interactionTick++
+                        controller.toggleMute()
+                    },
+                    onCycleResizeMode = {
+                        interactionTick++
+                        resizeMode = resizeMode.next()
+                    },
+                    onToggleOrientation = {
+                        interactionTick++
+                        activity?.requestedOrientation = if (isLandscape) {
+                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }
+                    },
+                    onPreviousChannel = {
+                        interactionTick++
+                        onPreviousChannel()
+                    },
+                    onTogglePlayPause = {
+                        interactionTick++
+                        controller.togglePlayPause()
+                    },
+                    onNextChannel = {
+                        interactionTick++
+                        onNextChannel()
+                    },
+                )
+            }
         }
 
         if (showBufferDialog) {
