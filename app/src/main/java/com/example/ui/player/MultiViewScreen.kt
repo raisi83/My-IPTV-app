@@ -128,7 +128,13 @@ fun MultiViewScreen(
 
     // Create 4 lightweight controllers lazily managed strictly inside this screen
     val controllers = remember(context) {
-        List(4) { PlayerController(context.applicationContext, bufferMode = BufferMode.LOW) }
+        List(4) {
+            PlayerController(
+                context.applicationContext,
+                bufferMode = BufferMode.LOW,
+                audioFocusFollowsMute = true,
+            )
+        }
     }
 
     BackHandler(onBack = onBack)
@@ -176,9 +182,11 @@ fun MultiViewScreen(
         if (activeAudioIndex >= paneCount) {
             activeAudioIndex = 0
         }
+        // Mute the other panes first so only one player asks for audio focus at a time.
         for (i in 0 until 4) {
-            controllers[i].setMuted(allMuted || i != activeAudioIndex)
+            if (allMuted || i != activeAudioIndex) controllers[i].setMuted(true)
         }
+        if (!allMuted) controllers[activeAudioIndex].setMuted(false)
     }
 
     // Release hidden slots when reducing paneCount

@@ -43,6 +43,8 @@ import java.net.UnknownHostException
 class PlayerController(
     private val context: Context,
     private val bufferMode: BufferMode = BufferMode.NORMAL,
+    /** For preview and multi-view panes: only an unmuted player may hold audio focus. */
+    private val audioFocusFollowsMute: Boolean = false,
 ) {
     private val _playbackStatus = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
     val playbackStatus: StateFlow<PlaybackStatus> = _playbackStatus.asStateFlow()
@@ -60,6 +62,14 @@ class PlayerController(
     private var currentChannel: Channel? = null
     private var currentVodUrl: String? = null
     private var currentVodStartMs: Long = 0L
+
+    private val audioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
+
+    private val handlesAudioFocus: Boolean
+        get() = !audioFocusFollowsMute || !_isMuted.value
 
     private val dataSourceFactory by lazy {
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(HttpClientProvider.client)
@@ -109,6 +119,14 @@ class PlayerController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // A live HLS stream moved past our position: jump back to the live edge.
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                _exoPlayer?.let { player ->
+                    player.seekToDefaultPosition()
+                    player.prepare()
+                    return
+                }
+            }
             _playbackStatus.value = PlaybackStatus.Error(mapPlaybackError(error))
         }
     }
@@ -283,7 +301,11 @@ class PlayerController(
 
     fun setMuted(muted: Boolean) {
         _isMuted.value = muted
-        _exoPlayer?.volume = if (muted) 0f else 1f
+        val player = _exoPlayer ?: return
+        player.volume = if (muted) 0f else 1f
+        if (audioFocusFollowsMute) {
+            player.setAudioAttributes(audioAttributes, handlesAudioFocus)
+        }
     }
 
     fun pauseForBackground() {
@@ -293,11 +315,6 @@ class PlayerController(
     fun ensurePlayer(): ExoPlayer {
         val existing = _exoPlayer
         if (existing != null) return existing
-
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
 
         val loadControl = when (bufferMode) {
             BufferMode.LOW -> DefaultLoadControl.Builder()
@@ -323,7 +340,7 @@ class PlayerController(
 
         return ExoPlayer.Builder(context)
             .setMediaSourceFactory(defaultMediaSourceFactory)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handlesAudioFocus)
             .setHandleAudioBecomingNoisy(true)
             .setLoadControl(loadControl)
             .build()

@@ -150,7 +150,11 @@ fun LivePreviewPane(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val controller = remember(context) {
-        PlayerController(context.applicationContext, bufferMode = BufferMode.LOW).apply {
+        PlayerController(
+            context.applicationContext,
+            bufferMode = BufferMode.LOW,
+            audioFocusFollowsMute = true,
+        ).apply {
             setMuted(true)
         }
     }
