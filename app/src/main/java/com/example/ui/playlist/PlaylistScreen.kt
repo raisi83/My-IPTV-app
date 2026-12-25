@@ -106,6 +106,8 @@ fun PlaylistScreen(
     onDismissManualQualityDialog: () -> Unit = {},
     onOpenEpgGrid: () -> Unit = {},
     onOpenBufferSettings: () -> Unit = {},
+    onOpenAppearance: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     onResetPlaylistLayout: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
@@ -377,6 +379,8 @@ fun PlaylistScreen(
                             onOpenEpgDialog = onOpenEpgDialog,
                             onOpenEpgGrid = onOpenEpgGrid,
                             onOpenBufferSettings = onOpenBufferSettings,
+                            onOpenAppearance = onOpenAppearance,
+                            onOpenAbout = onOpenAbout,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                             onOpenLanguageDialog = onOpenLanguageDialog,
                             onOpenLayoutSettingsDialog = onOpenLayoutSettingsDialog,
