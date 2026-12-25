@@ -15,8 +15,16 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Create debug key
-        run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
+      - name: Restore signing key
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Add the DEBUG_KEYSTORE_BASE64 repository secret."
+            exit 1
+          fi
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
       - name: Build
         run: bash gradlew assembleDebug
