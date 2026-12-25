@@ -7,7 +7,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.model.AppLanguage
 import com.example.model.Channel
-import com.example.model.ChannelGroup
 import com.example.model.ChannelMergeMode
 import com.example.model.ChannelQualityVariant
 import com.example.model.ChannelSortMode
@@ -15,9 +14,7 @@ import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.GroupSortMode
 import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
-import com.example.model.MoveTarget
 import com.example.model.PlaylistErrorKind
-import com.example.model.PlaylistLayout
 import com.example.model.PlaylistLoadResult
 import com.example.model.PlaylistUiState
 import com.example.model.XtreamAuthErrorKind
@@ -26,7 +23,6 @@ import com.example.model.matchesFavorite
 import com.example.model.withSelectedVariant
 import com.example.network.PlaylistRepository
 import com.example.network.XtreamApiClient
-import com.example.parser.ChannelMerger
 import com.example.parser.M3uParser
 import com.example.storage.LocaleHelper
 import com.example.storage.PlaylistLayoutStore
@@ -63,14 +59,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
+    private val layoutController = ChannelLayoutController(
+        layoutStore = layoutStore,
+        scope = viewModelScope,
+        hashOf = preferences::favoriteKey,
+        readState = { _uiState.value },
+        updateState = { transform -> _uiState.update(transform) },
+        saveMergeMode = preferences::saveChannelMergeMode,
+    )
+
     private val _activeXtreamCredentials = MutableStateFlow<XtreamCredentials?>(null)
     val activeXtreamCredentials: StateFlow<XtreamCredentials?> = _activeXtreamCredentials.asStateFlow()
 
     private var loadJob: Job? = null
-    private var currentPlaylistKey: String? = null
-    private var rawChannels: List<Channel> = emptyList()
-    private var currentLayout: PlaylistLayout = PlaylistLayout()
-    private var moveOriginalLayout: PlaylistLayout? = null
 
     init {
         viewModelScope.launch {
@@ -278,24 +279,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (val result = repository.fetchAndParsePlaylist(rawUrl)) {
                 is PlaylistLoadResult.Success -> {
                     preferences.saveLastSourceMode(LoginSourceMode.M3U_URL)
-                    val playlistKey = layoutStore.computePlaylistKey(
+                    val applied = layoutController.loadAndApplyPlaylist(
                         sourceMode = LoginSourceMode.M3U_URL,
-                        playlistUrl = result.playlistUrl,
+                        playlistKeySource = result.playlistUrl,
+                        channels = result.channels,
+                        mergeMode = _uiState.value.channelMergeMode,
                     )
-                    val loadedLayout = withContext(Dispatchers.IO) {
-                        layoutStore.load(playlistKey)
-                    }
-                    val mergeMode = _uiState.value.channelMergeMode
-                    val (applied, mergedGroups, mergedChannels) = withContext(Dispatchers.Default) {
-                        val layoutApplied = loadedLayout.applyTo(result.channels, preferences::favoriteKey)
-                        val groups = ChannelMerger.mergeGroups(layoutApplied.visibleGroups, mergeMode)
-                        val channels = groups.flatMap { it.channels }
-                        Triple(layoutApplied, groups, channels)
-                    }
-                    currentPlaylistKey = playlistKey
-                    rawChannels = result.channels
-                    currentLayout = loadedLayout
-                    moveOriginalLayout = null
                     _activeXtreamCredentials.value = null
                     _uiState.update {
                         it.copy(
@@ -310,7 +299,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             visibleCategories = applied.visibleCategories,
                             hiddenCategories = applied.hiddenCategories,
                             hiddenChannels = applied.hiddenChannels,
-                            hasCustomLayout = loadedLayout.isCustomized,
+                            hasCustomLayout = applied.hasCustomLayout,
+                            customCategories = applied.customCategories,
+                            categoryRenames = applied.categoryRenames,
+                            channelSortMode = applied.channelSortMode,
+                            groupSortMode = applied.groupSortMode,
+                            removeNamePrefixes = applied.removeNamePrefixes,
                             showLayoutSettingsDialog = false,
                             activeMoveTarget = null,
                             channelMenuTarget = null,
@@ -318,8 +312,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             moveToCategoryTarget = null,
                             playlistState = PlaylistUiState.Loaded(
                                 playlistUrl = result.playlistUrl,
-                                channels = mergedChannels,
-                                groups = mergedGroups,
+                                channels = applied.mergedChannels,
+                                groups = applied.mergedGroups,
                                 epgUrl = result.epgUrl,
                             ),
                         )
@@ -419,24 +413,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 is PlaylistLoadResult.Success -> {
                     val savedOk = withContext(Dispatchers.IO) { xtreamStore.save(credentials) }
                     preferences.saveLastSourceMode(LoginSourceMode.XTREAM)
-                    val playlistKey = layoutStore.computePlaylistKey(
+                    val applied = layoutController.loadAndApplyPlaylist(
                         sourceMode = LoginSourceMode.XTREAM,
-                        playlistUrl = "${result.playlistUrl}|${credentials.username}",
+                        playlistKeySource = "${result.playlistUrl}|${credentials.username}",
+                        channels = result.channels,
+                        mergeMode = _uiState.value.channelMergeMode,
                     )
-                    val loadedLayout = withContext(Dispatchers.IO) {
-                        layoutStore.load(playlistKey)
-                    }
-                    val mergeMode = _uiState.value.channelMergeMode
-                    val (applied, mergedGroups, mergedChannels) = withContext(Dispatchers.Default) {
-                        val layoutApplied = loadedLayout.applyTo(result.channels, preferences::favoriteKey)
-                        val groups = ChannelMerger.mergeGroups(layoutApplied.visibleGroups, mergeMode)
-                        val channels = groups.flatMap { it.channels }
-                        Triple(layoutApplied, groups, channels)
-                    }
-                    currentPlaylistKey = playlistKey
-                    rawChannels = result.channels
-                    currentLayout = loadedLayout
-                    moveOriginalLayout = null
                     _activeXtreamCredentials.value = credentials
                     _uiState.update {
                         it.copy(
@@ -450,7 +432,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             visibleCategories = applied.visibleCategories,
                             hiddenCategories = applied.hiddenCategories,
                             hiddenChannels = applied.hiddenChannels,
-                            hasCustomLayout = loadedLayout.isCustomized,
+                            hasCustomLayout = applied.hasCustomLayout,
+                            customCategories = applied.customCategories,
+                            categoryRenames = applied.categoryRenames,
+                            channelSortMode = applied.channelSortMode,
+                            groupSortMode = applied.groupSortMode,
+                            removeNamePrefixes = applied.removeNamePrefixes,
                             showLayoutSettingsDialog = false,
                             activeMoveTarget = null,
                             channelMenuTarget = null,
@@ -458,8 +445,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             moveToCategoryTarget = null,
                             playlistState = PlaylistUiState.Loaded(
                                 playlistUrl = result.playlistUrl,
-                                channels = mergedChannels,
-                                groups = mergedGroups,
+                                channels = applied.mergedChannels,
+                                groups = applied.mergedGroups,
                                 epgUrl = result.epgUrl,
                             ),
                         )
@@ -592,430 +579,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openChannelMenu(channel: Channel) {
-        if (_uiState.value.activeMoveTarget != null) return
-        _uiState.update {
-            it.copy(
-                channelMenuTarget = channel,
-                categoryMenuTarget = null,
-            )
-        }
-    }
-
-    fun dismissChannelMenu() {
-        _uiState.update { it.copy(channelMenuTarget = null) }
-    }
-
-    fun openCategoryMenu(groupTitle: String) {
-        if (groupTitle == FAVORITES_GROUP_KEY || _uiState.value.activeMoveTarget != null) return
-        _uiState.update {
-            it.copy(
-                categoryMenuTarget = groupTitle,
-                channelMenuTarget = null,
-            )
-        }
-    }
-
-    fun dismissCategoryMenu() {
-        _uiState.update { it.copy(categoryMenuTarget = null) }
-    }
-
-    fun openMoveToCategoryDialog(channel: Channel) {
-        _uiState.update {
-            it.copy(
-                channelMenuTarget = null,
-                moveToCategoryTarget = channel,
-            )
-        }
-    }
-
-    fun dismissMoveToCategoryDialog() {
-        _uiState.update { it.copy(moveToCategoryTarget = null) }
-    }
-
-    fun startMoveChannel(channel: Channel) {
-        val hash = preferences.favoriteKey(channel.streamUrl)
-        moveOriginalLayout = currentLayout
-        _uiState.update {
-            it.copy(
-                channelMenuTarget = null,
-                categoryMenuTarget = null,
-                activeMoveTarget = MoveTarget.ChannelMove(
-                    channelId = channel.id,
-                    channelHash = hash,
-                    groupTitle = channel.groupTitle,
-                ),
-            )
-        }
-    }
-
-    fun startMoveCategory(groupTitle: String) {
-        if (groupTitle == FAVORITES_GROUP_KEY) return
-        moveOriginalLayout = currentLayout
-        _uiState.update {
-            it.copy(
-                channelMenuTarget = null,
-                categoryMenuTarget = null,
-                activeMoveTarget = MoveTarget.CategoryMove(groupTitle = groupTitle),
-            )
-        }
-    }
-
-    fun moveActiveItem(delta: Int) {
-        if (delta == 0) return
-        val state = _uiState.value
-        val target = state.activeMoveTarget ?: return
-        val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return
-
-        val nextLayout = when (target) {
-            is MoveTarget.ChannelMove -> {
-                val group = loaded.groups.firstOrNull { it.title == target.groupTitle } ?: return
-                PlaylistLayoutHelper.moveChannel(
-                    layout = currentLayout,
-                    visibleChannelsInGroup = group.channels,
-                    hashOf = preferences::favoriteKey,
-                    channelHash = target.channelHash,
-                    groupTitle = target.groupTitle,
-                    delta = delta,
-                )
-            }
-
-            is MoveTarget.CategoryMove -> {
-                PlaylistLayoutHelper.moveCategory(
-                    layout = currentLayout,
-                    visibleCategories = state.visibleCategories,
-                    groupTitle = target.groupTitle,
-                    delta = delta,
-                )
-            }
-        }
-        if (nextLayout != currentLayout) {
-            currentLayout = nextLayout
-            applyCurrentLayout()
-        }
-    }
-
-    fun moveActiveItemToEdge(toTop: Boolean) {
-        val state = _uiState.value
-        val target = state.activeMoveTarget ?: return
-        val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return
-
-        val nextLayout = when (target) {
-            is MoveTarget.ChannelMove -> {
-                val group = loaded.groups.firstOrNull { it.title == target.groupTitle } ?: return
-                PlaylistLayoutHelper.moveChannelToEdge(
-                    layout = currentLayout,
-                    visibleChannelsInGroup = group.channels,
-                    hashOf = preferences::favoriteKey,
-                    channelHash = target.channelHash,
-                    groupTitle = target.groupTitle,
-                    toTop = toTop,
-                )
-            }
-
-            is MoveTarget.CategoryMove -> {
-                PlaylistLayoutHelper.moveCategoryToEdge(
-                    layout = currentLayout,
-                    visibleCategories = state.visibleCategories,
-                    groupTitle = target.groupTitle,
-                    toTop = toTop,
-                )
-            }
-        }
-        if (nextLayout != currentLayout) {
-            currentLayout = nextLayout
-            applyCurrentLayout()
-        }
-    }
-
-    fun confirmMove() {
-        if (_uiState.value.activeMoveTarget == null) return
-        val layoutToSave = currentLayout
-        moveOriginalLayout = null
-        _uiState.update { it.copy(activeMoveTarget = null) }
-        persistLayout(layoutToSave)
-    }
-
-    fun cancelMove() {
-        val original = moveOriginalLayout
-        moveOriginalLayout = null
-        if (original != null && original != currentLayout) {
-            currentLayout = original
-            applyCurrentLayout { it.copy(activeMoveTarget = null) }
-        } else {
-            _uiState.update { it.copy(activeMoveTarget = null) }
-        }
-    }
-
-    fun hideChannel(channel: Channel) {
-        val hash = preferences.favoriteKey(channel.streamUrl)
-        val nextLayout = PlaylistLayoutHelper.hideChannel(currentLayout, hash)
-        currentLayout = nextLayout
-        applyCurrentLayout { it.copy(channelMenuTarget = null) }
-        persistLayout(nextLayout)
-    }
-
-    fun unhideChannel(channelHash: String) {
-        val nextLayout = PlaylistLayoutHelper.unhideChannel(currentLayout, channelHash)
-        currentLayout = nextLayout
-        applyCurrentLayout()
-        persistLayout(nextLayout)
-    }
-
-    fun hideCategory(groupTitle: String) {
-        if (groupTitle == FAVORITES_GROUP_KEY) return
-        val nextLayout = PlaylistLayoutHelper.hideCategory(currentLayout, groupTitle)
-        currentLayout = nextLayout
-        applyCurrentLayout { it.copy(categoryMenuTarget = null) }
-        persistLayout(nextLayout)
-    }
-
-    fun unhideCategory(groupTitle: String) {
-        val nextLayout = PlaylistLayoutHelper.unhideCategory(currentLayout, groupTitle)
-        currentLayout = nextLayout
-        applyCurrentLayout()
-        persistLayout(nextLayout)
-    }
-
-    fun moveChannelToCategory(channel: Channel, targetGroup: String) {
-        if (targetGroup == FAVORITES_GROUP_KEY || targetGroup.isBlank() || targetGroup == channel.groupTitle) {
-            _uiState.update { it.copy(moveToCategoryTarget = null) }
-            return
-        }
-        val hash = preferences.favoriteKey(channel.streamUrl)
-        val loaded = _uiState.value.playlistState as? PlaylistUiState.Loaded
-        val currentTargetHashes = loaded?.groups
-            ?.firstOrNull { it.title == targetGroup }
-            ?.channels
-            ?.map { preferences.favoriteKey(it.streamUrl) }
-            .orEmpty()
-        val nextLayout = PlaylistLayoutHelper.moveChannelToCategory(
-            layout = currentLayout,
-            channelHash = hash,
-            fromGroup = channel.groupTitle,
-            toGroup = targetGroup,
-            currentTargetHashes = currentTargetHashes,
-        )
-        currentLayout = nextLayout
-        applyCurrentLayout {
-            it.copy(
-                channelMenuTarget = null,
-                moveToCategoryTarget = null,
-            )
-        }
-        persistLayout(nextLayout)
-    }
-
-    fun openCreateCategoryDialog() {
-        _uiState.update { it.copy(showCreateCategoryDialog = true) }
-    }
-
-    fun dismissCreateCategoryDialog() {
-        _uiState.update { it.copy(showCreateCategoryDialog = false) }
-    }
-
-    fun createCategory(rawName: String) {
-        val nextLayout = PlaylistLayoutHelper.createCategory(
-            layout = currentLayout,
-            rawName = rawName,
-            existingCategories = _uiState.value.visibleCategories,
-        )
-        currentLayout = nextLayout
-        applyCurrentLayout { it.copy(showCreateCategoryDialog = false) }
-        persistLayout(nextLayout)
-    }
-
-    fun createCategoryAndMoveChannel(channel: Channel, rawName: String) {
-        val trimmed = rawName.trim()
-        if (trimmed.isEmpty() || trimmed == FAVORITES_GROUP_KEY) {
-            _uiState.update { it.copy(moveToCategoryTarget = null) }
-            return
-        }
-        val hash = preferences.favoriteKey(channel.streamUrl)
-        val created = PlaylistLayoutHelper.createCategory(
-            layout = currentLayout,
-            rawName = trimmed,
-            existingCategories = _uiState.value.visibleCategories,
-        )
-        val loaded = _uiState.value.playlistState as? PlaylistUiState.Loaded
-        val targetHashes = loaded?.groups
-            ?.firstOrNull { it.title == trimmed }
-            ?.channels
-            ?.map { preferences.favoriteKey(it.streamUrl) }
-            .orEmpty()
-        val moved = PlaylistLayoutHelper.moveChannelToCategory(
-            layout = created,
-            channelHash = hash,
-            fromGroup = channel.groupTitle,
-            toGroup = trimmed,
-            currentTargetHashes = targetHashes,
-        )
-        currentLayout = moved
-        applyCurrentLayout {
-            it.copy(
-                channelMenuTarget = null,
-                moveToCategoryTarget = null,
-            )
-        }
-        persistLayout(moved)
-    }
-
-    fun deleteCustomCategory(groupTitle: String) {
-        val nextLayout = PlaylistLayoutHelper.deleteCustomCategory(currentLayout, groupTitle)
-        if (nextLayout == currentLayout) {
-            _uiState.update { it.copy(categoryMenuTarget = null) }
-            return
-        }
-        currentLayout = nextLayout
-        applyCurrentLayout { it.copy(categoryMenuTarget = null) }
-        persistLayout(nextLayout)
-    }
-
-    fun openRenameCategoryDialog(groupTitle: String) {
-        _uiState.update {
-            it.copy(
-                categoryMenuTarget = null,
-                renameCategoryTarget = groupTitle,
-            )
-        }
-    }
-
-    fun dismissRenameCategoryDialog() {
-        _uiState.update { it.copy(renameCategoryTarget = null) }
-    }
-
-    fun renameCategory(groupTitle: String, rawNewName: String) {
-        val nextLayout = PlaylistLayoutHelper.renameCategory(currentLayout, groupTitle, rawNewName)
-        currentLayout = nextLayout
-        applyCurrentLayout { it.copy(renameCategoryTarget = null) }
-        persistLayout(nextLayout)
-    }
-
-    fun openRenameChannelDialog(channel: Channel) {
-        _uiState.update {
-            it.copy(
-                channelMenuTarget = null,
-                renameChannelTarget = channel,
-            )
-        }
-    }
-
-    fun dismissRenameChannelDialog() {
-        _uiState.update { it.copy(renameChannelTarget = null) }
-    }
-
-    fun renameChannel(channel: Channel, rawNewName: String) {
-        val hash = preferences.favoriteKey(channel.streamUrl)
-        val nextLayout = PlaylistLayoutHelper.renameChannel(currentLayout, hash, rawNewName)
-        currentLayout = nextLayout
-        applyCurrentLayout { it.copy(renameChannelTarget = null) }
-        persistLayout(nextLayout)
-    }
-
-    fun setGroupSortMode(mode: GroupSortMode) {
-        val nextLayout = PlaylistLayoutHelper.setGroupSortMode(currentLayout, mode)
-        currentLayout = nextLayout
-        applyCurrentLayout()
-        persistLayout(nextLayout)
-    }
-
-    fun setChannelSortMode(mode: ChannelSortMode) {
-        val nextLayout = PlaylistLayoutHelper.setChannelSortMode(currentLayout, mode)
-        currentLayout = nextLayout
-        applyCurrentLayout()
-        persistLayout(nextLayout)
-    }
-
-    fun setRemoveNamePrefixes(enabled: Boolean) {
-        val nextLayout = PlaylistLayoutHelper.setRemoveNamePrefixes(currentLayout, enabled)
-        currentLayout = nextLayout
-        applyCurrentLayout()
-        persistLayout(nextLayout)
-    }
-
-    fun openLayoutSettingsDialog() {
-        _uiState.update { it.copy(showLayoutSettingsDialog = true) }
-    }
-
-    fun dismissLayoutSettingsDialog() {
-        _uiState.update { it.copy(showLayoutSettingsDialog = false) }
-    }
-
-    fun setChannelMergeMode(mode: ChannelMergeMode) {
-        if (_uiState.value.channelMergeMode == mode) return
-        viewModelScope.launch {
-            preferences.saveChannelMergeMode(mode)
-        }
-        _uiState.update {
-            it.copy(
-                channelMergeMode = mode,
-                manualQualityTarget = null,
-            )
-        }
-        if (rawChannels.isNotEmpty()) {
-            applyCurrentLayout()
-        }
-    }
-
-    fun resetPlaylistLayout() {
-        val key = currentPlaylistKey
-        moveOriginalLayout = null
-        currentLayout = PlaylistLayout()
-        applyCurrentLayout {
-            it.copy(
-                showLayoutSettingsDialog = false,
-                activeMoveTarget = null,
-                channelMenuTarget = null,
-                categoryMenuTarget = null,
-                moveToCategoryTarget = null,
-            )
-        }
-        if (key != null) {
-            viewModelScope.launch(Dispatchers.IO) {
-                layoutStore.clear(key)
-            }
-        }
-    }
-
-    private fun applyCurrentLayout(extraTransform: (MainUiState) -> MainUiState = { it }) {
-        val applied = currentLayout.applyTo(rawChannels, preferences::favoriteKey)
-        val mergeMode = _uiState.value.channelMergeMode
-        val mergedGroups: List<ChannelGroup> = ChannelMerger.mergeGroups(applied.visibleGroups, mergeMode)
-        val mergedChannels: List<Channel> = mergedGroups.flatMap { it.channels }
-        _uiState.update { state ->
-            val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return@update extraTransform(state)
-            val nextSelectedGroup = when {
-                state.selectedGroup == null -> null
-                state.selectedGroup == FAVORITES_GROUP_KEY -> FAVORITES_GROUP_KEY
-                state.selectedGroup in applied.visibleCategories -> state.selectedGroup
-                else -> null
-            }
-            val updated = state.copy(
-                selectedGroup = nextSelectedGroup,
-                visibleCategories = applied.visibleCategories,
-                hiddenCategories = applied.hiddenCategories,
-                hiddenChannels = applied.hiddenChannels,
-                hasCustomLayout = currentLayout.isCustomized,
-                customCategories = currentLayout.customCategories.toSet(),
-                categoryRenames = currentLayout.categoryRenames,
-                channelSortMode = currentLayout.channelSortMode,
-                groupSortMode = currentLayout.groupSortMode,
-                removeNamePrefixes = currentLayout.removeNamePrefixes,
-                playlistState = loaded.copy(
-                    channels = mergedChannels,
-                    groups = mergedGroups,
-                ),
-            )
-            extraTransform(updated)
-        }
-    }
-
-    private fun persistLayout(layout: PlaylistLayout) {
-        val key = currentPlaylistKey ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            layoutStore.save(key, layout)
-        }
-    }
+    fun openChannelMenu(channel: Channel) = layoutController.openChannelMenu(channel)
+    fun dismissChannelMenu() = layoutController.dismissChannelMenu()
+    fun openCategoryMenu(groupTitle: String) = layoutController.openCategoryMenu(groupTitle)
+    fun dismissCategoryMenu() = layoutController.dismissCategoryMenu()
+    fun openMoveToCategoryDialog(channel: Channel) = layoutController.openMoveToCategoryDialog(channel)
+    fun dismissMoveToCategoryDialog() = layoutController.dismissMoveToCategoryDialog()
+    fun startMoveChannel(channel: Channel) = layoutController.startMoveChannel(channel)
+    fun startMoveCategory(groupTitle: String) = layoutController.startMoveCategory(groupTitle)
+    fun moveActiveItem(delta: Int) = layoutController.moveActiveItem(delta)
+    fun moveActiveItemToEdge(toTop: Boolean) = layoutController.moveActiveItemToEdge(toTop)
+    fun confirmMove() = layoutController.confirmMove()
+    fun cancelMove() = layoutController.cancelMove()
+    fun hideChannel(channel: Channel) = layoutController.hideChannel(channel)
+    fun unhideChannel(channelHash: String) = layoutController.unhideChannel(channelHash)
+    fun hideCategory(groupTitle: String) = layoutController.hideCategory(groupTitle)
+    fun unhideCategory(groupTitle: String) = layoutController.unhideCategory(groupTitle)
+    fun moveChannelToCategory(channel: Channel, targetGroup: String) = layoutController.moveChannelToCategory(channel, targetGroup)
+    fun openCreateCategoryDialog() = layoutController.openCreateCategoryDialog()
+    fun dismissCreateCategoryDialog() = layoutController.dismissCreateCategoryDialog()
+    fun createCategory(rawName: String) = layoutController.createCategory(rawName)
+    fun createCategoryAndMoveChannel(channel: Channel, rawName: String) = layoutController.createCategoryAndMoveChannel(channel, rawName)
+    fun deleteCustomCategory(groupTitle: String) = layoutController.deleteCustomCategory(groupTitle)
+    fun openRenameCategoryDialog(groupTitle: String) = layoutController.openRenameCategoryDialog(groupTitle)
+    fun dismissRenameCategoryDialog() = layoutController.dismissRenameCategoryDialog()
+    fun renameCategory(groupTitle: String, rawNewName: String) = layoutController.renameCategory(groupTitle, rawNewName)
+    fun openRenameChannelDialog(channel: Channel) = layoutController.openRenameChannelDialog(channel)
+    fun dismissRenameChannelDialog() = layoutController.dismissRenameChannelDialog()
+    fun renameChannel(channel: Channel, rawNewName: String) = layoutController.renameChannel(channel, rawNewName)
+    fun setGroupSortMode(mode: GroupSortMode) = layoutController.setGroupSortMode(mode)
+    fun setChannelSortMode(mode: ChannelSortMode) = layoutController.setChannelSortMode(mode)
+    fun setRemoveNamePrefixes(enabled: Boolean) = layoutController.setRemoveNamePrefixes(enabled)
+    fun openLayoutSettingsDialog() = layoutController.openLayoutSettingsDialog()
+    fun dismissLayoutSettingsDialog() = layoutController.dismissLayoutSettingsDialog()
+    fun setChannelMergeMode(mode: ChannelMergeMode) = layoutController.setChannelMergeMode(mode)
+    fun resetPlaylistLayout() = layoutController.resetPlaylistLayout()
 
     fun openChannel(channel: Channel) {
         val mergeMode = _uiState.value.channelMergeMode
