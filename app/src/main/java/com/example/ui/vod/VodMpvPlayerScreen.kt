@@ -94,6 +94,9 @@ fun VodMpvPlayerScreen(
     val currentOnSave by rememberUpdatedState(onSaveProgress)
 
     fun saveNow(completed: Boolean = false) {
+        if (!completed && (controller.status == MpvStatus.ENDED || controller.isResumeSeekPending)) {
+            return
+        }
         currentOnSave(
             currentRequest,
             controller.getPositionMs(),
@@ -123,7 +126,9 @@ fun VodMpvPlayerScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 saveNow()
-                controller.pause(true)
+                if (controller.status != MpvStatus.ENDED) {
+                    controller.pause(true)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

@@ -16,40 +16,93 @@ import dev.jdtech.mpv.MPVLib
 
 enum class MpvStatus { LOADING, PLAYING, ENDED, ERROR }
 
+internal interface MpvEngine {
+    fun attachSurface(surface: Surface)
+    fun detachSurface()
+    fun setOptionString(name: String, value: String)
+    fun setPropertyString(name: String, value: String)
+    fun setPropertyBoolean(name: String, value: Boolean)
+    fun getPropertyString(name: String): String?
+    fun command(cmd: Array<String>)
+    fun removeObserver(observer: MPVLib.EventObserver)
+    fun destroy()
+}
+
+private class LibMpvEngine(private val lib: MPVLib) : MpvEngine {
+    override fun attachSurface(surface: Surface) = lib.attachSurface(surface)
+    override fun detachSurface() = lib.detachSurface()
+    override fun setOptionString(name: String, value: String) {
+        lib.setOptionString(name, value)
+    }
+
+    override fun setPropertyString(name: String, value: String) {
+        lib.setPropertyString(name, value)
+    }
+
+    override fun setPropertyBoolean(name: String, value: Boolean) {
+        lib.setPropertyBoolean(name, value)
+    }
+
+    override fun getPropertyString(name: String): String? = lib.getPropertyString(name)
+    override fun command(cmd: Array<String>) {
+        lib.command(cmd)
+    }
+
+    override fun removeObserver(observer: MPVLib.EventObserver) = lib.removeObserver(observer)
+    override fun destroy() = lib.destroy()
+}
+
 /** Small wrapper around libmpv for live streams and VOD playback. All calls are ignored after [release]. */
-class MpvController(
-    context: Context,
-    bufferMode: BufferMode = BufferMode.NORMAL,
+class MpvController internal constructor(
+    private var mpv: MpvEngine?,
+    private val requestAudioFocus: () -> Unit,
+    private val abandonAudioFocus: () -> Unit,
 ) : MPVLib.EventObserver {
-    var status by mutableStateOf(MpvStatus.LOADING)
+    var status by mutableStateOf(if (mpv == null) MpvStatus.ERROR else MpvStatus.LOADING)
         private set
     var paused by mutableStateOf(false)
         private set
 
-    private var mpv: MPVLib? = null
+    /** True while a VOD resume seek has not yet been applied and settled by mpv. */
+    val isResumeSeekPending: Boolean
+        get() = isVod && (pendingSeekMs > 0L || resumeSeekAwaitingTarget)
+
     private var surfaceAttached = false
     private var url: String? = null
     private var isVod = false
     private var pendingSeekMs: Long = 0L
+    private var resumeSeekAwaitingTarget = false
     private var lastPositionMs: Long = 0L
     private var lastDurationMs: Long = 0L
 
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                .build()
-        )
-        .setOnAudioFocusChangeListener { change ->
-            if (change < 0) pause(true)
-        }
-        .build()
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
 
-    init {
-        try {
-            mpv = MPVLib.create(context)?.apply {
+    constructor(
+        context: Context,
+        bufferMode: BufferMode = BufferMode.NORMAL,
+    ) : this(
+        mpv = null,
+        requestAudioFocus = {},
+        abandonAudioFocus = {},
+    ) {
+        val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                if (change < 0) pause(true)
+            }
+            .build()
+        audioManager = manager
+        focusRequest = request
+
+        mpv = try {
+            MPVLib.create(context)?.apply {
                 setOptionString("config", "no")
                 setOptionString("profile", "fast")
                 setOptionString("vo", "gpu")
@@ -67,31 +120,56 @@ class MpvController(
                 setOptionString("force-window", "no")
                 setOptionString("idle", "yes")
                 addObserver(this@MpvController)
-            }
+            }?.let(::LibMpvEngine)
         } catch (_: Throwable) {
-            mpv = null
+            null
         }
-        if (mpv == null) status = MpvStatus.ERROR
+        status = if (mpv == null) MpvStatus.ERROR else MpvStatus.LOADING
+    }
+
+    private fun acquireAudioFocus() {
+        val manager = audioManager
+        val request = focusRequest
+        if (manager != null && request != null) {
+            manager.requestAudioFocus(request)
+        } else {
+            requestAudioFocus()
+        }
+    }
+
+    private fun releaseAudioFocus() {
+        val manager = audioManager
+        val request = focusRequest
+        if (manager != null && request != null) {
+            manager.abandonAudioFocusRequest(request)
+        } else {
+            abandonAudioFocus()
+        }
     }
 
     fun play(streamUrl: String) {
         isVod = false
         pendingSeekMs = 0L
+        resumeSeekAwaitingTarget = false
         lastPositionMs = 0L
         lastDurationMs = 0L
+        paused = false
         url = streamUrl
-        audioManager.requestAudioFocus(focusRequest)
-        if (surfaceAttached) load() else if (mpv != null) status = MpvStatus.LOADING
+        acquireAudioFocus()
+        if (surfaceAttached) load(preservePause = false) else if (mpv != null) status = MpvStatus.LOADING
     }
 
     fun playVod(streamUrl: String, startPositionMs: Long = 0L) {
         isVod = true
-        pendingSeekMs = startPositionMs.coerceAtLeast(0L)
-        lastPositionMs = pendingSeekMs
+        val startMs = startPositionMs.coerceAtLeast(0L)
+        pendingSeekMs = startMs
+        resumeSeekAwaitingTarget = startMs > 0L
+        lastPositionMs = startMs
         lastDurationMs = 0L
+        paused = false
         url = streamUrl
-        audioManager.requestAudioFocus(focusRequest)
-        if (surfaceAttached) load() else if (mpv != null) status = MpvStatus.LOADING
+        acquireAudioFocus()
+        if (surfaceAttached) load(preservePause = false) else if (mpv != null) status = MpvStatus.LOADING
     }
 
     fun retry() {
@@ -112,9 +190,21 @@ class MpvController(
 
     fun getPositionMs(): Long {
         val player = mpv ?: return lastPositionMs
+        if (isVod && (pendingSeekMs > 0L || status == MpvStatus.ENDED)) {
+            return lastPositionMs
+        }
         val posSec = runCatching { player.getPropertyString("time-pos")?.toDoubleOrNull() }.getOrNull()
         if (posSec != null && posSec >= 0.0) {
-            lastPositionMs = (posSec * 1000.0).toLong()
+            val reportedMs = (posSec * 1000.0).toLong()
+            if (isVod && resumeSeekAwaitingTarget) {
+                val tolerance = minOf(RESUME_SETTLE_TOLERANCE_MS, lastPositionMs / 2L)
+                val settleThreshold = (lastPositionMs - tolerance).coerceAtLeast(0L)
+                if (lastPositionMs > 0L && reportedMs < settleThreshold) {
+                    return lastPositionMs
+                }
+                resumeSeekAwaitingTarget = false
+            }
+            lastPositionMs = reportedMs
         }
         return lastPositionMs
     }
@@ -129,10 +219,17 @@ class MpvController(
     }
 
     fun seekTo(positionMs: Long) {
-        val player = mpv ?: return
+        if (mpv == null) return
         val duration = getDurationMs()
         val targetMs = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
+        pendingSeekMs = 0L
+        resumeSeekAwaitingTarget = false
         lastPositionMs = targetMs
+        performSeekTo(targetMs)
+    }
+
+    private fun performSeekTo(targetMs: Long) {
+        val player = mpv ?: return
         val targetSec = targetMs / 1000.0
         runCatching { player.command(arrayOf("seek", targetSec.toString(), "absolute")) }
     }
@@ -141,6 +238,8 @@ class MpvController(
         val player = mpv ?: return
         val nextMs = (getPositionMs() + deltaMs).coerceAtLeast(0L)
         val duration = getDurationMs()
+        pendingSeekMs = 0L
+        resumeSeekAwaitingTarget = false
         lastPositionMs = if (duration > 0L) nextMs.coerceIn(0L, duration) else nextMs
         val deltaSec = deltaMs / 1000.0
         runCatching { player.command(arrayOf("seek", deltaSec.toString(), "relative")) }
@@ -203,7 +302,14 @@ class MpvController(
         player.setOptionString("force-window", "yes")
         player.setPropertyString("vo", "gpu")
         surfaceAttached = true
-        load()
+        if (isVod && status == MpvStatus.ENDED) {
+            return
+        }
+        if (isVod && lastPositionMs > 0L) {
+            pendingSeekMs = lastPositionMs
+            resumeSeekAwaitingTarget = true
+        }
+        load(preservePause = isVod && paused)
     }
 
     fun resize(width: Int, height: Int) {
@@ -213,6 +319,9 @@ class MpvController(
     fun detach() {
         val player = mpv ?: return
         if (!surfaceAttached) return
+        if (isVod && status != MpvStatus.ENDED) {
+            getPositionMs()
+        }
         surfaceAttached = false
         player.command(arrayOf("stop"))
         player.setPropertyString("vo", "null")
@@ -226,32 +335,41 @@ class MpvController(
         mpv = null
         player.removeObserver(this)
         player.destroy()
-        audioManager.abandonAudioFocusRequest(focusRequest)
+        releaseAudioFocus()
     }
 
-    private fun load() {
+    private fun load(preservePause: Boolean) {
         val player = mpv ?: return
         val target = url ?: return
         status = MpvStatus.LOADING
-        paused = false
-        player.setPropertyBoolean("pause", false)
+        val shouldPause = preservePause && paused
+        paused = shouldPause
+        player.setPropertyBoolean("pause", shouldPause)
         player.command(arrayOf("loadfile", target, "replace"))
     }
 
     override fun event(eventId: Int) {
         when (eventId) {
-            MPVLib.MpvEvent.MPV_EVENT_START_FILE -> status = MpvStatus.LOADING
+            MPVLib.MpvEvent.MPV_EVENT_START_FILE -> {
+                if (!(isVod && status == MpvStatus.ENDED)) {
+                    status = MpvStatus.LOADING
+                }
+            }
+
             MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
                 status = MpvStatus.PLAYING
                 if (isVod && pendingSeekMs > 0L) {
                     val seekTarget = pendingSeekMs
                     pendingSeekMs = 0L
-                    seekTo(seekTarget)
+                    lastPositionMs = seekTarget
+                    resumeSeekAwaitingTarget = true
+                    performSeekTo(seekTarget)
                 }
             }
 
             MPVLib.MpvEvent.MPV_EVENT_END_FILE -> if (surfaceAttached) {
                 if (isVod) {
+                    if (status == MpvStatus.ENDED) return
                     val eof = runCatching { mpv?.getPropertyString("eof-reached") }.getOrNull() == "yes"
                     val nearEnd = lastDurationMs > 0L && lastPositionMs >= (lastDurationMs - 5_000L)
                     status = if (eof || nearEnd) MpvStatus.ENDED else MpvStatus.ERROR
@@ -267,4 +385,8 @@ class MpvController(
     override fun eventProperty(property: String, value: Double) = Unit
     override fun eventProperty(property: String, value: Boolean) = Unit
     override fun eventProperty(property: String, value: String) = Unit
+
+    companion object {
+        private const val RESUME_SETTLE_TOLERANCE_MS = 3_000L
+    }
 }
