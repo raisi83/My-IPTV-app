@@ -3,6 +3,7 @@ package com.example.ui.playlist
 import androidx.compose.material3.CircularProgressIndicator
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,6 +23,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,11 +40,14 @@ import com.example.model.AppLanguage
 import com.example.model.Channel
 import com.example.model.ChannelMergeMode
 import com.example.model.ChannelQualityVariant
+import com.example.model.ChannelSortMode
+import com.example.model.GroupSortMode
 import com.example.model.HomeSection
 import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
 import com.example.model.PlaylistUiState
 import com.example.model.matchesFavorite
+import com.example.model.resolveGroupDisplayName
 import kotlinx.coroutines.launch
 
 @Composable
@@ -105,9 +110,25 @@ fun PlaylistScreen(
     onSelectManualQuality: (Channel, ChannelQualityVariant) -> Unit = { _, _ -> },
     onDismissManualQualityDialog: () -> Unit = {},
     onOpenEpgGrid: () -> Unit = {},
+    onOpenPlaybackSettings: (() -> Unit)? = null,
     onOpenBufferSettings: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onClearEpgCache: (() -> Unit)? = null,
+    onOpenCreateCategoryDialog: () -> Unit = {},
+    onDismissCreateCategoryDialog: () -> Unit = {},
+    onCreateCategory: (String) -> Unit = {},
+    onCreateCategoryAndMoveChannel: (Channel, String) -> Unit = { _, _ -> },
+    onDeleteCustomCategory: (String) -> Unit = {},
+    onOpenRenameCategoryDialog: (String) -> Unit = {},
+    onDismissRenameCategoryDialog: () -> Unit = {},
+    onRenameCategory: (String, String) -> Unit = { _, _ -> },
+    onOpenRenameChannelDialog: (Channel) -> Unit = {},
+    onDismissRenameChannelDialog: () -> Unit = {},
+    onRenameChannel: (Channel, String) -> Unit = { _, _ -> },
+    onSelectGroupSortMode: (GroupSortMode) -> Unit = {},
+    onSelectChannelSortMode: (ChannelSortMode) -> Unit = {},
+    onToggleRemoveNamePrefixes: (Boolean) -> Unit = {},
     onResetPlaylistLayout: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
@@ -120,6 +141,15 @@ fun PlaylistScreen(
     val enginePrefs = remember(context) { context.getSharedPreferences("player_engine", Context.MODE_PRIVATE) }
     var livePreviewEnabled by remember {
         mutableStateOf(enginePrefs.getBoolean("live_preview_enabled", true))
+    }
+    DisposableEffect(enginePrefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "live_preview_enabled") {
+                livePreviewEnabled = prefs.getBoolean("live_preview_enabled", true)
+            }
+        }
+        enginePrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { enginePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     fun setLivePreviewEnabled(enabled: Boolean) {
         livePreviewEnabled = enabled
@@ -259,17 +289,18 @@ fun PlaylistScreen(
 
             state.channelMenuTarget?.let { channel ->
                 val isFav = channel.matchesFavorite(state.favoriteStreamUrls)
-                val canMoveToCategory = state.visibleCategories.size > 1
                 ChannelActionsDialog(
                     channel = channel,
                     isFavorite = isFav,
                     allowMove = !channelMenuFromFavorites,
-                    canMoveToCategory = canMoveToCategory,
+                    canMoveToCategory = true,
+                    categoryRenames = state.categoryRenames,
                     onToggleFavorite = {
                         onDismissChannelMenu()
                         handleToggleFavorite(channel)
                     },
                     onMove = { onStartMoveChannel(channel) },
+                    onRename = { onOpenRenameChannelDialog(channel) },
                     onHide = {
                         onHideChannel(channel)
                         showMessage(context.getString(R.string.item_hidden_snackbar, formatChannelName(channel)))
@@ -280,12 +311,27 @@ fun PlaylistScreen(
             }
 
             state.categoryMenuTarget?.let { groupTitle ->
+                val shownTitle = resolveGroupDisplayName(groupTitle, state.categoryRenames)
+                val isCustom = groupTitle in state.customCategories
                 CategoryActionsDialog(
                     groupTitle = groupTitle,
+                    displayTitle = shownTitle,
+                    isCustomCategory = isCustom,
                     onMove = { onStartMoveCategory(groupTitle) },
+                    onRename = { onOpenRenameCategoryDialog(groupTitle) },
+                    onCreateNew = {
+                        onDismissCategoryMenu()
+                        onOpenCreateCategoryDialog()
+                    },
+                    onDeleteCustom = if (isCustom) {
+                        {
+                            onDeleteCustomCategory(groupTitle)
+                            showMessage(context.getString(R.string.category_deleted_snackbar, shownTitle))
+                        }
+                    } else null,
                     onHide = {
                         onHideCategory(groupTitle)
-                        showMessage(context.getString(R.string.item_hidden_snackbar, groupTitle))
+                        showMessage(context.getString(R.string.item_hidden_snackbar, shownTitle))
                     },
                     onDismiss = onDismissCategoryMenu,
                 )
@@ -295,17 +341,59 @@ fun PlaylistScreen(
                 MoveToCategoryDialog(
                     channel = channel,
                     categories = state.visibleCategories,
+                    customCategories = state.customCategories,
+                    categoryRenames = state.categoryRenames,
                     onSelectCategory = { targetGroup ->
                         onMoveChannelToCategory(channel, targetGroup)
                         showMessage(
                             context.getString(
                                 R.string.channel_moved_to_category_snackbar,
                                 formatChannelName(channel),
-                                targetGroup,
+                                resolveGroupDisplayName(targetGroup, state.categoryRenames),
+                            )
+                        )
+                    },
+                    onCreateAndMoveCategory = { newGroup ->
+                        onCreateCategoryAndMoveChannel(channel, newGroup)
+                        showMessage(
+                            context.getString(
+                                R.string.channel_moved_to_category_snackbar,
+                                formatChannelName(channel),
+                                newGroup,
                             )
                         )
                     },
                     onDismiss = onDismissMoveToCategoryDialog,
+                )
+            }
+
+            if (state.showCreateCategoryDialog) {
+                CreateCategoryDialog(
+                    onConfirm = { newName ->
+                        onCreateCategory(newName)
+                        showMessage(context.getString(R.string.category_created_snackbar, newName))
+                    },
+                    onDismiss = onDismissCreateCategoryDialog,
+                )
+            }
+
+            state.renameCategoryTarget?.let { groupTitle ->
+                RenameItemDialog(
+                    title = context.getString(R.string.rename_category_title),
+                    initialValue = resolveGroupDisplayName(groupTitle, state.categoryRenames),
+                    hint = context.getString(R.string.create_category_name_hint),
+                    onConfirm = { newName -> onRenameCategory(groupTitle, newName) },
+                    onDismiss = onDismissRenameCategoryDialog,
+                )
+            }
+
+            state.renameChannelTarget?.let { channel ->
+                RenameItemDialog(
+                    title = context.getString(R.string.rename_channel_title),
+                    initialValue = formatChannelName(channel),
+                    hint = context.getString(R.string.rename_channel_hint),
+                    onConfirm = { newName -> onRenameChannel(channel, newName) },
+                    onDismiss = onDismissRenameChannelDialog,
                 )
             }
 
@@ -323,12 +411,25 @@ fun PlaylistScreen(
                 PlaylistLayoutSettingsDialog(
                     channelMergeMode = state.channelMergeMode,
                     onSelectChannelMergeMode = onSelectChannelMergeMode,
+                    groupSortMode = state.groupSortMode,
+                    onSelectGroupSortMode = onSelectGroupSortMode,
+                    channelSortMode = state.channelSortMode,
+                    onSelectChannelSortMode = onSelectChannelSortMode,
+                    removeNamePrefixes = state.removeNamePrefixes,
+                    onToggleRemoveNamePrefixes = onToggleRemoveNamePrefixes,
+                    onOpenCreateCategory = onOpenCreateCategoryDialog,
+                    categoryRenames = state.categoryRenames,
                     hiddenCategories = state.hiddenCategories,
                     hiddenChannels = state.hiddenChannels,
                     hasCustomLayout = state.hasCustomLayout,
                     onUnhideCategory = { groupTitle ->
                         onUnhideCategory(groupTitle)
-                        showMessage(context.getString(R.string.item_shown_snackbar, groupTitle))
+                        showMessage(
+                            context.getString(
+                                R.string.item_shown_snackbar,
+                                resolveGroupDisplayName(groupTitle, state.categoryRenames),
+                            )
+                        )
                     },
                     onUnhideChannel = { hash ->
                         val item = state.hiddenChannels.firstOrNull { it.channelHash == hash }
@@ -373,17 +474,22 @@ fun PlaylistScreen(
                             showHomeSections = showHomeSections,
                             livePreviewEnabled = livePreviewEnabled,
                             channelMergeMode = state.channelMergeMode,
+                            customCategories = state.customCategories,
+                            categoryRenames = state.categoryRenames,
                             onToggleLivePreview = { setLivePreviewEnabled(!livePreviewEnabled) },
                             onSelectSection = onSelectSection,
                             onReload = onReload,
                             onOpenEpgDialog = onOpenEpgDialog,
+                            onClearEpgCache = onClearEpgCache,
                             onOpenEpgGrid = onOpenEpgGrid,
+                            onOpenPlaybackSettings = onOpenPlaybackSettings,
                             onOpenBufferSettings = onOpenBufferSettings,
                             onOpenAppearance = onOpenAppearance,
                             onOpenAbout = onOpenAbout,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                             onOpenLanguageDialog = onOpenLanguageDialog,
                             onOpenLayoutSettingsDialog = onOpenLayoutSettingsDialog,
+                            onOpenCreateCategoryDialog = onOpenCreateCategoryDialog,
                             onGroupSelected = onGroupSelected,
                             onSearchQueryChange = onSearchQueryChange,
                             onClearFilters = onClearFilters,

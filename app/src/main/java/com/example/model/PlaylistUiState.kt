@@ -71,4 +71,12 @@ data class MainUiState(
     val moveToCategoryTarget: Channel? = null,
     val channelMergeMode: ChannelMergeMode = ChannelMergeMode.OFF,
     val manualQualityTarget: Channel? = null,
+    val customCategories: Set<String> = emptySet(),
+    val categoryRenames: Map<String, String> = emptyMap(),
+    val channelSortMode: ChannelSortMode = ChannelSortMode.DEFAULT,
+    val groupSortMode: GroupSortMode = GroupSortMode.DEFAULT,
+    val removeNamePrefixes: Boolean = false,
+    val showCreateCategoryDialog: Boolean = false,
+    val renameCategoryTarget: String? = null,
+    val renameChannelTarget: Channel? = null,
 )

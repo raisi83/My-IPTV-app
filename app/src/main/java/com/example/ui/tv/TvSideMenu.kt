@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.LocalAppearanceSettings
 
 enum class TvNavItem {
     SEARCH,
@@ -62,9 +63,9 @@ enum class TvNavItem {
 }
 
 /**
- * Narrow left (RTL-aware start) navigation rail for Android TV.
- * Collapses to an icon strip when unfocused and smoothly expands with labels
- * whenever any destination inside holds D-pad focus.
+ * Clean narrow left (RTL-aware start) navigation rail matching the high-contrast TV guide layout.
+ * Collapses to a crisp icon strip when unfocused and smoothly expands with labels on D-pad focus.
+ * Icon sizes honor LocalAppearanceSettings.current.iconSize.
  */
 @Composable
 fun TvSideMenu(
@@ -75,10 +76,11 @@ fun TvSideMenu(
     focusRequesterForActive: FocusRequester? = null,
     onExitToContent: (() -> Unit)? = null,
 ) {
+    val appearance = LocalAppearanceSettings.current
     var hasRailFocus by remember { mutableStateOf(false) }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val railWidth by animateDpAsState(
-        targetValue = if (hasRailFocus) 196.dp else 56.dp,
+        targetValue = if (hasRailFocus) 204.dp else 62.dp,
         animationSpec = tween(durationMillis = 160),
         label = "tv_side_menu_width",
     )
@@ -91,6 +93,8 @@ fun TvSideMenu(
             Triple(TvNavItem.SERIES, Icons.Rounded.Tv, R.string.tv_nav_series),
         )
     }
+
+    val navIconSize = appearance.scaledIconDp(24).dp
 
     Column(
         modifier = modifier
@@ -116,51 +120,28 @@ fun TvSideMenu(
                     false
                 }
             }
-            .padding(vertical = 12.dp, horizontal = 6.dp)
+            .padding(vertical = 18.dp, horizontal = 7.dp)
             .testTag("tv_side_menu"),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // Compact original brand mark header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(42.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LiveTv,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                if (hasRailFocus) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasRailFocus) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                Spacer(modifier = Modifier.height(2.dp))
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
 
             topItems.forEach { (navItem, icon, labelRes) ->
                 val isVodDisabled = !vodAvailable && (navItem == TvNavItem.MOVIES || navItem == TvNavItem.SERIES)
                 TvSideMenuItem(
                     icon = icon,
+                    iconSize = navIconSize,
                     label = stringResource(labelRes),
                     expanded = hasRailFocus,
                     isSelected = activeItem == navItem,
@@ -170,11 +151,12 @@ fun TvSideMenu(
                     testTag = "tv_nav_${navItem.name.lowercase()}",
                 )
             }
-        }
 
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Spacer(modifier = Modifier.height(10.dp))
+
             TvSideMenuItem(
                 icon = Icons.Rounded.Settings,
+                iconSize = navIconSize,
                 label = stringResource(R.string.tv_nav_settings),
                 expanded = hasRailFocus,
                 isSelected = activeItem == TvNavItem.SETTINGS,
@@ -190,6 +172,7 @@ fun TvSideMenu(
 @Composable
 private fun TvSideMenuItem(
     icon: ImageVector,
+    iconSize: androidx.compose.ui.unit.Dp,
     label: String,
     expanded: Boolean,
     isSelected: Boolean,
@@ -213,8 +196,8 @@ private fun TvSideMenuItem(
     val contentColor = when {
         isFocused -> MaterialTheme.colorScheme.onPrimary
         isSelected -> MaterialTheme.colorScheme.onSurface
-        dimmed -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        dimmed -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
     }
 
     val focusMod = if (focusRequester != null) {
@@ -228,38 +211,25 @@ private fun TvSideMenuItem(
             .fillMaxWidth()
             .height(48.dp)
             .then(focusMod)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(containerColor)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .height(20.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(
-                    when {
-                        isFocused -> MaterialTheme.colorScheme.onPrimary
-                        isSelected -> MaterialTheme.colorScheme.primary
-                        else -> Color.Transparent
-                    }
-                ),
-        )
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = contentColor,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(iconSize),
         )
         if (expanded) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium.copy(
+                style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = if (isFocused || isSelected) FontWeight.Bold else FontWeight.Medium,
                 ),
                 color = contentColor,

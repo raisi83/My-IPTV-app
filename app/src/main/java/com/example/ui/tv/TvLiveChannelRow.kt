@@ -3,12 +3,14 @@ package com.example.ui.tv
 import android.view.ViewConfiguration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -64,10 +66,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Compact flat high-contrast TV channel row showing number, logo, name, and
- * current programme with a thin progress bar. Uses a solid filled accent background
- * when focused and supports full D-pad remote control (OK, long-press OK, Move mode,
- * Left to Groups, Right to EPG Grid).
+ * Compact high-contrast TV channel row inspired by the attached TiviMate-style layout:
+ * Left side: channel number, rounded TV badge/logo, crisp channel name + badges.
+ * Right side (when inline guide is enabled): aligned current & next programme cells
+ * separated by subtle grid dividers with an active programme highlight.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -119,18 +121,23 @@ fun TvLiveChannelRow(
         }
     }
 
-    val bgColor = when {
+    val rowBgColor = when {
+        isMoving -> MaterialTheme.colorScheme.primary
+        isFocused -> MaterialTheme.colorScheme.surfaceContainerHighest
+        isLastWatched -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.55f)
+    }
+    val cellFocusBg = when {
         isMoving -> MaterialTheme.colorScheme.primary
         isFocused -> MaterialTheme.colorScheme.primary
-        isLastWatched -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.75f)
     }
-    val primaryInk = if (isFocused || isMoving) {
+    val primaryInk = if (isMoving) {
         MaterialTheme.colorScheme.onPrimary
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val secondaryInk = if (isFocused || isMoving) {
+    val secondaryInk = if (isMoving) {
         MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.86f)
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
@@ -138,6 +145,8 @@ fun TvLiveChannelRow(
 
     val focusMod = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
     val displayName = displayChannelName(channel)
+    val smallIconSize = appearance.scaledIconDp(14).dp
+    val logoSize = appearance.scaledLogoDp().dp
 
     Row(
         modifier = modifier
@@ -217,8 +226,13 @@ fun TvLiveChannelRow(
                     else -> return@onPreviewKeyEvent false
                 }
             }
-            .clip(RoundedCornerShape(4.dp))
-            .background(bgColor)
+            .clip(RoundedCornerShape(6.dp))
+            .background(rowBgColor)
+            .border(
+                width = if (isFocused && !isMoving) 1.dp else 0.dp,
+                color = if (isFocused && !isMoving) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else Color.Transparent,
+                shape = RoundedCornerShape(6.dp),
+            )
             .onFocusChanged { focusState ->
                 isFocused = focusState.isFocused
                 if (focusState.isFocused) {
@@ -238,117 +252,221 @@ fun TvLiveChannelRow(
                     }
                 } else null,
             )
-            .padding(horizontal = 10.dp)
+            .padding(start = 10.dp, end = if (appearance.showInlineGuide) 4.dp else 10.dp)
             .testTag(if (isMoving) "channel_item_moving" else "channel_item_card"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Channel Number
-        if (appearance.showChannelNumbers) {
-            Text(
-                text = channelNumber.toString(),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    textDirection = TextDirection.Ltr,
-                ),
-                color = secondaryInk,
-                maxLines = 1,
-                modifier = Modifier.width(34.dp),
-            )
-        }
-
-        // Compact Logo
-        if (appearance.showChannelLogos) {
-            ChannelLogoBox(
-                channelName = displayName,
-                logoUrl = channel.logoUrl,
-                modifier = Modifier.size(appearance.listDensity.logoSizeDp.dp),
-            )
-        }
-
-        // Name + Current Programme + Progress Bar
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        // Left section: Number + Logo + Channel Name
+        Row(
+            modifier = if (appearance.showInlineGuide) {
+                Modifier.weight(0.47f)
+            } else {
+                Modifier.weight(1f)
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            if (appearance.showChannelNumbers) {
                 Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (isFocused || isLastWatched || isMoving) FontWeight.Bold else FontWeight.SemiBold,
-                        textDirection = TextDirection.Content,
+                    text = channelNumber.toString(),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (isFocused || isLastWatched) FontWeight.Bold else FontWeight.Medium,
+                        textDirection = TextDirection.Ltr,
                     ),
-                    color = primaryInk,
+                    color = secondaryInk,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.width(34.dp),
                 )
-                if (isFavorite) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = stringResource(R.string.favorite_badge_cd),
-                        tint = if (isFocused || isMoving) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
-                if (channel.tvArchiveDurationDays > 0) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
-                        contentDescription = stringResource(R.string.catchup_title),
-                        tint = secondaryInk,
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
-                if (channel.qualityVariants.size >= 2) {
+            }
+
+            if (appearance.showChannelLogos) {
+                ChannelLogoBox(
+                    channelName = displayName,
+                    logoUrl = channel.logoUrl,
+                    modifier = Modifier.size(logoSize),
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        text = stringResource(R.string.channel_merged_badge_format, channel.qualityVariants.size),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            textDirection = TextDirection.Ltr,
+                        text = displayName,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (isFocused || isLastWatched || isMoving) FontWeight.Bold else FontWeight.SemiBold,
+                            textDirection = TextDirection.Content,
+                        ),
+                        color = primaryInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isFavorite) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = stringResource(R.string.favorite_badge_cd),
+                            tint = if (isMoving) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(smallIconSize),
+                        )
+                    }
+                    if (channel.tvArchiveDurationDays > 0) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = stringResource(R.string.catchup_title),
+                            tint = secondaryInk,
+                            modifier = Modifier.size(smallIconSize),
+                        )
+                    }
+                    if (channel.qualityVariants.size >= 2) {
+                        Text(
+                            text = stringResource(R.string.channel_merged_badge_format, channel.qualityVariants.size),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                textDirection = TextDirection.Ltr,
+                            ),
+                            color = if (isMoving) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                // When inline guide is turned off, show current programme inline under the channel name
+                if (!appearance.showInlineGuide && epgNowNext?.current != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = epgNowNext.current.title,
+                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
+                            color = secondaryInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        LinearProgressIndicator(
+                            progress = { epgNowNext.progress },
+                            modifier = Modifier
+                                .width(76.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(1.5.dp)),
+                            color = if (isMoving) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Right section: Inline mini-EPG programme timeline cells matching the photo
+        if (appearance.showInlineGuide) {
+            Row(
+                modifier = Modifier
+                    .weight(0.53f)
+                    .fillMaxHeight()
+                    .padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                // Current programme cell (highlighted when focused, exact TiviMate look)
+                Box(
+                    modifier = Modifier
+                        .weight(0.68f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(cellFocusBg)
+                        .border(
+                            width = 1.dp,
+                            color = if (isFocused || isMoving) {
+                                Color.Transparent
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            },
+                            shape = RoundedCornerShape(4.dp),
+                        ),
+                ) {
+                    // Subtle accent vertical NOW edge
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(
+                                if (isFocused || isMoving) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                            ),
+                    )
+                    Text(
+                        text = epgNowNext?.current?.title ?: stringResource(R.string.tv_epg_no_programme),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (isFocused || isMoving) FontWeight.Bold else FontWeight.Medium,
+                            textDirection = TextDirection.Content,
                         ),
                         color = if (isFocused || isMoving) {
                             MaterialTheme.colorScheme.onPrimary
+                        } else if (epgNowNext?.current != null) {
+                            MaterialTheme.colorScheme.onSurface
                         } else {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                         },
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            if (epgNowNext?.current != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = epgNowNext.current.title,
-                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
-                        color = secondaryInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    LinearProgressIndicator(
-                        progress = { epgNowNext.progress },
                         modifier = Modifier
-                            .width(72.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(1.5.dp)),
-                        color = if (isFocused || isMoving) {
-                            MaterialTheme.colorScheme.onPrimary
+                            .align(Alignment.CenterStart)
+                            .padding(start = 10.dp, end = 8.dp),
+                    )
+                    if (epgNowNext?.current != null) {
+                        LinearProgressIndicator(
+                            progress = { epgNowNext.progress },
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .height(2.5.dp),
+                            color = if (isFocused || isMoving) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            trackColor = Color.Transparent,
+                        )
+                    }
+                }
+
+                // Next programme cell
+                Box(
+                    modifier = Modifier
+                        .weight(0.32f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (isMoving) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.52f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(4.dp),
+                        ),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = epgNowNext?.next?.title ?: stringResource(R.string.tv_epg_no_programme),
+                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                        color = if (isMoving) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                         } else {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                         },
-                        trackColor = if (isFocused || isMoving) {
-                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.28f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
                 }
             }
@@ -359,9 +477,9 @@ fun TvLiveChannelRow(
                 imageVector = Icons.Rounded.DragHandle,
                 contentDescription = stringResource(R.string.move_mode_channel_title),
                 tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(appearance.scaledIconDp(20).dp).padding(end = 4.dp),
             )
-        } else if (isLastWatched && !isFocused) {
+        } else if (!appearance.showInlineGuide && isLastWatched && !isFocused) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
@@ -369,7 +487,7 @@ fun TvLiveChannelRow(
                     .clip(RoundedCornerShape(2.dp))
                     .background(MaterialTheme.colorScheme.primary),
             )
-        } else {
+        } else if (!appearance.showInlineGuide) {
             Spacer(modifier = Modifier.width(3.dp))
         }
     }

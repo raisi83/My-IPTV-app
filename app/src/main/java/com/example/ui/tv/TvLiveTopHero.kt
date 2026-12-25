@@ -2,6 +2,7 @@ package com.example.ui.tv
 
 import android.view.ViewGroup
 import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,7 @@ import com.example.model.Channel
 import com.example.model.EpgNowNext
 import com.example.model.PlaybackStatus
 import com.example.model.activeQualityLabel
+import com.example.model.resolveGroupDisplayName
 import com.example.player.PlayerController
 import com.example.ui.playlist.ChannelLogoBox
 import com.example.ui.playlist.displayChannelName
@@ -73,9 +75,9 @@ import com.example.ui.playlist.formatEpgTime
 import com.example.ui.theme.LocalAppearanceSettings
 
 /**
- * Top broadcast hero strip for the TiviMate-style TV Live screen:
- * live muted preview video (reusing one PlayerController with LOW buffer) beside
- * high-contrast details of the focused channel and programme.
+ * Top broadcast hero strip inspired by the TiviMate-style layout:
+ * 16:9 rounded muted live preview on the start side beside a clean bordered info panel
+ * showing programme title, time range, slim progress bar, remaining minutes, and TV Guide action.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -88,6 +90,7 @@ fun TvLiveTopHero(
     onWatchFullscreen: (Channel) -> Unit,
     onOpenEpgGrid: () -> Unit,
     nowEpochMs: Long = 0L,
+    categoryRenames: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val appearance = LocalAppearanceSettings.current
@@ -160,18 +163,18 @@ fun TvLiveTopHero(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("tv_live_top_hero"),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Left/Start: 16:9 Live Video Preview (when enabled)
+        // Live Video Preview (rounded 16:9 matching the photo)
         if (livePreviewEnabled) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(Color.Black)
                     .clickable(enabled = channel != null) { channel?.let(onWatchFullscreen) }
                     .testTag("live_preview_pane"),
@@ -206,7 +209,7 @@ fun TvLiveTopHero(
 
                     if (playbackStatus is PlaybackStatus.Buffering) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(24.dp),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -219,77 +222,171 @@ fun TvLiveTopHero(
                         )
                     }
 
-                    // Compact live + resolution pill overlay
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Surface(
                             color = MaterialTheme.colorScheme.error,
-                            shape = RoundedCornerShape(3.dp),
+                            shape = RoundedCornerShape(4.dp),
                         ) {
                             Text(
                                 text = stringResource(R.string.live_on_air_badge),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onError,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                         if (!resolution.isNullOrBlank()) {
                             Surface(
                                 color = Color.Black.copy(alpha = 0.72f),
-                                shape = RoundedCornerShape(3.dp),
+                                shape = RoundedCornerShape(4.dp),
                             ) {
                                 Text(
                                     text = resolution,
                                     style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
                                     color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
                         }
                     }
 
-                    // Small mute indicator in bottom-end corner
                     Icon(
                         imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(6.dp)
-                            .size(16.dp),
+                            .padding(8.dp)
+                            .size(appearance.scaledIconDp(18).dp),
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.LiveTv,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                        modifier = Modifier.size(32.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(appearance.scaledIconDp(38).dp),
                     )
                 }
             }
         }
 
-        // Right/End: Focused channel & programme details
-        Column(
+        // Right/End: Clean programme info card matching the photo
+        Surface(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceBetween,
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         ) {
-            if (channel == null) {
-                Text(
-                    text = stringResource(R.string.live_preview_select_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (channel == null) {
+                    Text(
+                        text = stringResource(R.string.live_preview_select_hint),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val currentProg = epgNowNext?.current
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // Top: Programme title (prominent, like the photo) or "No information"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = currentProg?.title ?: stringResource(R.string.tv_epg_no_programme),
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textDirection = TextDirection.Content,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (appearance.showClock && nowEpochMs > 0L) {
+                                Text(
+                                    text = formatEpgTime(nowEpochMs),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        textDirection = TextDirection.Ltr,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        // Time range + slim progress bar + remaining minutes (exact photo rhythm)
+                        if (currentProg != null) {
+                            val remainingMin = ((currentProg.stopMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "${formatEpgTime(currentProg.startMs)} – ${formatEpgTime(currentProg.stopMs)}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        textDirection = TextDirection.Ltr,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                LinearProgressIndicator(
+                                    progress = { epgNowNext.progress },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp)),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                )
+                                Text(
+                                    text = "${remainingMin} min",
+                                    style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        } else {
+                            // Subtle progress line baseline matching the photo when no EPG info
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = displayGroupTitle(resolveGroupDisplayName(channel.groupTitle, categoryRenames)),
+                                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(1.5.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom metadata row: logo, number, channel name, favorite, next programme / guide button
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -297,13 +394,13 @@ fun TvLiveTopHero(
                             ChannelLogoBox(
                                 channelName = displayChannelName(channel),
                                 logoUrl = channel.logoUrl,
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(appearance.scaledLogoDp().coerceAtMost(36).dp),
                             )
                         }
                         if (appearance.showChannelNumbers && channelNumber != null) {
                             Text(
                                 text = "$channelNumber",
-                                style = MaterialTheme.typography.titleMedium.copy(
+                                style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     textDirection = TextDirection.Ltr,
                                 ),
@@ -312,8 +409,8 @@ fun TvLiveTopHero(
                         }
                         Text(
                             text = displayChannelName(channel),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
                                 textDirection = TextDirection.Content,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
@@ -326,7 +423,7 @@ fun TvLiveTopHero(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = stringResource(R.string.favorite_badge_cd),
                                 tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(appearance.scaledIconDp(16).dp),
                             )
                         }
                         channel.activeQualityLabel()?.takeIf { channel.qualityVariants.size >= 2 }?.let { qLabel ->
@@ -346,125 +443,12 @@ fun TvLiveTopHero(
                             }
                         }
                         Spacer(modifier = Modifier.weight(1f))
-                        Text(
-                            text = displayGroupTitle(channel.groupTitle),
-                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                        if (appearance.showClock && nowEpochMs > 0L) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(4.dp),
-                            ) {
-                                Text(
-                                    text = formatEpgTime(nowEpochMs),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        textDirection = TextDirection.Ltr,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    val currentProg = epgNowNext?.current
-                    if (currentProg != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = currentProg.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    textDirection = TextDirection.Content,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "${formatEpgTime(currentProg.startMs)}–${formatEpgTime(currentProg.stopMs)}",
-                                style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                            )
-                        }
-
-                        LinearProgressIndicator(
-                            progress = { epgNowNext.progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(1.5.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        )
-
-                        val remainingMin = ((currentProg.stopMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L)
-                        val durationMin = ((currentProg.stopMs - currentProg.startMs) / 60_000L).coerceAtLeast(1L)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "${durationMin}m • ${remainingMin}m left",
-                                style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = stringResource(R.string.tv_live_controls_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = stringResource(R.string.tv_epg_no_programme),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        TvHeroGuideButton(
+                            label = stringResource(R.string.tv_epg_grid_title),
+                            iconSize = appearance.scaledIconDp(17).dp,
+                            onClick = onOpenEpgGrid,
                         )
                     }
-                }
-
-                // Bottom row of hero: Next programme + compact TV Guide action + remote hint
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val nextProg = epgNowNext?.next
-                    if (nextProg != null) {
-                        Text(
-                            text = "${stringResource(R.string.epg_next_label)}: ${nextProg.title} (${formatEpgTime(nextProg.startMs)})",
-                            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.tv_live_controls_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    TvHeroGuideButton(
-                        label = stringResource(R.string.tv_epg_grid_title),
-                        onClick = onOpenEpgGrid,
-                    )
                 }
             }
         }
@@ -474,6 +458,7 @@ fun TvLiveTopHero(
 @Composable
 private fun TvHeroGuideButton(
     label: String,
+    iconSize: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -481,7 +466,7 @@ private fun TvHeroGuideButton(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .height(38.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(
                 if (isFocused) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -497,11 +482,11 @@ private fun TvHeroGuideButton(
             imageVector = Icons.Rounded.ViewAgenda,
             contentDescription = null,
             tint = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(iconSize),
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             color = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )

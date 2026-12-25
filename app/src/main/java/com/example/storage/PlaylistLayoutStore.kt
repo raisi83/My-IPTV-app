@@ -1,6 +1,8 @@
 package com.example.storage
 
 import android.content.Context
+import com.example.model.ChannelSortMode
+import com.example.model.GroupSortMode
 import com.example.model.LoginSourceMode
 import com.example.model.PlaylistLayout
 import org.json.JSONArray
@@ -9,10 +11,10 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Stores per-playlist category/channel order, moves, and hidden items locally.
- * Playlist filenames are SHA-256 hashes of the source identifier and channels
- * are keyed exclusively by SHA-256 hashes so no stream or playlist URL is ever
- * written in plain text.
+ * Stores per-playlist category/channel order, custom categories, renames, sort options,
+ * moves, and hidden items locally. Playlist filenames are SHA-256 hashes of the source
+ * identifier and channels are keyed exclusively by SHA-256 hashes so no stream or
+ * playlist URL is ever written in plain text.
  */
 class PlaylistLayoutStore(
     private val baseDir: File,
@@ -32,25 +34,9 @@ class PlaylistLayoutStore(
         return try {
             val json = JSONObject(file.readText(Charsets.UTF_8))
 
-            val categoryOrder = buildList {
-                val arr = json.optJSONArray(KEY_CATEGORY_ORDER)
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val value = arr.optString(i)
-                        if (value.isNotEmpty()) add(value)
-                    }
-                }
-            }
-
-            val hiddenCategories = buildSet {
-                val arr = json.optJSONArray(KEY_HIDDEN_CATEGORIES)
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val value = arr.optString(i)
-                        if (value.isNotEmpty()) add(value)
-                    }
-                }
-            }
+            val categoryOrder = readStringList(json, KEY_CATEGORY_ORDER)
+            val hiddenCategories = readStringList(json, KEY_HIDDEN_CATEGORIES).toSet()
+            val customCategories = readStringList(json, KEY_CUSTOM_CATEGORIES)
 
             val channelOrderByCategory = buildMap {
                 val obj = json.optJSONObject(KEY_CHANNEL_ORDER)
@@ -69,15 +55,9 @@ class PlaylistLayoutStore(
                 }
             }
 
-            val hiddenChannels = buildSet {
-                val arr = json.optJSONArray(KEY_HIDDEN_CHANNELS)
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val hash = arr.optString(i)
-                        if (hash.startsWith(HASH_PREFIX)) add(hash)
-                    }
-                }
-            }
+            val hiddenChannels = readStringList(json, KEY_HIDDEN_CHANNELS)
+                .filter { it.startsWith(HASH_PREFIX) }
+                .toSet()
 
             val overrides = buildMap {
                 val obj = json.optJSONObject(KEY_CATEGORY_OVERRIDES)
@@ -93,12 +73,22 @@ class PlaylistLayoutStore(
                 }
             }
 
+            val categoryRenames = readStringMap(json, KEY_CATEGORY_RENAMES)
+            val channelRenames = readStringMap(json, KEY_CHANNEL_RENAMES)
+                .filterKeys { it.startsWith(HASH_PREFIX) }
+
             PlaylistLayout(
                 categoryOrder = categoryOrder,
                 hiddenCategories = hiddenCategories,
                 channelOrderByCategory = channelOrderByCategory,
                 hiddenChannels = hiddenChannels,
                 channelCategoryOverrides = overrides,
+                customCategories = customCategories,
+                categoryRenames = categoryRenames,
+                channelRenames = channelRenames,
+                channelSortMode = ChannelSortMode.fromStorage(json.optString(KEY_CHANNEL_SORT_MODE, null)),
+                groupSortMode = GroupSortMode.fromStorage(json.optString(KEY_GROUP_SORT_MODE, null)),
+                removeNamePrefixes = json.optBoolean(KEY_REMOVE_PREFIXES, false),
             )
         } catch (_: Exception) {
             PlaylistLayout()
@@ -116,6 +106,7 @@ class PlaylistLayoutStore(
             val json = JSONObject().apply {
                 put(KEY_CATEGORY_ORDER, JSONArray(layout.categoryOrder))
                 put(KEY_HIDDEN_CATEGORIES, JSONArray(layout.hiddenCategories.toList()))
+                put(KEY_CUSTOM_CATEGORIES, JSONArray(layout.customCategories))
                 put(
                     KEY_CHANNEL_ORDER,
                     JSONObject().apply {
@@ -135,6 +126,25 @@ class PlaylistLayoutStore(
                         }
                     },
                 )
+                put(
+                    KEY_CATEGORY_RENAMES,
+                    JSONObject().apply {
+                        for ((key, value) in layout.categoryRenames) {
+                            if (key.isNotBlank() && value.isNotBlank()) put(key, value)
+                        }
+                    },
+                )
+                put(
+                    KEY_CHANNEL_RENAMES,
+                    JSONObject().apply {
+                        for ((hash, value) in layout.channelRenames) {
+                            if (hash.startsWith(HASH_PREFIX) && value.isNotBlank()) put(hash, value)
+                        }
+                    },
+                )
+                put(KEY_CHANNEL_SORT_MODE, layout.channelSortMode.storageValue)
+                put(KEY_GROUP_SORT_MODE, layout.groupSortMode.storageValue)
+                put(KEY_REMOVE_PREFIXES, layout.removeNamePrefixes)
             }
             tempFile.writeText(json.toString(), Charsets.UTF_8)
             if (file.exists()) file.delete()
@@ -150,6 +160,28 @@ class PlaylistLayoutStore(
         val tempFile = File(baseDir, "${file.name}.tmp")
         runCatching { tempFile.delete() }
         return !file.exists() || runCatching { file.delete() }.getOrDefault(false)
+    }
+
+    private fun readStringList(json: JSONObject, key: String): List<String> = buildList {
+        val arr = json.optJSONArray(key)
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val value = arr.optString(i)
+                if (value.isNotEmpty()) add(value)
+            }
+        }
+    }
+
+    private fun readStringMap(json: JSONObject, key: String): Map<String, String> = buildMap {
+        val obj = json.optJSONObject(key)
+        if (obj != null) {
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k)
+                if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+            }
+        }
     }
 
     private fun layoutFileFor(playlistKey: String): File? {
@@ -169,9 +201,15 @@ class PlaylistLayoutStore(
         private const val HASH_PREFIX = "sha256:"
         private const val KEY_CATEGORY_ORDER = "category_order"
         private const val KEY_HIDDEN_CATEGORIES = "hidden_categories"
+        private const val KEY_CUSTOM_CATEGORIES = "custom_categories"
         private const val KEY_CHANNEL_ORDER = "channel_order"
         private const val KEY_HIDDEN_CHANNELS = "hidden_channels"
         private const val KEY_CATEGORY_OVERRIDES = "category_overrides"
+        private const val KEY_CATEGORY_RENAMES = "category_renames"
+        private const val KEY_CHANNEL_RENAMES = "channel_renames"
+        private const val KEY_CHANNEL_SORT_MODE = "channel_sort_mode"
+        private const val KEY_GROUP_SORT_MODE = "group_sort_mode"
+        private const val KEY_REMOVE_PREFIXES = "remove_name_prefixes"
         private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
     }
 }

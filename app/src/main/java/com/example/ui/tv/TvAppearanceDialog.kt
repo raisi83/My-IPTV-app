@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +52,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.AppearanceSettings
 import com.example.model.FontScaleOption
+import com.example.model.IconSizeOption
 import com.example.model.ListDensityOption
 import com.example.model.ThemeAccent
 import com.example.ui.theme.swatchColor
@@ -78,10 +80,10 @@ fun TvAppearanceDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.76f)
-                .widthIn(min = 380.dp, max = 580.dp)
+                .fillMaxWidth(0.78f)
+                .widthIn(min = 400.dp, max = 620.dp)
                 .testTag("tv_appearance_dialog"),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
@@ -133,7 +135,7 @@ fun TvAppearanceDialog(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ThemeAccent.entries.forEachIndexed { idx, accent ->
@@ -142,13 +144,14 @@ fun TvAppearanceDialog(
                                 selected = settings.accent == accent,
                                 label = stringResource(accentLabelRes(accent)),
                                 focusRequester = if (idx == 0) firstFocus else null,
+                                modifier = Modifier.weight(1f),
                                 onClick = { onUpdateSettings(settings.copy(accent = accent)) },
                             )
                         }
                     }
                 }
 
-                // Font size
+                // Text / Font size
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = stringResource(R.string.tv_appearance_font_size_label),
@@ -166,6 +169,29 @@ fun TvAppearanceDialog(
                                 onClick = { onUpdateSettings(settings.copy(fontScale = option)) },
                                 modifier = Modifier.weight(1f),
                                 testTag = "tv_font_scale_${option.storageValue}",
+                            )
+                        }
+                    }
+                }
+
+                // Icon size
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.tv_appearance_icon_size_label),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        IconSizeOption.entries.forEach { option ->
+                            TvChoicePill(
+                                label = stringResource(iconSizeLabelRes(option)),
+                                selected = settings.iconSize == option,
+                                onClick = { onUpdateSettings(settings.copy(iconSize = option)) },
+                                modifier = Modifier.weight(1f),
+                                testTag = "tv_icon_size_${option.storageValue}",
                             )
                         }
                     }
@@ -198,6 +224,12 @@ fun TvAppearanceDialog(
 
                 // Toggle rows
                 TvAppearanceToggleRow(
+                    title = stringResource(R.string.tv_appearance_show_inline_guide),
+                    enabled = settings.showInlineGuide,
+                    onClick = { onUpdateSettings(settings.copy(showInlineGuide = !settings.showInlineGuide)) },
+                    testTag = "tv_toggle_inline_guide",
+                )
+                TvAppearanceToggleRow(
                     title = stringResource(R.string.tv_appearance_show_logos),
                     enabled = settings.showChannelLogos,
                     onClick = { onUpdateSettings(settings.copy(showChannelLogos = !settings.showChannelLogos)) },
@@ -208,6 +240,12 @@ fun TvAppearanceDialog(
                     enabled = settings.showChannelNumbers,
                     onClick = { onUpdateSettings(settings.copy(showChannelNumbers = !settings.showChannelNumbers)) },
                     testTag = "tv_toggle_numbers",
+                )
+                TvAppearanceToggleRow(
+                    title = stringResource(R.string.tv_appearance_show_group_counts),
+                    enabled = settings.showGroupCounts,
+                    onClick = { onUpdateSettings(settings.copy(showGroupCounts = !settings.showGroupCounts)) },
+                    testTag = "tv_toggle_group_counts",
                 )
                 TvAppearanceToggleRow(
                     title = stringResource(R.string.tv_appearance_show_clock),
@@ -250,6 +288,13 @@ private fun fontScaleLabelRes(option: FontScaleOption): Int = when (option) {
     FontScaleOption.SMALL -> R.string.tv_size_small
     FontScaleOption.NORMAL -> R.string.tv_size_normal
     FontScaleOption.LARGE -> R.string.tv_size_large
+    FontScaleOption.EXTRA_LARGE -> R.string.tv_size_extra_large
+}
+
+private fun iconSizeLabelRes(option: IconSizeOption): Int = when (option) {
+    IconSizeOption.SMALL -> R.string.tv_size_small
+    IconSizeOption.NORMAL -> R.string.tv_size_normal
+    IconSizeOption.LARGE -> R.string.tv_size_large
 }
 
 private fun densityLabelRes(option: ListDensityOption): Int = when (option) {
@@ -264,6 +309,7 @@ private fun TvAccentSwatch(
     selected: Boolean,
     label: String,
     focusRequester: FocusRequester?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -271,14 +317,14 @@ private fun TvAccentSwatch(
     val focusMod = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .then(focusMod)
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
             .testTag("tv_accent_${accent.storageValue}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -309,12 +355,13 @@ private fun TvAccentSwatch(
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium),
             color = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
-private fun TvChoicePill(
+internal fun TvChoicePill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -337,12 +384,12 @@ private fun TvChoicePill(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .border(
                 width = if (selected && !isFocused) 1.dp else 0.dp,
                 color = if (selected && !isFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(8.dp),
             )
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)
@@ -361,7 +408,7 @@ private fun TvChoicePill(
 }
 
 @Composable
-private fun TvAppearanceToggleRow(
+internal fun TvAppearanceToggleRow(
     title: String,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -385,7 +432,7 @@ private fun TvAppearanceToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)
@@ -433,7 +480,7 @@ private fun TvAppearanceButton(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)
@@ -451,7 +498,7 @@ private fun TvAppearanceButton(
 
 @Composable
 private fun TvAppearanceIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     testTag: String,
@@ -460,7 +507,7 @@ private fun TvAppearanceIconButton(
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)

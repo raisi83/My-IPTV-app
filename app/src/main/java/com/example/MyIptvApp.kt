@@ -25,10 +25,12 @@ import com.example.model.DiagnosticSnapshot
 import com.example.model.EpgNowNext
 import com.example.model.HomeSection
 import com.example.model.LoginSourceMode
+import com.example.model.PlaybackSettings
 import com.example.model.PlaylistUiState
 import com.example.model.VodContentType
 import com.example.model.VodPlaybackRequest
 import com.example.model.VodProgressEntry
+import java.security.MessageDigest
 import com.example.ui.player.BufferSettingsDialog
 import com.example.ui.player.CatchupDialog
 import com.example.ui.player.MpvPlayerScreen
@@ -39,10 +41,12 @@ import com.example.ui.playlist.LanguagePickerDialog
 import com.example.ui.playlist.PlaylistScreen
 import com.example.ui.playlist.rememberIsTvDevice
 import com.example.storage.AppearancePreferences
+import com.example.storage.PlaybackPreferences
 import com.example.ui.theme.MyIptvTheme
 import com.example.ui.tv.TvAboutDialog
 import com.example.ui.tv.TvAppearanceDialog
 import com.example.ui.tv.TvEpgGridScreen
+import com.example.ui.tv.TvPlaybackSettingsDialog
 import com.example.ui.vod.MovieDetailsScreen
 import com.example.ui.vod.SeriesDetailsScreen
 import com.example.ui.vod.VodLibraryScreen
@@ -64,30 +68,44 @@ fun MyIptvApp(
     val isTvDevice = rememberIsTvDevice()
     val activeChannel = state.activeChannel
     val enginePrefs = remember { context.getSharedPreferences("player_engine", Context.MODE_PRIVATE) }
-    var useMpv by remember { mutableStateOf(enginePrefs.getBoolean("use_mpv", false)) }
-    var bufferMode by remember {
-        mutableStateOf(BufferMode.fromStorage(enginePrefs.getString("buffer_mode", null)))
+    val playbackPrefs = remember { PlaybackPreferences(context) }
+    var playbackSettings by remember { mutableStateOf(playbackPrefs.load()) }
+    var livePreviewEnabled by remember {
+        mutableStateOf(enginePrefs.getBoolean("live_preview_enabled", true))
     }
+    var useMpv by remember { mutableStateOf(playbackSettings.useMpv) }
+    var bufferMode by remember { mutableStateOf(playbackSettings.bufferMode) }
     val appearancePrefs = remember { AppearancePreferences(context) }
     var appearanceSettings by remember { mutableStateOf(appearancePrefs.load()) }
     var showMultiView by remember { mutableStateOf(false) }
     var showEpgGrid by remember { mutableStateOf(false) }
     var showTvBufferDialog by remember { mutableStateOf(false) }
+    var showPlaybackDialog by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
+    var didAutoStartChannel by remember { mutableStateOf(false) }
     var catchupDialogChannel by remember { mutableStateOf<Channel?>(null) }
     var activeCatchupPlayback by remember { mutableStateOf<VodPlaybackRequest?>(null) }
     fun updateAppearance(next: AppearanceSettings) {
         appearanceSettings = next
         appearancePrefs.save(next)
     }
+    fun updatePlayback(next: PlaybackSettings) {
+        playbackSettings = next
+        useMpv = next.useMpv
+        bufferMode = next.bufferMode
+        playbackPrefs.save(next)
+    }
+    fun toggleLivePreview() {
+        val next = !livePreviewEnabled
+        livePreviewEnabled = next
+        enginePrefs.edit().putBoolean("live_preview_enabled", next).apply()
+    }
     fun selectMpv(value: Boolean) {
-        useMpv = value
-        enginePrefs.edit().putBoolean("use_mpv", value).apply()
+        updatePlayback(playbackSettings.copy(useMpv = value))
     }
     fun selectBufferMode(mode: BufferMode) {
-        bufferMode = mode
-        enginePrefs.edit().putString("buffer_mode", mode.storageValue).apply()
+        updatePlayback(playbackSettings.copy(bufferMode = mode))
     }
     fun readClipboardUrl(): String? {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -99,10 +117,29 @@ fun MyIptvApp(
         vodViewModel.bindAccount(xtreamCredentials)
     }
 
+    // Store only a SHA-256 hash of the last played channel URL (never plaintext)
+    LaunchedEffect(activeChannel?.streamUrl) {
+        val url = activeChannel?.streamUrl ?: return@LaunchedEffect
+        enginePrefs.edit().putString("last_channel_hash", sha256Hex(url)).apply()
+    }
+
     val isXtreamLoaded = state.loadedSourceMode == LoginSourceMode.XTREAM &&
         state.playlistState is PlaylistUiState.Loaded
     val activeVodPlayback = vodState.activePlayback
     val loadedChannels = (state.playlistState as? PlaylistUiState.Loaded)?.channels.orEmpty()
+
+    // Honor "Start on last channel at launch" once when playlist first loads
+    LaunchedEffect(loadedChannels.size, playbackSettings.startOnLastChannel) {
+        if (!didAutoStartChannel && playbackSettings.startOnLastChannel && loadedChannels.isNotEmpty() && activeChannel == null) {
+            didAutoStartChannel = true
+            val savedHash = enginePrefs.getString("last_channel_hash", null)
+            val target = savedHash?.let { h -> loadedChannels.firstOrNull { sha256Hex(it.streamUrl) == h } }
+                ?: loadedChannels.firstOrNull()
+            if (target != null) {
+                viewModel.openChannel(target)
+            }
+        }
+    }
 
     MyIptvTheme(appearance = appearanceSettings) {
     if (activeCatchupPlayback != null) {
@@ -259,6 +296,9 @@ fun MyIptvApp(
                 onSelectChannel = viewModel::openChannel,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onOpenEpgGrid = epgGridOpener,
+                defaultResizeMode = playbackSettings.defaultResizeMode,
+                preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
+                preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
             )
         }
         val dialogCh = catchupDialogChannel
@@ -483,9 +523,25 @@ fun MyIptvApp(
                     showEpgGrid = true
                 }
             },
+            onOpenPlaybackSettings = { showPlaybackDialog = true },
             onOpenBufferSettings = { showTvBufferDialog = true },
             onOpenAppearance = { showAppearanceDialog = true },
             onOpenAbout = { showAboutDialog = true },
+            onClearEpgCache = viewModel::clearEpgCache,
+            onOpenCreateCategoryDialog = viewModel::openCreateCategoryDialog,
+            onDismissCreateCategoryDialog = viewModel::dismissCreateCategoryDialog,
+            onCreateCategory = viewModel::createCategory,
+            onCreateCategoryAndMoveChannel = viewModel::createCategoryAndMoveChannel,
+            onDeleteCustomCategory = viewModel::deleteCustomCategory,
+            onOpenRenameCategoryDialog = viewModel::openRenameCategoryDialog,
+            onDismissRenameCategoryDialog = viewModel::dismissRenameCategoryDialog,
+            onRenameCategory = viewModel::renameCategory,
+            onOpenRenameChannelDialog = viewModel::openRenameChannelDialog,
+            onDismissRenameChannelDialog = viewModel::dismissRenameChannelDialog,
+            onRenameChannel = viewModel::renameChannel,
+            onSelectGroupSortMode = viewModel::setGroupSortMode,
+            onSelectChannelSortMode = viewModel::setChannelSortMode,
+            onToggleRemoveNamePrefixes = viewModel::setRemoveNamePrefixes,
             onResetPlaylistLayout = viewModel::resetPlaylistLayout,
             onChannelFocusRestored = viewModel::onChannelFocusRestored,
         )
@@ -582,7 +638,22 @@ fun MyIptvApp(
             onDismiss = { showAppearanceDialog = false },
         )
     }
+
+    if (showPlaybackDialog) {
+        TvPlaybackSettingsDialog(
+            settings = playbackSettings,
+            livePreviewEnabled = livePreviewEnabled,
+            onToggleLivePreview = ::toggleLivePreview,
+            onUpdateSettings = ::updatePlayback,
+            onDismiss = { showPlaybackDialog = false },
+        )
     }
+    }
+}
+
+private fun sha256Hex(value: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
 private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {

@@ -18,16 +18,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -61,9 +63,8 @@ import com.example.model.ChannelMergeMode
 import kotlinx.coroutines.delay
 
 /**
- * Flat, high-contrast TV Settings dialog accessible from the left side menu.
- * Exposes all playlist, guide, merging, preview, multi-view, buffer, and language actions
- * via D-pad Up/Down/OK/Back with solid filled focus states.
+ * Flat, high-contrast TiviMate-style TV Settings dialog accessible from the left side menu.
+ * Organized into clear sections with every row wired to a real working action.
  */
 @Composable
 fun TvSettingsOverlay(
@@ -74,11 +75,14 @@ fun TvSettingsOverlay(
     canOpenEpgGrid: Boolean,
     onOpenEpgGrid: () -> Unit,
     onOpenEpgSources: () -> Unit,
+    onClearEpgCache: (() -> Unit)? = null,
     onOpenLayoutAndMergeSettings: () -> Unit,
+    onOpenCreateCategory: (() -> Unit)? = null,
     onToggleLivePreview: () -> Unit,
     onOpenMultiView: () -> Unit,
     onReloadPlaylist: () -> Unit,
     onOpenChangeSource: () -> Unit,
+    onOpenPlaybackSettings: (() -> Unit)? = null,
     onOpenBufferSettings: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenAppearance: (() -> Unit)? = null,
@@ -105,10 +109,10 @@ fun TvSettingsOverlay(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.68f)
-                .widthIn(min = 380.dp, max = 560.dp)
+                .fillMaxWidth(0.70f)
+                .widthIn(min = 400.dp, max = 580.dp)
                 .testTag("tv_settings_dialog"),
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
@@ -137,44 +141,51 @@ fun TvSettingsOverlay(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp),
+                        .heightIn(max = 440.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (canOpenEpgGrid) {
-                        item(key = "epg_grid") {
+                    // Section: Appearance & Interface
+                    item(key = "sec_interface") {
+                        TvSettingsSectionHeader(stringResource(R.string.tv_settings_section_general))
+                    }
+                    if (onOpenAppearance != null) {
+                        item(key = "appearance") {
                             TvSettingsRow(
-                                icon = Icons.Rounded.ViewAgenda,
-                                title = stringResource(R.string.tv_epg_grid_title),
-                                subtitle = stringResource(R.string.tv_epg_grid_desc),
+                                icon = Icons.Rounded.Palette,
+                                title = stringResource(R.string.tv_appearance_title),
+                                subtitle = stringResource(R.string.tv_appearance_desc),
                                 onClick = {
                                     onDismiss()
-                                    onOpenEpgGrid()
+                                    onOpenAppearance()
                                 },
                                 modifier = Modifier.focusRequester(firstFocus),
-                                testTag = "tv_settings_epg_grid",
+                                testTag = "tv_settings_appearance",
                             )
                         }
                     }
-
-                    item(key = "epg_sources") {
+                    item(key = "language") {
                         TvSettingsRow(
-                            icon = Icons.AutoMirrored.Rounded.EventNote,
-                            title = stringResource(R.string.epg_dialog_title),
-                            subtitle = stringResource(R.string.epg_button_cd),
+                            icon = Icons.Rounded.Language,
+                            title = stringResource(R.string.language_button_cd),
+                            subtitle = stringResource(R.string.tv_language_desc),
                             onClick = {
                                 onDismiss()
-                                onOpenEpgSources()
+                                onOpenLanguageDialog()
                             },
-                            modifier = if (!canOpenEpgGrid) Modifier.focusRequester(firstFocus) else Modifier,
-                            testTag = "tv_settings_epg_sources",
+                            modifier = if (onOpenAppearance == null) Modifier.focusRequester(firstFocus) else Modifier,
+                            testTag = "tv_settings_language",
                         )
                     }
 
+                    // Section: Channels & Groups
+                    item(key = "sec_channels") {
+                        TvSettingsSectionHeader(stringResource(R.string.tv_settings_section_channels))
+                    }
                     item(key = "merge_and_layout") {
                         TvSettingsRow(
                             icon = Icons.Rounded.Layers,
@@ -191,21 +202,65 @@ fun TvSettingsOverlay(
                             testTag = "tv_settings_layout_merge",
                         )
                     }
-
-                    item(key = "preview") {
-                        TvSettingsRow(
-                            icon = if (livePreviewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            title = stringResource(
-                                if (livePreviewEnabled) R.string.live_preview_hide else R.string.live_preview_show
-                            ),
-                            subtitle = stringResource(
-                                if (livePreviewEnabled) R.string.tv_setting_on else R.string.tv_setting_off
-                            ),
-                            onClick = onToggleLivePreview,
-                            testTag = "tv_settings_preview_toggle",
-                        )
+                    if (onOpenCreateCategory != null) {
+                        item(key = "create_category") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.CreateNewFolder,
+                                title = stringResource(R.string.create_category_title),
+                                subtitle = stringResource(R.string.create_category_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenCreateCategory()
+                                },
+                                testTag = "tv_settings_create_category",
+                            )
+                        }
                     }
 
+                    // Section: Playback & Guide
+                    item(key = "sec_playback") {
+                        TvSettingsSectionHeader(stringResource(R.string.tv_settings_section_playback))
+                    }
+                    if (onOpenPlaybackSettings != null) {
+                        item(key = "playback") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.PlayCircle,
+                                title = stringResource(R.string.tv_playback_title),
+                                subtitle = stringResource(R.string.tv_playback_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenPlaybackSettings()
+                                },
+                                testTag = "tv_settings_playback",
+                            )
+                        }
+                    } else {
+                        item(key = "buffer") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.Speed,
+                                title = stringResource(R.string.player_buffer_title),
+                                subtitle = stringResource(R.string.player_buffer_button_cd),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenBufferSettings()
+                                },
+                                testTag = "tv_settings_buffer",
+                            )
+                        }
+                        item(key = "preview") {
+                            TvSettingsRow(
+                                icon = if (livePreviewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                title = stringResource(
+                                    if (livePreviewEnabled) R.string.live_preview_hide else R.string.live_preview_show
+                                ),
+                                subtitle = stringResource(
+                                    if (livePreviewEnabled) R.string.tv_setting_on else R.string.tv_setting_off
+                                ),
+                                onClick = onToggleLivePreview,
+                                testTag = "tv_settings_preview_toggle",
+                            )
+                        }
+                    }
                     if (canOpenMultiView) {
                         item(key = "multiview") {
                             TvSettingsRow(
@@ -220,20 +275,51 @@ fun TvSettingsOverlay(
                             )
                         }
                     }
-
-                    item(key = "buffer") {
+                    if (canOpenEpgGrid) {
+                        item(key = "epg_grid") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.ViewAgenda,
+                                title = stringResource(R.string.tv_epg_grid_title),
+                                subtitle = stringResource(R.string.tv_epg_grid_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenEpgGrid()
+                                },
+                                testTag = "tv_settings_epg_grid",
+                            )
+                        }
+                    }
+                    item(key = "epg_sources") {
                         TvSettingsRow(
-                            icon = Icons.Rounded.Speed,
-                            title = stringResource(R.string.player_buffer_title),
-                            subtitle = stringResource(R.string.player_buffer_button_cd),
+                            icon = Icons.AutoMirrored.Rounded.EventNote,
+                            title = stringResource(R.string.epg_dialog_title),
+                            subtitle = stringResource(R.string.epg_button_cd),
                             onClick = {
                                 onDismiss()
-                                onOpenBufferSettings()
+                                onOpenEpgSources()
                             },
-                            testTag = "tv_settings_buffer",
+                            testTag = "tv_settings_epg_sources",
                         )
                     }
+                    if (onClearEpgCache != null) {
+                        item(key = "clear_epg") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.DeleteSweep,
+                                title = stringResource(R.string.tv_epg_clear_title),
+                                subtitle = stringResource(R.string.tv_epg_clear_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onClearEpgCache()
+                                },
+                                testTag = "tv_settings_clear_epg",
+                            )
+                        }
+                    }
 
+                    // Section: Playlists & About
+                    item(key = "sec_playlists") {
+                        TvSettingsSectionHeader(stringResource(R.string.tv_settings_section_playlists))
+                    }
                     item(key = "reload") {
                         TvSettingsRow(
                             icon = Icons.Rounded.Refresh,
@@ -246,7 +332,6 @@ fun TvSettingsOverlay(
                             testTag = "tv_settings_reload",
                         )
                     }
-
                     item(key = "source") {
                         TvSettingsRow(
                             icon = Icons.Rounded.Link,
@@ -259,35 +344,6 @@ fun TvSettingsOverlay(
                             testTag = "tv_settings_source",
                         )
                     }
-
-                    if (onOpenAppearance != null) {
-                        item(key = "appearance") {
-                            TvSettingsRow(
-                                icon = Icons.Rounded.Palette,
-                                title = stringResource(R.string.tv_appearance_title),
-                                subtitle = stringResource(R.string.tv_appearance_desc),
-                                onClick = {
-                                    onDismiss()
-                                    onOpenAppearance()
-                                },
-                                testTag = "tv_settings_appearance",
-                            )
-                        }
-                    }
-
-                    item(key = "language") {
-                        TvSettingsRow(
-                            icon = Icons.Rounded.Language,
-                            title = stringResource(R.string.language_button_cd),
-                            subtitle = stringResource(R.string.tv_language_desc),
-                            onClick = {
-                                onDismiss()
-                                onOpenLanguageDialog()
-                            },
-                            testTag = "tv_settings_language",
-                        )
-                    }
-
                     if (onOpenAbout != null) {
                         item(key = "about") {
                             TvSettingsRow(
@@ -306,6 +362,16 @@ fun TvSettingsOverlay(
             }
         }
     }
+}
+
+@Composable
+private fun TvSettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp),
+    )
 }
 
 @Composable
@@ -330,7 +396,7 @@ private fun TvSettingsRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 50.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(bgColor)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)
@@ -343,7 +409,7 @@ private fun TvSettingsRow(
             imageVector = icon,
             contentDescription = null,
             tint = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(22.dp),
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -375,7 +441,7 @@ private fun TvSettingsIconButton(
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)

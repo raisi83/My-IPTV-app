@@ -1,0 +1,49 @@
+package com.example.storage
+
+import android.content.Context
+import com.example.model.BufferMode
+import com.example.model.PlaybackSettings
+import com.example.model.PreferredTrackLanguage
+import com.example.model.VideoResizeMode
+
+/**
+ * Stores playback settings in the existing "player_engine" SharedPreferences
+ * so existing use_mpv, buffer_mode, and live_preview_enabled choices are preserved.
+ */
+class PlaybackPreferences(context: Context) {
+
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun load(): PlaybackSettings = PlaybackSettings(
+        useMpv = prefs.getBoolean(KEY_USE_MPV, false),
+        bufferMode = BufferMode.fromStorage(prefs.getString(KEY_BUFFER_MODE, null)),
+        defaultResizeMode = resizeModeFromStorage(prefs.getString(KEY_DEFAULT_RESIZE_MODE, null)),
+        startOnLastChannel = prefs.getBoolean(KEY_START_LAST_CHANNEL, false),
+        preferredAudioLanguage = PreferredTrackLanguage.fromStorage(prefs.getString(KEY_AUDIO_LANG, null)),
+        preferredSubtitleLanguage = PreferredTrackLanguage.fromStorage(prefs.getString(KEY_SUBTITLE_LANG, null)),
+    )
+
+    fun save(settings: PlaybackSettings) {
+        prefs.edit()
+            .putBoolean(KEY_USE_MPV, settings.useMpv)
+            .putString(KEY_BUFFER_MODE, settings.bufferMode.storageValue)
+            .putString(KEY_DEFAULT_RESIZE_MODE, settings.defaultResizeMode.name)
+            .putBoolean(KEY_START_LAST_CHANNEL, settings.startOnLastChannel)
+            .putString(KEY_AUDIO_LANG, settings.preferredAudioLanguage.storageValue)
+            .putString(KEY_SUBTITLE_LANG, settings.preferredSubtitleLanguage.storageValue)
+            .apply()
+    }
+
+    private fun resizeModeFromStorage(value: String?): VideoResizeMode =
+        VideoResizeMode.entries.firstOrNull { it.name == value } ?: VideoResizeMode.FIT
+
+    private companion object {
+        const val PREFS_NAME = "player_engine"
+        const val KEY_USE_MPV = "use_mpv"
+        const val KEY_BUFFER_MODE = "buffer_mode"
+        const val KEY_DEFAULT_RESIZE_MODE = "default_resize_mode"
+        const val KEY_START_LAST_CHANNEL = "start_on_last_channel"
+        const val KEY_AUDIO_LANG = "preferred_audio_lang"
+        const val KEY_SUBTITLE_LANG = "preferred_subtitle_lang"
+    }
+}

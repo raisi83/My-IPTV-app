@@ -1,9 +1,8 @@
 package com.example.ui.playlist
 
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,30 +13,46 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
@@ -49,6 +64,9 @@ import com.example.model.HomeSection
 import com.example.model.MoveTarget
 import com.example.model.PlaylistUiState
 import com.example.model.matchesFavorite
+import com.example.model.resolveGroupDisplayName
+import com.example.ui.theme.LocalAppearanceSettings
+import com.example.ui.tv.TvEpgGridMath
 import com.example.ui.tv.TvLiveChannelRow
 import com.example.ui.tv.TvLiveGroupRow
 import com.example.ui.tv.TvLiveTopHero
@@ -58,12 +76,17 @@ import com.example.ui.tv.TvSettingsOverlay
 import com.example.ui.tv.TvSideMenu
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * TiviMate-style Android TV Live screen:
+ * TiviMate-style Android TV Live screen matching the user's reference photo:
  * - Narrow collapsible left side menu (Search, TV, Movies, Series, Settings)
- * - Top hero area: muted live preview + focused programme details + TV Guide action
- * - Two flat high-contrast columns: Groups & compact Channels (number, logo, name, programme + progress)
+ * - Top hero area: muted rounded live preview + bordered focused programme panel
+ * - Two crisp high-contrast columns: Groups (with counts & "+ New category") and
+ *   Channels + inline mini-EPG timeline with date/time markers
  * - Strict one-level-up Back navigation and automatic focus restoration
  */
 @Composable
@@ -84,17 +107,22 @@ internal fun TvLoadedChannelsView(
     showHomeSections: Boolean = false,
     livePreviewEnabled: Boolean = true,
     channelMergeMode: ChannelMergeMode = ChannelMergeMode.OFF,
+    customCategories: Set<String> = emptySet(),
+    categoryRenames: Map<String, String> = emptyMap(),
     onToggleLivePreview: () -> Unit = {},
     onSelectSection: (HomeSection) -> Unit = {},
     onReload: () -> Unit,
     onOpenEpgDialog: () -> Unit,
+    onClearEpgCache: (() -> Unit)? = null,
     onOpenEpgGrid: () -> Unit = {},
+    onOpenPlaybackSettings: (() -> Unit)? = null,
     onOpenBufferSettings: () -> Unit = {},
     onOpenChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenAppearance: (() -> Unit)? = null,
     onOpenAbout: (() -> Unit)? = null,
     onOpenLayoutSettingsDialog: () -> Unit,
+    onOpenCreateCategoryDialog: (() -> Unit)? = null,
     onGroupSelected: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearFilters: () -> Unit,
@@ -111,6 +139,7 @@ internal fun TvLoadedChannelsView(
     onCancelMove: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
+    val appearance = LocalAppearanceSettings.current
     val favoriteCount = remember(loaded.channels, favoriteStreamUrls) {
         loaded.channels.count { it.matchesFavorite(favoriteStreamUrls) }
     }
@@ -134,12 +163,10 @@ internal fun TvLoadedChannelsView(
     var channelsHaveFocus by remember { mutableStateOf(false) }
     var groupsHaveFocus by remember { mutableStateOf(false) }
 
-    // Stable 1-based channel numbers across the active filtered list
     val numberById = remember(visibleChannels) {
         visibleChannels.mapIndexed { idx, ch -> ch.id to (idx + 1) }.toMap()
     }
 
-    // Debounced live preview driven by D-pad focus
     var pendingPreviewChannelId by remember { mutableStateOf<String?>(lastFocusedChannelId) }
     var activePreviewChannelId by remember { mutableStateOf<String?>(lastFocusedChannelId) }
 
@@ -166,7 +193,6 @@ internal fun TvLoadedChannelsView(
             ?: visibleChannels.firstOrNull()
     }
 
-    // Rows of a lazy list only accept focus while composed, so scroll to the row first.
     val navigationScope = rememberCoroutineScope()
     val entryChannelId = pendingPreviewChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
         ?: visibleChannels.firstOrNull()?.id
@@ -206,7 +232,6 @@ internal fun TvLoadedChannelsView(
         }
     }
 
-    // Restore focus to last watched/focused channel after closing player or overlays
     LaunchedEffect(restoreChannelFocus, lastFocusedChannelId, visibleChannels) {
         if (restoreChannelFocus && lastFocusedChannelId != null) {
             val targetIndex = visibleChannels.indexOfFirst { it.id == lastFocusedChannelId }
@@ -221,7 +246,6 @@ internal fun TvLoadedChannelsView(
         }
     }
 
-    // Keep focus attached when entering Move mode
     LaunchedEffect(activeMoveTarget) {
         when (activeMoveTarget) {
             is MoveTarget.ChannelMove -> {
@@ -245,7 +269,6 @@ internal fun TvLoadedChannelsView(
         }
     }
 
-    // Initial focus into channel list on first open
     LaunchedEffect(Unit) {
         delay(100L)
         if (!restoreChannelFocus) {
@@ -256,7 +279,6 @@ internal fun TvLoadedChannelsView(
         }
     }
 
-    // Auto-dismiss transient "Movies/Series requires Xtream" toast message
     LaunchedEffect(showVodHint) {
         if (showVodHint) {
             delay(3_000L)
@@ -264,7 +286,6 @@ internal fun TvLoadedChannelsView(
         }
     }
 
-    // One-level-up Back behavior — never exits abruptly on TV
     BackHandler(enabled = activeMoveTarget != null) {
         onCancelMove()
     }
@@ -291,20 +312,30 @@ internal fun TvLoadedChannelsView(
         else -> TvNavItem.TV
     }
 
+    val dateTimeHeader = remember(nowEpochMs / 60_000L) {
+        if (nowEpochMs > 0L) {
+            SimpleDateFormat("EEE, MMM d, HH:mm", Locale.getDefault()).format(Date(nowEpochMs))
+        } else ""
+    }
+    val timelineLabels = remember(nowEpochMs / TvEpgGridMath.HALF_HOUR_MS) {
+        if (nowEpochMs > 0L) {
+            val start = TvEpgGridMath.floorToHalfHour(nowEpochMs)
+            val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+            Pair(fmt.format(Date(start)), fmt.format(Date(start + TvEpgGridMath.HALF_HOUR_MS)))
+        } else Pair("", "")
+    }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Collapsible left side navigation rail (replaces top button bar)
         TvSideMenu(
             activeItem = activeNavItem,
             vodAvailable = showHomeSections,
             focusRequesterForActive = sideMenuFocus,
             onExitToContent = {
-                if (showSearchOverlay) {
-                    showSearchOverlay = false
-                }
+                if (showSearchOverlay) showSearchOverlay = false
                 focusSelectedGroup()
             },
             onSelectItem = { navItem ->
@@ -344,15 +375,13 @@ internal fun TvLoadedChannelsView(
             },
         )
 
-        // Subtle vertical divider between rail and workspace
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         )
 
-        // Main Workspace
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -362,7 +391,6 @@ internal fun TvLoadedChannelsView(
                 activePreviewChannel?.let { EpgNowNext.compute(epgByChannelId[it.id], nowEpochMs) }
             }
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top hero strip: Live preview + focused programme details
                 TvLiveTopHero(
                     channel = activePreviewChannel,
                     channelNumber = activePreviewChannel?.let { numberById[it.id] },
@@ -372,15 +400,15 @@ internal fun TvLoadedChannelsView(
                     onWatchFullscreen = onChannelClick,
                     onOpenEpgGrid = onOpenEpgGrid,
                     nowEpochMs = nowEpochMs,
-                    modifier = Modifier.weight(if (livePreviewEnabled) 0.34f else 0.22f),
+                    categoryRenames = categoryRenames,
+                    modifier = Modifier.weight(if (livePreviewEnabled) 0.36f else 0.24f),
                 )
 
-                // Hairline separator
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                 )
 
                 if (activeMoveTarget != null) {
@@ -393,36 +421,29 @@ internal fun TvLoadedChannelsView(
                     )
                 }
 
-                // Bottom 2-column split: Groups + Channels
+                // Bottom 2-column split: Groups + Channels (with inline EPG timeline matching photo)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(if (livePreviewEnabled) 0.66f else 0.78f),
+                        .weight(if (livePreviewEnabled) 0.64f else 0.76f),
                 ) {
                     // Groups Column
                     Column(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .weight(0.27f)
-                            .widthIn(min = 170.dp, max = 250.dp)
+                            .weight(0.25f)
+                            .widthIn(min = 180.dp, max = 270.dp)
                             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                             .onFocusChanged { groupsHaveFocus = it.hasFocus },
                     ) {
-                        Text(
-                            text = stringResource(R.string.tv_groups_heading),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
                         LazyColumn(
                             state = groupListState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
                                 .testTag("tv_groups_list"),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             if (favoriteCount > 0) {
                                 item(key = FAVORITES_GROUP_KEY) {
@@ -434,9 +455,7 @@ internal fun TvLoadedChannelsView(
                                         focusRequester = if (selectedGroup == FAVORITES_GROUP_KEY) selectedGroupFocus else null,
                                         onClick = { onGroupSelected(FAVORITES_GROUP_KEY) },
                                         onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
-                                        onNavigateToChannels = {
-                                            focusChannels()
-                                        },
+                                        onNavigateToChannels = focusChannels,
                                     )
                                 }
                             }
@@ -448,17 +467,17 @@ internal fun TvLoadedChannelsView(
                                     focusRequester = if (selectedGroup == null) selectedGroupFocus else null,
                                     onClick = { onGroupSelected(null) },
                                     onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
-                                    onNavigateToChannels = {
-                                        focusChannels()
-                                    },
+                                    onNavigateToChannels = focusChannels,
                                 )
                             }
                             items(loaded.groups, key = { it.title }) { group ->
                                 val isMovingGroup = (activeMoveTarget as? MoveTarget.CategoryMove)?.groupTitle == group.title
+                                val shownTitle = displayGroupTitle(resolveGroupDisplayName(group.title, categoryRenames))
                                 TvLiveGroupRow(
-                                    title = displayGroupTitle(group.title),
+                                    title = shownTitle,
                                     count = group.channels.size,
                                     isSelected = selectedGroup == group.title,
+                                    isCustom = group.title in customCategories,
                                     isMoving = isMovingGroup,
                                     focusRequester = when {
                                         isMovingGroup -> moveCategoryRequester
@@ -474,55 +493,105 @@ internal fun TvLoadedChannelsView(
                                     onConfirmMove = onConfirmMove,
                                     onCancelMove = onCancelMove,
                                     onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
-                                    onNavigateToChannels = {
-                                        focusChannels()
-                                    },
+                                    onNavigateToChannels = focusChannels,
                                 )
+                            }
+                            if (onOpenCreateCategoryDialog != null) {
+                                item(key = "__tv_create_group__") {
+                                    TvCreateCategoryRow(
+                                        onClick = onOpenCreateCategoryDialog,
+                                        onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
+                                        onNavigateToChannels = focusChannels,
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Hairline separator between groups and channels
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
                     )
 
-                    // Channels Column
+                    // Channels + Inline Mini-EPG Column
                     Column(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .weight(0.73f)
+                            .weight(0.75f)
                             .background(MaterialTheme.colorScheme.background)
                             .onFocusChanged { channelsHaveFocus = it.hasFocus },
                     ) {
+                        // Header row: Date/time (or group name) on left, timeline markers on right
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = selectedGroup?.let { displayGroupTitle(it) }
-                                    ?: stringResource(R.string.tv_all_channels),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    textDirection = TextDirection.Content,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = stringResource(R.string.channels_count_format, visibleChannels.size),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Row(
+                                modifier = if (appearance.showInlineGuide) Modifier.weight(0.47f) else Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (appearance.showClock && dateTimeHeader.isNotEmpty()) {
+                                        dateTimeHeader
+                                    } else {
+                                        selectedGroup?.let { displayGroupTitle(resolveGroupDisplayName(it, categoryRenames)) }
+                                            ?: stringResource(R.string.tv_all_channels)
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        textDirection = TextDirection.Content,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!appearance.showInlineGuide) {
+                                    Text(
+                                        text = stringResource(R.string.channels_count_format, visibleChannels.size),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (appearance.showInlineGuide) {
+                                Row(
+                                    modifier = Modifier.weight(0.53f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = timelineLabels.first,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            textDirection = TextDirection.Ltr,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(0.68f).padding(start = 6.dp),
+                                    )
+                                    Text(
+                                        text = timelineLabels.second,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            textDirection = TextDirection.Ltr,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(0.32f).padding(start = 6.dp),
+                                    )
+                                }
+                            }
                         }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        )
 
                         if (visibleChannels.isEmpty()) {
                             EmptyFilterMatchesState(
@@ -538,7 +607,7 @@ internal fun TvLoadedChannelsView(
                                     .fillMaxWidth()
                                     .weight(1f)
                                     .testTag("channel_list"),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 itemsIndexed(
@@ -573,9 +642,7 @@ internal fun TvLoadedChannelsView(
                                         onMoveToBottom = onMoveToBottom,
                                         onConfirmMove = onConfirmMove,
                                         onCancelMove = onCancelMove,
-                                        onNavigateToGroups = {
-                                            focusSelectedGroup()
-                                        },
+                                        onNavigateToGroups = focusSelectedGroup,
                                         onNavigateToEpgGrid = onOpenEpgGrid,
                                     )
                                 }
@@ -585,7 +652,6 @@ internal fun TvLoadedChannelsView(
                 }
             }
 
-            // Search Overlay (triggered from Side Menu)
             if (showSearchOverlay) {
                 TvSearchOverlay(
                     channels = loaded.channels,
@@ -605,7 +671,6 @@ internal fun TvLoadedChannelsView(
                 )
             }
 
-            // Subtle banner when user selects Movies/Series without an Xtream account
             if (showVodHint) {
                 Surface(
                     modifier = Modifier
@@ -634,11 +699,14 @@ internal fun TvLoadedChannelsView(
             canOpenEpgGrid = loaded.channels.isNotEmpty(),
             onOpenEpgGrid = onOpenEpgGrid,
             onOpenEpgSources = onOpenEpgDialog,
+            onClearEpgCache = onClearEpgCache,
             onOpenLayoutAndMergeSettings = onOpenLayoutSettingsDialog,
+            onOpenCreateCategory = onOpenCreateCategoryDialog,
             onToggleLivePreview = onToggleLivePreview,
             onOpenMultiView = onOpenMultiView,
             onReloadPlaylist = onReload,
             onOpenChangeSource = onOpenChangeUrlSheet,
+            onOpenPlaybackSettings = onOpenPlaybackSettings,
             onOpenBufferSettings = onOpenBufferSettings,
             onOpenLanguageDialog = onOpenLanguageDialog,
             onOpenAppearance = onOpenAppearance,
@@ -647,6 +715,62 @@ internal fun TvLoadedChannelsView(
                 showSettingsOverlay = false
                 runCatching { sideMenuFocus.requestFocus() }
             },
+        )
+    }
+}
+
+@Composable
+private fun TvCreateCategoryRow(
+    onClick: () -> Unit,
+    onNavigateToSideMenu: () -> Unit,
+    onNavigateToChannels: () -> Unit,
+) {
+    val appearance = LocalAppearanceSettings.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var isFocused by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .height(appearance.listDensity.groupRowHeightDp.dp)
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (keyEvent.key) {
+                    Key.DirectionLeft -> {
+                        if (isRtl) onNavigateToChannels() else onNavigateToSideMenu()
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (isRtl) onNavigateToSideMenu() else onNavigateToChannels()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp)
+            .testTag("tv_create_category_row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.CreateNewFolder,
+            contentDescription = null,
+            tint = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(appearance.scaledIconDp(18).dp),
+        )
+        Text(
+            text = stringResource(R.string.create_category_title),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+            ),
+            color = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -5,16 +5,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,9 +58,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Compact flat high-contrast TV group row with solid filled accent focus.
- * Supports D-pad navigation (Left -> side menu, Right -> channel list, OK -> select,
- * long-press OK -> category menu, Move mode -> Up/Down/Left/Right/OK/Back).
+ * High-contrast TV group row matching the clean pill highlight style of the TV guide photo.
+ * Honors font scale, icon size, list density, and showGroupCounts.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -70,6 +68,7 @@ fun TvLiveGroupRow(
     count: Int,
     isSelected: Boolean,
     isFavorites: Boolean = false,
+    isCustom: Boolean = false,
     isMoving: Boolean = false,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
@@ -112,22 +111,25 @@ fun TvLiveGroupRow(
 
     val bgColor = when {
         isMoving -> MaterialTheme.colorScheme.primary
-        isFocused -> MaterialTheme.colorScheme.primary
+        isFocused -> MaterialTheme.colorScheme.onSurface
         isSelected -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> Color.Transparent
     }
     val fgColor = when {
-        isMoving || isFocused -> MaterialTheme.colorScheme.onPrimary
+        isMoving -> MaterialTheme.colorScheme.onPrimary
+        isFocused -> MaterialTheme.colorScheme.surfaceContainerLowest
         isSelected -> MaterialTheme.colorScheme.onSurface
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
     }
     val countColor = when {
-        isMoving || isFocused -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+        isMoving -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+        isFocused -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.78f)
         isSelected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
     }
 
     val focusMod = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
+    val rowIconSize = appearance.scaledIconDp(17).dp
 
     Row(
         modifier = modifier
@@ -209,7 +211,7 @@ fun TvLiveGroupRow(
                     else -> return@onPreviewKeyEvent false
                 }
             }
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .onFocusChanged { focusState ->
                 isFocused = focusState.isFocused
@@ -229,35 +231,37 @@ fun TvLiveGroupRow(
                 } else null,
             )
             .semantics { selected = isSelected }
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 14.dp)
             .testTag(if (isMoving) "tv_group_moving" else "tv_group_${title.lowercase().replace(' ', '_')}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .height(18.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(
-                    when {
-                        isMoving || isFocused -> MaterialTheme.colorScheme.onPrimary
-                        isSelected -> MaterialTheme.colorScheme.primary
-                        else -> Color.Transparent
-                    }
-                ),
-        )
         if (isFavorites) {
             Icon(
                 imageVector = Icons.Rounded.Star,
                 contentDescription = null,
-                tint = if (isFocused || isMoving) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(15.dp),
+                tint = when {
+                    isMoving -> MaterialTheme.colorScheme.onPrimary
+                    isFocused -> MaterialTheme.colorScheme.surfaceContainerLowest
+                    else -> MaterialTheme.colorScheme.tertiary
+                },
+                modifier = Modifier.size(rowIconSize),
+            )
+        } else if (isCustom) {
+            Icon(
+                imageVector = Icons.Rounded.Folder,
+                contentDescription = null,
+                tint = when {
+                    isMoving -> MaterialTheme.colorScheme.onPrimary
+                    isFocused -> MaterialTheme.colorScheme.surfaceContainerLowest
+                    else -> MaterialTheme.colorScheme.primary
+                },
+                modifier = Modifier.size(rowIconSize),
             )
         }
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = if (isSelected || isFocused || isMoving) FontWeight.Bold else FontWeight.Medium,
                 textDirection = TextDirection.Content,
             ),
@@ -271,12 +275,15 @@ fun TvLiveGroupRow(
                 imageVector = Icons.Rounded.DragHandle,
                 contentDescription = stringResource(R.string.menu_move),
                 tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(appearance.scaledIconDp(20).dp),
             )
-        } else {
+        } else if (appearance.showGroupCounts) {
             Text(
                 text = count.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    textDirection = TextDirection.Ltr,
+                ),
                 color = countColor,
                 maxLines = 1,
             )

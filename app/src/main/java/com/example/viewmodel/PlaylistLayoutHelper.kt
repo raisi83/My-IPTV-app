@@ -1,7 +1,9 @@
 package com.example.viewmodel
 
 import com.example.model.Channel
+import com.example.model.ChannelSortMode
 import com.example.model.FAVORITES_GROUP_KEY
+import com.example.model.GroupSortMode
 import com.example.model.PlaylistLayout
 
 internal object PlaylistLayoutHelper {
@@ -22,12 +24,14 @@ internal object PlaylistLayoutHelper {
             removeAt(currentIdx)
             add(targetIdx, groupTitle)
         }
-        // Preserve any hidden categories in their relative spots at the end
         val mergedOrder = buildList {
             addAll(reorderedVisible)
             layout.categoryOrder.forEach { if (it !in this) add(it) }
         }
-        return layout.copy(categoryOrder = mergedOrder)
+        return layout.copy(
+            categoryOrder = mergedOrder,
+            groupSortMode = GroupSortMode.DEFAULT,
+        )
     }
 
     fun moveChannel(
@@ -49,7 +53,6 @@ internal object PlaylistLayoutHelper {
             removeAt(currentIdx)
             add(targetIdx, channelHash)
         }
-        // Preserve any hidden channel hashes in this category so unhiding keeps order stable
         val existingSaved = layout.channelOrderByCategory[groupTitle].orEmpty()
         val mergedHashes = buildList {
             addAll(reorderedHashes)
@@ -58,7 +61,10 @@ internal object PlaylistLayoutHelper {
         val updatedMap = layout.channelOrderByCategory.toMutableMap().apply {
             put(groupTitle, mergedHashes)
         }
-        return layout.copy(channelOrderByCategory = updatedMap)
+        return layout.copy(
+            channelOrderByCategory = updatedMap,
+            channelSortMode = ChannelSortMode.DEFAULT,
+        )
     }
 
     fun moveCategoryToEdge(
@@ -107,6 +113,76 @@ internal object PlaylistLayoutHelper {
         return layout.copy(hiddenChannels = layout.hiddenChannels - channelHash)
     }
 
+    fun createCategory(
+        layout: PlaylistLayout,
+        rawName: String,
+        existingCategories: List<String> = emptyList(),
+    ): PlaylistLayout {
+        val name = rawName.trim()
+        if (name.isEmpty() || name == FAVORITES_GROUP_KEY) return layout
+        val alreadyExists = layout.customCategories.any { it.equals(name, ignoreCase = true) } ||
+            existingCategories.any { it.equals(name, ignoreCase = true) }
+        if (alreadyExists) {
+            // Unhide if it existed and was hidden
+            return layout.copy(hiddenCategories = layout.hiddenCategories - name)
+        }
+        val nextCustom = layout.customCategories + name
+        val nextOrder = if (layout.categoryOrder.isNotEmpty() && name !in layout.categoryOrder) {
+            layout.categoryOrder + name
+        } else {
+            layout.categoryOrder
+        }
+        return layout.copy(
+            customCategories = nextCustom,
+            categoryOrder = nextOrder,
+            hiddenCategories = layout.hiddenCategories - name,
+        )
+    }
+
+    fun deleteCustomCategory(layout: PlaylistLayout, groupTitle: String): PlaylistLayout {
+        if (groupTitle !in layout.customCategories) return layout
+        val nextCustom = layout.customCategories.filterNot { it == groupTitle }
+        val nextOrder = layout.categoryOrder.filterNot { it == groupTitle }
+        val nextHidden = layout.hiddenCategories - groupTitle
+        val nextRenames = layout.categoryRenames - groupTitle
+        val nextOverrides = layout.channelCategoryOverrides.filterValues { it != groupTitle }
+        val nextChannelOrder = layout.channelOrderByCategory - groupTitle
+        return layout.copy(
+            customCategories = nextCustom,
+            categoryOrder = nextOrder,
+            hiddenCategories = nextHidden,
+            categoryRenames = nextRenames,
+            channelCategoryOverrides = nextOverrides,
+            channelOrderByCategory = nextChannelOrder,
+        )
+    }
+
+    fun renameCategory(layout: PlaylistLayout, groupTitle: String, rawNewName: String): PlaylistLayout {
+        if (groupTitle == FAVORITES_GROUP_KEY) return layout
+        val newName = rawNewName.trim()
+        val nextRenames = layout.categoryRenames.toMutableMap().apply {
+            if (newName.isEmpty() || newName == groupTitle) remove(groupTitle) else put(groupTitle, newName)
+        }
+        return layout.copy(categoryRenames = nextRenames)
+    }
+
+    fun renameChannel(layout: PlaylistLayout, channelHash: String, rawNewName: String): PlaylistLayout {
+        val newName = rawNewName.trim()
+        val nextRenames = layout.channelRenames.toMutableMap().apply {
+            if (newName.isEmpty()) remove(channelHash) else put(channelHash, newName)
+        }
+        return layout.copy(channelRenames = nextRenames)
+    }
+
+    fun setChannelSortMode(layout: PlaylistLayout, mode: ChannelSortMode): PlaylistLayout =
+        layout.copy(channelSortMode = mode)
+
+    fun setGroupSortMode(layout: PlaylistLayout, mode: GroupSortMode): PlaylistLayout =
+        layout.copy(groupSortMode = mode)
+
+    fun setRemoveNamePrefixes(layout: PlaylistLayout, enabled: Boolean): PlaylistLayout =
+        layout.copy(removeNamePrefixes = enabled)
+
     fun moveChannelToCategory(
         layout: PlaylistLayout,
         channelHash: String,
@@ -114,25 +190,25 @@ internal object PlaylistLayoutHelper {
         toGroup: String,
         currentTargetHashes: List<String>,
     ): PlaylistLayout {
-        if (toGroup == FAVORITES_GROUP_KEY || toGroup.isBlank() || fromGroup == toGroup) return layout
+        val target = toGroup.trim()
+        if (target == FAVORITES_GROUP_KEY || target.isBlank() || fromGroup == target) return layout
 
         val updatedOverrides = layout.channelCategoryOverrides.toMutableMap().apply {
-            put(channelHash, toGroup)
+            put(channelHash, target)
         }
         val updatedOrder = layout.channelOrderByCategory.toMutableMap()
         updatedOrder[fromGroup]?.let { oldList ->
             val filtered = oldList.filter { it != channelHash }
             if (filtered.isEmpty()) updatedOrder.remove(fromGroup) else updatedOrder[fromGroup] = filtered
         }
-        val targetList = (updatedOrder[toGroup] ?: currentTargetHashes).toMutableList()
+        val targetList = (updatedOrder[target] ?: currentTargetHashes).toMutableList()
         if (channelHash !in targetList) {
             targetList.add(channelHash)
         }
-        updatedOrder[toGroup] = targetList
+        updatedOrder[target] = targetList
 
-        // Also ensure target category is visible if user explicitly moves a channel into it
         return layout.copy(
-            hiddenCategories = layout.hiddenCategories - toGroup,
+            hiddenCategories = layout.hiddenCategories - target,
             channelCategoryOverrides = updatedOverrides,
             channelOrderByCategory = updatedOrder,
         )

@@ -114,6 +114,9 @@ fun PlayerScreen(
     onSelectChannel: ((Channel) -> Unit)? = null,
     onToggleFavorite: ((Channel) -> Unit)? = null,
     onOpenEpgGrid: (() -> Unit)? = null,
+    defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
+    preferredAudioLanguage: String? = null,
+    preferredSubtitleLanguage: String? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -132,7 +135,7 @@ fun PlayerScreen(
     val isMuted by controller.isMuted.collectAsState()
     val videoResolution by controller.videoResolution.collectAsState()
 
-    var resizeMode by remember { mutableStateOf(VideoResizeMode.FIT) }
+    var resizeMode by remember(defaultResizeMode) { mutableStateOf(defaultResizeMode) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showBufferDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
@@ -245,10 +248,16 @@ fun PlayerScreen(
     }
 
     // Prepare selected channel whenever the user taps/zaps to a new channel or switches quality
-    LaunchedEffect(channel.id, channel.streamUrl) {
+    LaunchedEffect(channel.id, channel.streamUrl, preferredAudioLanguage, preferredSubtitleLanguage) {
         controlsVisible = true
         interactionTick++
         val player = controller.ensurePlayer()
+        if (preferredAudioLanguage != null || preferredSubtitleLanguage != null) {
+            val builder = player.trackSelectionParameters.buildUpon()
+            preferredAudioLanguage?.let { builder.setPreferredAudioLanguage(it) }
+            preferredSubtitleLanguage?.let { builder.setPreferredTextLanguage(it) }
+            player.trackSelectionParameters = builder.build()
+        }
         playerViewRef?.player = player
         controller.prepareAndPlay(channel)
     }
