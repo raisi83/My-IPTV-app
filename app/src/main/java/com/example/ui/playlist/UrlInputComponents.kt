@@ -69,6 +69,7 @@ fun PlaylistUrlInputField(
             modifier = modifier
                 .fillMaxWidth()
                 .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                .dpadTextFieldExit(urlInput.isEmpty())
                 .testTag(testTag),
             placeholder = {
                 Text(

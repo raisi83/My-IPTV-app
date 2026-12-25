@@ -353,6 +353,7 @@ internal fun XtreamLoginFormFields(
                     .fillMaxWidth()
                     .then(if (serverFocusRequester != null) Modifier.focusRequester(serverFocusRequester) else Modifier)
                     .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                    .dpadTextFieldExit(serverUrl.isEmpty())
                     .testTag("xtream_server_url_input"),
                 label = { Text(text = stringResource(R.string.xtream_server_url_label)) },
                 placeholder = {
@@ -461,6 +462,7 @@ internal fun XtreamLoginFormFields(
                 modifier = Modifier
                     .fillMaxWidth()
                     .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                    .dpadTextFieldExit(username.isEmpty())
                     .testTag("xtream_username_input"),
                 label = { Text(text = stringResource(R.string.xtream_username_label)) },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
@@ -501,6 +503,7 @@ internal fun XtreamLoginFormFields(
                 modifier = Modifier
                     .fillMaxWidth()
                     .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                    .dpadTextFieldExit(password.isEmpty())
                     .testTag("xtream_password_input"),
                 label = { Text(text = stringResource(R.string.xtream_password_label)) },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),

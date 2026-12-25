@@ -8,14 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,12 +28,9 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -171,6 +165,18 @@ internal fun TvLoadedChannelsView(
         }
     }
 
+    // On TV, open with the remote on a channel instead of the search box.
+    LaunchedEffect(Unit) {
+        if (isTvDevice && !restoreChannelFocus && activeMoveTarget == null) {
+            val index = visibleChannels.indexOfFirst { it.id == lastFocusedChannelId }.coerceAtLeast(0)
+            if (visibleChannels.isNotEmpty()) {
+                channelListState.scrollToItem(index)
+                delay(120L)
+                runCatching { targetChannelRequester.requestFocus() }
+            }
+        }
+    }
+
     LaunchedEffect(activeMoveTarget) {
         when (activeMoveTarget) {
             is MoveTarget.ChannelMove -> {
@@ -255,43 +261,30 @@ internal fun TvLoadedChannelsView(
                 modifier = Modifier.weight(1f),
             )
 
-            OutlinedButton(
+            IconButton(
                 onClick = onReload,
                 modifier = Modifier
-                    .height(48.dp)
-                    .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
+                    .dpadIconFocusRing()
                     .testTag("reload_playlist_button"),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    contentDescription = stringResource(R.string.reload_playlist),
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = stringResource(R.string.reload_playlist), maxLines = 1)
             }
 
-            Button(
+            IconButton(
                 onClick = onOpenChangeUrlSheet,
                 modifier = Modifier
-                    .height(48.dp)
-                    .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
+                    .dpadIconFocusRing()
                     .testTag("change_url_button"),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Link,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    contentDescription = stringResource(R.string.tv_edit_url_button),
+                    tint = MaterialTheme.colorScheme.primary,
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = stringResource(R.string.tv_edit_url_button), maxLines = 1)
             }
 
             IconButton(
@@ -534,6 +527,8 @@ internal fun TvLoadedChannelsView(
                                     focusRequester = when {
                                         isMovingChannel -> moveChannelRequester
                                         isTarget -> targetChannelRequester
+                                        lastFocusedChannelId == null &&
+                                            channel.id == visibleChannels.firstOrNull()?.id -> targetChannelRequester
                                         else -> null
                                     },
                                     isLastWatched = isTarget,

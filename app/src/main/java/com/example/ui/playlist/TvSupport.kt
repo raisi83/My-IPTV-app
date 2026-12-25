@@ -1,5 +1,12 @@
 package com.example.ui.playlist
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.FocusDirection
 import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -86,3 +93,22 @@ fun Modifier.dpadIconFocusRing(
     scaleOnFocus = 1.08f,
     onFocusChange = onFocusChange,
 )
+
+/**
+ * Lets a remote leave a single-line text field: Up/Down always move focus,
+ * Left/Right only while the field is empty so the cursor stays usable.
+ */
+fun Modifier.dpadTextFieldExit(isEmpty: Boolean): Modifier = composed {
+    val focusManager = LocalFocusManager.current
+    onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val direction = when (event.key) {
+            Key.DirectionUp -> FocusDirection.Up
+            Key.DirectionDown -> FocusDirection.Down
+            Key.DirectionLeft -> if (isEmpty) FocusDirection.Left else null
+            Key.DirectionRight -> if (isEmpty) FocusDirection.Right else null
+            else -> null
+        }
+        direction != null && focusManager.moveFocus(direction)
+    }
+}

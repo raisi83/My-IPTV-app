@@ -1,5 +1,6 @@
 package com.example.ui.playlist
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ internal fun ChannelSearchField(
         onValueChange = onSearchQueryChange,
         modifier = modifier
             .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+            .dpadTextFieldExit(searchQuery.isEmpty())
             .testTag("channel_search_input"),
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(
@@ -50,6 +52,8 @@ internal fun ChannelSearchField(
                 text = stringResource(R.string.search_channels_placeholder),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         },
         leadingIcon = {
