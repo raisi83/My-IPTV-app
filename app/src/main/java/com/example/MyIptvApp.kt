@@ -52,6 +52,7 @@ import com.example.ui.vod.SeriesDetailsScreen
 import com.example.ui.vod.VodLibraryScreen
 import com.example.ui.vod.VodMpvPlayerScreen
 import com.example.ui.vod.VodPlayerScreen
+import com.example.viewmodel.EpgViewModel
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.VodViewModel
 
@@ -59,9 +60,11 @@ import com.example.viewmodel.VodViewModel
 fun MyIptvApp(
     viewModel: MainViewModel = viewModel(),
     vodViewModel: VodViewModel = viewModel(),
+    epgViewModel: EpgViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val nowEpochMs by viewModel.nowEpochMs.collectAsStateWithLifecycle()
+    val epgState by epgViewModel.uiState.collectAsStateWithLifecycle()
+    val nowEpochMs by epgViewModel.nowEpochMs.collectAsStateWithLifecycle()
     val xtreamCredentials by viewModel.activeXtreamCredentials.collectAsStateWithLifecycle()
     val vodState by vodViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -115,6 +118,20 @@ fun MyIptvApp(
 
     LaunchedEffect(xtreamCredentials) {
         vodViewModel.bindAccount(xtreamCredentials)
+    }
+
+    val loadedPlaylist = state.playlistState as? PlaylistUiState.Loaded
+    LaunchedEffect(state.playlistLoadVersion) {
+        val loaded = loadedPlaylist ?: return@LaunchedEffect
+        val mode = state.loadedSourceMode ?: return@LaunchedEffect
+        if (state.playlistLoadVersion > 0L) {
+            epgViewModel.onPlaylistReady(
+                channels = loaded.channels,
+                playlistEpgUrl = loaded.epgUrl,
+                sourceMode = mode,
+                loadVersion = state.playlistLoadVersion,
+            )
+        }
     }
 
     // Store only a SHA-256 hash of the last played channel URL (never plaintext)
@@ -228,8 +245,8 @@ fun MyIptvApp(
     } else if (activeChannel != null) {
         val loaded = state.playlistState as? PlaylistUiState.Loaded
         val canZap = (loaded?.channels?.size ?: 0) > 1
-        val activeEpg = remember(state.epgByChannelId, activeChannel.id, nowEpochMs) {
-            EpgNowNext.compute(state.epgByChannelId[activeChannel.id], nowEpochMs)
+        val activeEpg = remember(epgState.epgByChannelId, activeChannel.id, nowEpochMs) {
+            EpgNowNext.compute(epgState.epgByChannelId[activeChannel.id], nowEpochMs)
         }
         val catchupOpener: (() -> Unit)? = if (
             isXtreamLoaded &&
@@ -269,7 +286,7 @@ fun MyIptvApp(
                     onOpenCatchup = catchupOpener,
                     onSelectQualityVariant = viewModel::switchActiveChannelQuality,
                     channels = loadedChannels,
-                    epgByChannelId = state.epgByChannelId,
+                    epgByChannelId = epgState.epgByChannelId,
                     nowEpochMs = nowEpochMs,
                     favoriteStreamUrls = state.favoriteStreamUrls,
                     onSelectChannel = viewModel::openChannel,
@@ -290,7 +307,7 @@ fun MyIptvApp(
                 onOpenCatchup = catchupOpener,
                 onSelectQualityVariant = viewModel::switchActiveChannelQuality,
                 channels = loadedChannels,
-                epgByChannelId = state.epgByChannelId,
+                epgByChannelId = epgState.epgByChannelId,
                 nowEpochMs = nowEpochMs,
                 favoriteStreamUrls = state.favoriteStreamUrls,
                 onSelectChannel = viewModel::openChannel,
@@ -326,7 +343,7 @@ fun MyIptvApp(
     } else if (showEpgGrid && loadedChannels.isNotEmpty()) {
         TvEpgGridScreen(
             channels = loadedChannels,
-            epgByChannelId = state.epgByChannelId,
+            epgByChannelId = epgState.epgByChannelId,
             favoriteStreamUrls = state.favoriteStreamUrls,
             nowEpochMs = nowEpochMs,
             initialChannelId = state.lastFocusedChannelId,
@@ -454,6 +471,7 @@ fun MyIptvApp(
     } else {
         PlaylistScreen(
             state = state,
+            epgState = epgState,
             nowEpochMs = nowEpochMs,
             activeSection = vodState.activeSection,
             showHomeSections = isXtreamLoaded,
@@ -469,13 +487,13 @@ fun MyIptvApp(
             onClearSavedXtream = viewModel::clearSavedXtreamCredentials,
             onReload = viewModel::reloadCurrentPlaylist,
             onDismissError = viewModel::dismissError,
-            onOpenEpgDialog = viewModel::openEpgDialog,
-            onDismissEpgDialog = viewModel::dismissEpgDialog,
-            onManualEpgUrlInputChange = viewModel::onManualEpgUrlInputChange,
-            onClearManualEpgUrlInput = viewModel::clearManualEpgUrlInput,
-            onSaveAndLoadManualEpgUrl = viewModel::saveAndLoadManualEpgUrl,
-            onClearSavedManualEpgUrl = viewModel::clearSavedManualEpgUrl,
-            onRefreshEpg = viewModel::refreshEpg,
+            onOpenEpgDialog = epgViewModel::openEpgDialog,
+            onDismissEpgDialog = epgViewModel::dismissEpgDialog,
+            onManualEpgUrlInputChange = epgViewModel::onManualEpgUrlInputChange,
+            onClearManualEpgUrlInput = epgViewModel::clearManualEpgUrlInput,
+            onSaveAndLoadManualEpgUrl = epgViewModel::saveAndLoadManualEpgUrl,
+            onClearSavedManualEpgUrl = epgViewModel::clearSavedManualEpgUrl,
+            onRefreshEpg = epgViewModel::refreshEpg,
             onOpenChangeUrlSheet = viewModel::openChangeUrlSheet,
             onDismissChangeUrlSheet = viewModel::dismissChangeUrlSheet,
             onOpenLanguageDialog = viewModel::openLanguageDialog,
@@ -527,7 +545,7 @@ fun MyIptvApp(
             onOpenBufferSettings = { showTvBufferDialog = true },
             onOpenAppearance = { showAppearanceDialog = true },
             onOpenAbout = { showAboutDialog = true },
-            onClearEpgCache = viewModel::clearEpgCache,
+            onClearEpgCache = epgViewModel::clearEpgCache,
             onOpenCreateCategoryDialog = viewModel::openCreateCategoryDialog,
             onDismissCreateCategoryDialog = viewModel::dismissCreateCategoryDialog,
             onCreateCategory = viewModel::createCategory,
@@ -583,7 +601,7 @@ fun MyIptvApp(
         val snapshot = remember(
             isTvDevice,
             loaded,
-            state.epgByChannelId.size,
+            epgState.epgByChannelId.size,
             state.hiddenCategories.size,
             state.hiddenChannels.size,
             useMpv,
@@ -609,7 +627,7 @@ fun MyIptvApp(
                 sourceType = sourceTypeText,
                 channelCount = loaded?.channels?.size ?: 0,
                 groupCount = loaded?.groups?.size ?: 0,
-                epgChannelCount = state.epgByChannelId.size,
+                epgChannelCount = epgState.epgByChannelId.size,
                 hiddenCategoriesCount = state.hiddenCategories.size,
                 hiddenChannelsCount = state.hiddenChannels.size,
                 playerEngine = if (useMpv) "mpv" else "ExoPlayer",

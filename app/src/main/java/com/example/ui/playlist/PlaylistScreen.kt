@@ -48,11 +48,13 @@ import com.example.model.MainUiState
 import com.example.model.PlaylistUiState
 import com.example.model.matchesFavorite
 import com.example.model.resolveGroupDisplayName
+import com.example.viewmodel.EpgScreenState
 import kotlinx.coroutines.launch
 
 @Composable
 fun PlaylistScreen(
     state: MainUiState,
+    epgState: EpgScreenState,
     nowEpochMs: Long,
     activeSection: HomeSection = HomeSection.LIVE,
     showHomeSections: Boolean = false,
@@ -270,13 +272,13 @@ fun PlaylistScreen(
                 )
             }
 
-            if (state.showEpgDialog) {
+            if (epgState.showEpgDialog) {
                 EpgSettingsDialog(
                     isTvLayout = useTvLayout,
-                    epgSourceKind = state.epgSourceKind,
-                    epgState = state.epgState,
-                    manualEpgUrl = state.manualEpgUrl,
-                    manualEpgUrlInput = state.manualEpgUrlInput,
+                    epgSourceKind = epgState.epgSourceKind,
+                    epgState = epgState.epgState,
+                    manualEpgUrl = epgState.manualEpgUrl,
+                    manualEpgUrlInput = epgState.manualEpgUrlInput,
                     onManualEpgUrlInputChange = onManualEpgUrlInputChange,
                     onClearManualEpgUrlInput = onClearManualEpgUrlInput,
                     onPasteManualEpgUrl = { readClipboardUrl()?.let(onManualEpgUrlInputChange) },
@@ -463,7 +465,7 @@ fun PlaylistScreen(
                             selectedGroup = state.selectedGroup,
                             searchQuery = state.searchQuery,
                             favoriteStreamUrls = state.favoriteStreamUrls,
-                            epgByChannelId = state.epgByChannelId,
+                            epgByChannelId = epgState.epgByChannelId,
                             nowEpochMs = nowEpochMs,
                             lastFocusedChannelId = state.lastFocusedChannelId,
                             restoreChannelFocus = state.restoreChannelFocus,
@@ -522,7 +524,7 @@ fun PlaylistScreen(
                                     searchQuery = state.searchQuery,
                                     collapsedGroups = state.collapsedGroups,
                                     favoriteStreamUrls = state.favoriteStreamUrls,
-                                    epgByChannelId = state.epgByChannelId,
+                                    epgByChannelId = epgState.epgByChannelId,
                                     nowEpochMs = nowEpochMs,
                                     lastFocusedChannelId = state.lastFocusedChannelId,
                                     restoreChannelFocus = state.restoreChannelFocus,

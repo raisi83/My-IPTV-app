@@ -11,9 +11,6 @@ import com.example.model.ChannelGroup
 import com.example.model.ChannelMergeMode
 import com.example.model.ChannelQualityVariant
 import com.example.model.ChannelSortMode
-import com.example.model.EpgErrorKind
-import com.example.model.EpgSourceKind
-import com.example.model.EpgUiState
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.GroupSortMode
 import com.example.model.LoginSourceMode
@@ -27,21 +24,16 @@ import com.example.model.XtreamAuthErrorKind
 import com.example.model.XtreamCredentials
 import com.example.model.matchesFavorite
 import com.example.model.withSelectedVariant
-import com.example.network.EpgLoadResult
-import com.example.network.EpgRepository
 import com.example.network.PlaylistRepository
 import com.example.network.XtreamApiClient
 import com.example.parser.ChannelMerger
 import com.example.parser.M3uParser
-import com.example.storage.EpgCacheStore
 import com.example.storage.LocaleHelper
 import com.example.storage.PlaylistLayoutStore
 import com.example.storage.PlaylistPreferences
 import com.example.storage.XtreamCredentialsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,8 +53,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val xtreamStore = XtreamCredentialsStore(application.applicationContext)
     private val xtreamListCache = XtreamListCache(File(application.cacheDir, "xtream_live"))
     private val xtreamClient = XtreamApiClient(listCache = xtreamListCache)
-    private val epgCacheStore = EpgCacheStore(application.applicationContext)
-    private val epgRepository = EpgRepository(cacheStore = epgCacheStore)
     private val layoutStore = PlaylistLayoutStore(application.applicationContext)
 
     private val _uiState = MutableStateFlow(
@@ -73,14 +63,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    private val _nowEpochMs = MutableStateFlow(System.currentTimeMillis())
-    val nowEpochMs: StateFlow<Long> = _nowEpochMs.asStateFlow()
-
     private val _activeXtreamCredentials = MutableStateFlow<XtreamCredentials?>(null)
     val activeXtreamCredentials: StateFlow<XtreamCredentials?> = _activeXtreamCredentials.asStateFlow()
 
     private var loadJob: Job? = null
-    private var epgJob: Job? = null
     private var currentPlaylistKey: String? = null
     private var rawChannels: List<Channel> = emptyList()
     private var currentLayout: PlaylistLayout = PlaylistLayout()
@@ -89,7 +75,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val savedUrl = repository.lastPlaylistUrlFlow.first()
-            val savedManualEpgUrl = preferences.manualEpgUrl.first()
             val savedMode = preferences.lastSourceMode.first()
             val savedMergeMode = preferences.channelMergeMode.first()
             val savedXtream = withContext(Dispatchers.IO) { xtreamStore.load() }
@@ -98,8 +83,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     sourceMode = savedMode,
                     channelMergeMode = savedMergeMode,
                     lastSavedUrl = savedUrl,
-                    manualEpgUrl = savedManualEpgUrl,
-                    manualEpgUrlInput = savedManualEpgUrl,
                     urlInput = if (state.urlInput.isBlank() && savedUrl.isNotBlank()) savedUrl else state.urlInput,
                     xtreamServerUrl = if (state.xtreamServerUrl.isBlank() && savedXtream != null) {
                         savedXtream.serverUrl
@@ -120,14 +103,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             autoSignIn(savedMode, savedUrl, hasXtream = savedXtream != null)
-        }
-        viewModelScope.launch {
-            while (isActive) {
-                delay(30_000L)
-                if (_uiState.value.epgByChannelId.isNotEmpty()) {
-                    _nowEpochMs.value = System.currentTimeMillis()
-                }
-            }
         }
         viewModelScope.launch {
             preferences.migrateFavorites()
@@ -303,7 +278,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (val result = repository.fetchAndParsePlaylist(rawUrl)) {
                 is PlaylistLoadResult.Success -> {
                     preferences.saveLastSourceMode(LoginSourceMode.M3U_URL)
-                    preferences.savePlaylistEpgUrl(result.epgUrl)
                     val playlistKey = layoutStore.computePlaylistKey(
                         sourceMode = LoginSourceMode.M3U_URL,
                         playlistUrl = result.playlistUrl,
@@ -329,11 +303,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             loadedSourceMode = LoginSourceMode.M3U_URL,
                             lastSavedUrl = result.playlistUrl,
                             urlInput = result.playlistUrl,
-                            playlistEpgUrl = result.epgUrl,
                             selectedGroup = null,
                             searchQuery = "",
                             collapsedGroups = emptySet(),
-                            epgByChannelId = emptyMap(),
+                            playlistLoadVersion = it.playlistLoadVersion + 1L,
                             visibleCategories = applied.visibleCategories,
                             hiddenCategories = applied.hiddenCategories,
                             hiddenChannels = applied.hiddenChannels,
@@ -351,7 +324,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             ),
                         )
                     }
-                    loadEpgForCurrentPlaylist(forceRefresh = false)
                 }
 
                 is PlaylistLoadResult.InvalidUrl -> {
@@ -447,7 +419,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 is PlaylistLoadResult.Success -> {
                     val savedOk = withContext(Dispatchers.IO) { xtreamStore.save(credentials) }
                     preferences.saveLastSourceMode(LoginSourceMode.XTREAM)
-                    preferences.savePlaylistEpgUrl(null)
                     val playlistKey = layoutStore.computePlaylistKey(
                         sourceMode = LoginSourceMode.XTREAM,
                         playlistUrl = "${result.playlistUrl}|${credentials.username}",
@@ -472,11 +443,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             sourceMode = LoginSourceMode.XTREAM,
                             loadedSourceMode = LoginSourceMode.XTREAM,
                             hasSavedXtreamCredentials = savedOk || it.hasSavedXtreamCredentials,
-                            playlistEpgUrl = result.epgUrl,
                             selectedGroup = null,
                             searchQuery = "",
                             collapsedGroups = emptySet(),
-                            epgByChannelId = emptyMap(),
+                            playlistLoadVersion = it.playlistLoadVersion + 1L,
                             visibleCategories = applied.visibleCategories,
                             hiddenCategories = applied.hiddenCategories,
                             hiddenChannels = applied.hiddenChannels,
@@ -494,7 +464,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             ),
                         )
                     }
-                    loadEpgForCurrentPlaylist(forceRefresh = false)
                     if (fromCache) {
                         viewModelScope.launch { xtreamClient.refreshCache(credentials) }
                     }
@@ -580,142 +549,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissError() {
         _uiState.update { it.copy(playlistState = PlaylistUiState.Idle) }
-    }
-
-    fun openEpgDialog() {
-        _uiState.update {
-            it.copy(
-                showEpgDialog = true,
-                manualEpgUrlInput = it.manualEpgUrl,
-            )
-        }
-    }
-
-    fun dismissEpgDialog() {
-        _uiState.update { it.copy(showEpgDialog = false) }
-    }
-
-    fun onManualEpgUrlInputChange(value: String) {
-        _uiState.update { it.copy(manualEpgUrlInput = value) }
-    }
-
-    fun clearManualEpgUrlInput() {
-        _uiState.update { it.copy(manualEpgUrlInput = "") }
-    }
-
-    fun saveAndLoadManualEpgUrl() {
-        val raw = _uiState.value.manualEpgUrlInput.trim()
-        if (raw.isNotEmpty() && !M3uParser.isValidHttpUrl(raw)) {
-            _uiState.update {
-                it.copy(epgState = EpgUiState.Error(EpgErrorKind.INVALID_URL))
-            }
-            return
-        }
-        viewModelScope.launch {
-            preferences.saveManualEpgUrl(raw)
-            _uiState.update {
-                it.copy(
-                    manualEpgUrl = raw,
-                    manualEpgUrlInput = raw,
-                    epgSourceKind = if (raw.isNotEmpty()) EpgSourceKind.MANUAL else it.epgSourceKind,
-                    epgState = if (it.playlistState !is PlaylistUiState.Loaded) {
-                        EpgUiState.Idle
-                    } else {
-                        it.epgState
-                    },
-                )
-            }
-            loadEpgForCurrentPlaylist(forceRefresh = true)
-        }
-    }
-
-    fun clearSavedManualEpgUrl() {
-        viewModelScope.launch {
-            preferences.saveManualEpgUrl("")
-            _uiState.update {
-                it.copy(
-                    manualEpgUrl = "",
-                    manualEpgUrlInput = "",
-                    epgByChannelId = emptyMap(),
-                )
-            }
-            loadEpgForCurrentPlaylist(forceRefresh = false)
-        }
-    }
-
-    fun refreshEpg() {
-        loadEpgForCurrentPlaylist(forceRefresh = true)
-    }
-
-    private fun resolveActiveEpgSource(state: MainUiState): Pair<String?, EpgSourceKind> {
-        val manual = state.manualEpgUrl.trim()
-        if (manual.isNotEmpty()) {
-            return manual to EpgSourceKind.MANUAL
-        }
-        val autoUrl = state.playlistEpgUrl?.trim().orEmpty()
-        if (autoUrl.isNotEmpty()) {
-            val kind = if (state.loadedSourceMode == LoginSourceMode.XTREAM) {
-                EpgSourceKind.XTREAM
-            } else {
-                EpgSourceKind.PLAYLIST_HEADER
-            }
-            return autoUrl to kind
-        }
-        return null to EpgSourceKind.NONE
-    }
-
-    private fun loadEpgForCurrentPlaylist(forceRefresh: Boolean) {
-        val state = _uiState.value
-        val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return
-        val (epgUrl, sourceKind) = resolveActiveEpgSource(state)
-
-        epgJob?.cancel()
-        if (epgUrl.isNullOrBlank()) {
-            _uiState.update {
-                it.copy(
-                    epgSourceKind = EpgSourceKind.NONE,
-                    epgState = EpgUiState.Idle,
-                    epgByChannelId = emptyMap(),
-                )
-            }
-            return
-        }
-
-        epgJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    epgSourceKind = sourceKind,
-                    epgState = EpgUiState.Loading,
-                )
-            }
-
-            when (val result = epgRepository.loadEpg(epgUrl, loaded.channels, forceRefresh = forceRefresh)) {
-                is EpgLoadResult.Success -> {
-                    _nowEpochMs.value = System.currentTimeMillis()
-                    _uiState.update {
-                        it.copy(
-                            epgSourceKind = sourceKind,
-                            epgByChannelId = result.programmesByChannelId,
-                            epgState = EpgUiState.Loaded(
-                                channelCount = result.programmesByChannelId.size,
-                                programmeCount = result.totalProgrammes,
-                                updatedAtMs = result.fetchedAtMs,
-                                fromCache = result.fromCache,
-                            ),
-                        )
-                    }
-                }
-
-                is EpgLoadResult.Failure -> {
-                    _uiState.update {
-                        it.copy(
-                            epgSourceKind = sourceKind,
-                            epgState = EpgUiState.Error(result.kind),
-                        )
-                    }
-                }
-            }
-        }
     }
 
     fun onGroupSelected(groupTitle: String?) {
@@ -1098,18 +931,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         currentLayout = nextLayout
         applyCurrentLayout()
         persistLayout(nextLayout)
-    }
-
-    fun clearEpgCache() {
-        viewModelScope.launch(Dispatchers.IO) {
-            epgCacheStore.clear()
-        }
-        _uiState.update {
-            it.copy(
-                epgByChannelId = emptyMap(),
-                epgState = EpgUiState.Idle,
-            )
-        }
     }
 
     fun openLayoutSettingsDialog() {
