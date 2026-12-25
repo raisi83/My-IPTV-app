@@ -10,6 +10,7 @@ import com.example.model.StreamType
 import com.example.model.XtreamAuthErrorKind
 import com.example.model.XtreamCredentials
 import com.example.parser.M3uParser
+import com.example.util.StartupTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -49,16 +50,35 @@ class XtreamApiClient(
             return PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.WRONG_CREDENTIALS)
         }
 
+        val fetchStartNs = StartupTiming.startMs()
         val cached = if (useCache) {
             withContext(Dispatchers.IO) { listCache?.read(credentials) }
         } else {
             null
         }
-        val entry = cached ?: when (val fetched = fetchLiveData(baseUrl, credentials)) {
-            is LiveFetch.Success -> fetched.entry
-            is LiveFetch.Failure -> return fetched.error
+        val entry = if (cached != null) {
+            StartupTiming.setSourceInfo(sourceType = "Xtream", usedCache = true)
+            StartupTiming.log(
+                stage = "xtream_cache_read",
+                durationMs = StartupTiming.elapsedMs(fetchStartNs),
+                details = "hit=true, catChars=${cached.categories.length}, streamChars=${cached.streams.length}",
+            )
+            cached
+        } else {
+            val fetched = when (val res = fetchLiveData(baseUrl, credentials)) {
+                is LiveFetch.Success -> res.entry
+                is LiveFetch.Failure -> return res.error
+            }
+            StartupTiming.setSourceInfo(sourceType = "Xtream", usedCache = false)
+            StartupTiming.log(
+                stage = "xtream_download",
+                durationMs = StartupTiming.elapsedMs(fetchStartNs),
+                details = "useCache=$useCache, catChars=${fetched.categories.length}, streamChars=${fetched.streams.length}",
+            )
+            fetched
         }
 
+        val parseStartNs = StartupTiming.startMs()
         val (channels, groups) = withContext(Dispatchers.Default) {
             val categoryMap = parseCategories(entry.categories)
             val parsed = parseLiveStreams(
@@ -70,6 +90,11 @@ class XtreamApiClient(
             )
             parsed to M3uParser.groupChannels(parsed)
         }
+        StartupTiming.log(
+            stage = "xtream_parse",
+            durationMs = StartupTiming.elapsedMs(parseStartNs),
+            details = "fromCache=${cached != null}, channels=${channels.size}, groups=${groups.size}",
+        )
 
         if (channels.isEmpty()) {
             return PlaylistLoadResult.EmptyPlaylist

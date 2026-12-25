@@ -15,6 +15,7 @@ import com.example.model.PlaylistLayout
 import com.example.model.PlaylistUiState
 import com.example.parser.ChannelMerger
 import com.example.storage.PlaylistLayoutStore
+import com.example.util.StartupTiming
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -70,13 +71,31 @@ class ChannelLayoutController(
             sourceMode = sourceMode,
             playlistUrl = playlistKeySource,
         )
+        val layoutLoadStartNs = StartupTiming.startMs()
         val loadedLayout = withContext(Dispatchers.IO) {
             layoutStore.load(playlistKey)
         }
+        StartupTiming.log(
+            stage = "layout_store_load",
+            durationMs = StartupTiming.elapsedMs(layoutLoadStartNs),
+            details = "customized=${loadedLayout.isCustomized}",
+        )
         val (applied, mergedGroups, mergedChannels) = withContext(Dispatchers.Default) {
+            val applyStartNs = StartupTiming.startMs()
             val layoutApplied = loadedLayout.applyTo(channels, hashOf)
+            StartupTiming.log(
+                stage = "layout_applyTo",
+                durationMs = StartupTiming.elapsedMs(applyStartNs),
+                details = "rawChannels=${channels.size}, customized=${loadedLayout.isCustomized}",
+            )
+            val mergeStartNs = StartupTiming.startMs()
             val groups = ChannelMerger.mergeGroups(layoutApplied.visibleGroups, mergeMode)
             val merged = groups.flatMap { it.channels }
+            StartupTiming.log(
+                stage = "channel_merger",
+                durationMs = StartupTiming.elapsedMs(mergeStartNs),
+                details = "mode=${mergeMode.name}, mergedChannels=${merged.size}, groups=${groups.size}",
+            )
             Triple(layoutApplied, groups, merged)
         }
         currentPlaylistKey = playlistKey

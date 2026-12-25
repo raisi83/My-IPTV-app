@@ -4,6 +4,7 @@ import com.example.model.PlaylistLoadResult
 import com.example.model.PlaylistNetworkErrorKind
 import com.example.parser.M3uParser
 import com.example.storage.PlaylistPreferences
+import com.example.util.StartupTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -28,6 +29,7 @@ class PlaylistRepository(
             return PlaylistLoadResult.InvalidUrl
         }
 
+        val downloadStartNs = StartupTiming.startMs()
         val bodyResult = withContext(Dispatchers.IO) {
             downloadPlaylist(url)
         }
@@ -36,15 +38,27 @@ class PlaylistRepository(
             is DownloadResult.Success -> bodyResult.body
             is DownloadResult.Failure -> return bodyResult.error
         }
+        StartupTiming.setSourceInfo(sourceType = "M3U", usedCache = false)
+        StartupTiming.log(
+            stage = "m3u_download",
+            durationMs = StartupTiming.elapsedMs(downloadStartNs),
+            details = "chars=${bodyText.length}",
+        )
 
         if (bodyText.isBlank()) {
             return PlaylistLoadResult.EmptyPlaylist
         }
 
+        val parseStartNs = StartupTiming.startMs()
         val (channels, groups, epgUrl) = withContext(Dispatchers.Default) {
             val parsed = M3uParser.parsePlaylist(bodyText, basePlaylistUrl = url)
             Triple(parsed.channels, M3uParser.groupChannels(parsed.channels), parsed.epgUrl)
         }
+        StartupTiming.log(
+            stage = "m3u_parse",
+            durationMs = StartupTiming.elapsedMs(parseStartNs),
+            details = "channels=${channels.size}, groups=${groups.size}",
+        )
 
         if (channels.isEmpty()) {
             return PlaylistLoadResult.EmptyPlaylist

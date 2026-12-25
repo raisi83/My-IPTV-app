@@ -28,6 +28,7 @@ import com.example.storage.LocaleHelper
 import com.example.storage.PlaylistLayoutStore
 import com.example.storage.PlaylistPreferences
 import com.example.storage.XtreamCredentialsStore
+import com.example.util.StartupTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,11 +75,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var loadJob: Job? = null
 
     init {
+        StartupTiming.markAppStartIfUnset()
         viewModelScope.launch {
+            val prefsStartNs = StartupTiming.startMs()
             val savedUrl = repository.lastPlaylistUrlFlow.first()
             val savedMode = preferences.lastSourceMode.first()
             val savedMergeMode = preferences.channelMergeMode.first()
             val savedXtream = withContext(Dispatchers.IO) { xtreamStore.load() }
+            StartupTiming.log(
+                stage = "prefs_and_credentials",
+                durationMs = StartupTiming.elapsedMs(prefsStartNs),
+                details = "mode=${savedMode.name}, merge=${savedMergeMode.name}, hasXtream=${savedXtream != null}",
+            )
             _uiState.update { state ->
                 state.copy(
                     sourceMode = savedMode,

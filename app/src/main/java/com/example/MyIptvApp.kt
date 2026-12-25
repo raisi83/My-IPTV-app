@@ -6,6 +6,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,7 +20,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppLanguage
@@ -52,6 +62,7 @@ import com.example.ui.vod.SeriesDetailsScreen
 import com.example.ui.vod.VodLibraryScreen
 import com.example.ui.vod.VodMpvPlayerScreen
 import com.example.ui.vod.VodPlayerScreen
+import com.example.util.StartupTiming
 import com.example.viewmodel.EpgViewModel
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.VodViewModel
@@ -121,6 +132,17 @@ fun MyIptvApp(
     }
 
     val loadedPlaylist = state.playlistState as? PlaylistUiState.Loaded
+    val startupReport by StartupTiming.report.collectAsStateWithLifecycle()
+    LaunchedEffect(loadedPlaylist != null) {
+        val loaded = loadedPlaylist ?: return@LaunchedEffect
+        withFrameNanos { }
+        StartupTiming.logFirstLoadedFrame(
+            channelCount = loaded.channels.size,
+            groupCount = loaded.groups.size,
+            fallbackSourceType = if (state.loadedSourceMode == LoginSourceMode.XTREAM) "Xtream" else "M3U",
+            buildType = BuildConfig.BUILD_TYPE,
+        )
+    }
     LaunchedEffect(state.playlistLoadVersion) {
         val loaded = loadedPlaylist ?: return@LaunchedEffect
         val mode = state.loadedSourceMode ?: return@LaunchedEffect
@@ -664,6 +686,42 @@ fun MyIptvApp(
             onToggleLivePreview = ::toggleLivePreview,
             onUpdateSettings = ::updatePlayback,
             onDismiss = { showPlaybackDialog = false },
+        )
+    }
+
+    startupReport?.let { report ->
+        var copied by remember(report) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = StartupTiming::dismissReport,
+            title = { Text(text = stringResource(R.string.startup_timing_title)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = report.formatText(),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Startup Timing", report.formatText()))
+                        copied = true
+                    },
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (copied) R.string.startup_timing_copied else R.string.startup_timing_copy
+                        )
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = StartupTiming::dismissReport) {
+                    Text(text = stringResource(R.string.startup_timing_close))
+                }
+            },
         )
     }
     }
