@@ -41,6 +41,8 @@ data class MainUiState(
     val xtreamPassword: String = "",
     val hasSavedXtreamCredentials: Boolean = false,
     val playlistState: PlaylistUiState = PlaylistUiState.Idle,
+    /** True while startup is signing in with the saved account or playlist. */
+    val isAutoSigningIn: Boolean = false,
     val selectedGroup: String? = null,
     val searchQuery: String = "",
     val collapsedGroups: Set<String> = emptySet(),

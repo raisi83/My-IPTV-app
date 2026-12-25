@@ -61,7 +61,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val layoutStore = PlaylistLayoutStore(application.applicationContext)
 
     private val _uiState = MutableStateFlow(
-        MainUiState(appLanguage = LocaleHelper.getSavedLanguage(application.applicationContext))
+        MainUiState(
+            appLanguage = LocaleHelper.getSavedLanguage(application.applicationContext),
+            isAutoSigningIn = true,
+        )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -111,6 +114,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     hasSavedXtreamCredentials = savedXtream != null,
                 )
             }
+            autoSignIn(savedMode, savedUrl, hasXtream = savedXtream != null)
         }
         viewModelScope.launch {
             while (isActive) {
@@ -153,6 +157,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+        }
+    }
+
+    /** Opens the last used source at startup. On failure the login form shows the error. */
+    private fun autoSignIn(mode: LoginSourceMode, savedUrl: String, hasXtream: Boolean) {
+        if (loadJob == null) {
+            if (mode == LoginSourceMode.XTREAM && hasXtream) {
+                loginXtream()
+            } else if (mode == LoginSourceMode.M3U_URL && savedUrl.isNotBlank()) {
+                loadPlaylist(savedUrl)
+            }
+        }
+        val job = loadJob
+        if (job == null) {
+            _uiState.update { it.copy(isAutoSigningIn = false) }
+        } else {
+            job.invokeOnCompletion { _uiState.update { it.copy(isAutoSigningIn = false) } }
         }
     }
 

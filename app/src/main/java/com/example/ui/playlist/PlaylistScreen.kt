@@ -1,5 +1,6 @@
 package com.example.ui.playlist
 
+import androidx.compose.material3.CircularProgressIndicator
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
@@ -105,8 +106,6 @@ fun PlaylistScreen(
     onDismissManualQualityDialog: () -> Unit = {},
     onOpenEpgGrid: () -> Unit = {},
     onOpenBufferSettings: () -> Unit = {},
-    onOpenAppearance: (() -> Unit)? = null,
-    onOpenAbout: (() -> Unit)? = null,
     onResetPlaylistLayout: () -> Unit,
     onChannelFocusRestored: () -> Unit,
 ) {
@@ -158,6 +157,18 @@ fun PlaylistScreen(
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
         return text?.takeIf { it.isNotEmpty() }
+    }
+
+    if (state.isAutoSigningIn && state.playlistState !is PlaylistUiState.Loaded) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator()
+        }
+        return
     }
 
     Scaffold(
@@ -368,8 +379,6 @@ fun PlaylistScreen(
                             onOpenBufferSettings = onOpenBufferSettings,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                             onOpenLanguageDialog = onOpenLanguageDialog,
-                            onOpenAppearance = onOpenAppearance,
-                            onOpenAbout = onOpenAbout,
                             onOpenLayoutSettingsDialog = onOpenLayoutSettingsDialog,
                             onGroupSelected = onGroupSelected,
                             onSearchQueryChange = onSearchQueryChange,
