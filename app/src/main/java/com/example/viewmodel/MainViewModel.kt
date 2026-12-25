@@ -1,5 +1,7 @@
 package com.example.viewmodel
 
+import java.io.File
+import com.example.storage.XtreamListCache
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,7 +57,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = PlaylistPreferences(application.applicationContext)
     private val repository = PlaylistRepository(preferences = preferences)
     private val xtreamStore = XtreamCredentialsStore(application.applicationContext)
-    private val xtreamClient = XtreamApiClient()
+    private val xtreamListCache = XtreamListCache(File(application.cacheDir, "xtream_live"))
+    private val xtreamClient = XtreamApiClient(listCache = xtreamListCache)
     private val epgCacheStore = EpgCacheStore(application.applicationContext)
     private val epgRepository = EpgRepository(cacheStore = epgCacheStore)
     private val layoutStore = PlaylistLayoutStore(application.applicationContext)
@@ -164,7 +167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun autoSignIn(mode: LoginSourceMode, savedUrl: String, hasXtream: Boolean) {
         if (loadJob == null) {
             if (mode == LoginSourceMode.XTREAM && hasXtream) {
-                loginXtream()
+                signInXtream(useCache = true)
             } else if (mode == LoginSourceMode.M3U_URL && savedUrl.isNotBlank()) {
                 loadPlaylist(savedUrl)
             }
@@ -229,6 +232,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSavedXtreamCredentials() {
         viewModelScope.launch(Dispatchers.IO) {
             xtreamStore.clear()
+            xtreamListCache.clear()
         }
         _activeXtreamCredentials.value = null
         _uiState.update {
@@ -390,7 +394,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loginXtream() {
+    fun loginXtream() = signInXtream(useCache = false)
+
+    private fun signInXtream(useCache: Boolean) {
         val snapshot = _uiState.value
         val serverUrl = snapshot.xtreamServerUrl.trim().trimEnd('/')
         val username = snapshot.xtreamUsername.trim()
@@ -434,7 +440,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            when (val result = xtreamClient.loadLiveChannels(credentials)) {
+            val fromCache = useCache && withContext(Dispatchers.IO) { xtreamListCache.has(credentials) }
+            when (val result = xtreamClient.loadLiveChannels(credentials, useCache)) {
                 is PlaylistLoadResult.Success -> {
                     val savedOk = withContext(Dispatchers.IO) { xtreamStore.save(credentials) }
                     preferences.saveLastSourceMode(LoginSourceMode.XTREAM)
@@ -486,6 +493,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     loadEpgForCurrentPlaylist(forceRefresh = false)
+                    if (fromCache) {
+                        viewModelScope.launch { xtreamClient.refreshCache(credentials) }
+                    }
                 }
 
                 is PlaylistLoadResult.InvalidUrl -> {

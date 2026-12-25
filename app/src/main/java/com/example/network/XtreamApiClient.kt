@@ -1,5 +1,8 @@
 package com.example.network
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import com.example.storage.XtreamListCache
 import com.example.model.Channel
 import com.example.model.PlaylistLoadResult
 import com.example.model.PlaylistNetworkErrorKind
@@ -30,8 +33,12 @@ import javax.net.ssl.SSLException
  */
 class XtreamApiClient(
     private val httpClient: OkHttpClient = HttpClientProvider.client,
+    private val listCache: XtreamListCache? = null,
 ) {
-    suspend fun loadLiveChannels(credentials: XtreamCredentials): PlaylistLoadResult {
+    suspend fun loadLiveChannels(
+        credentials: XtreamCredentials,
+        useCache: Boolean = false,
+    ): PlaylistLoadResult {
         val normalizedServer = credentials.serverUrl.trim().trimEnd('/')
         if (!M3uParser.isValidHttpUrl(normalizedServer)) {
             return PlaylistLoadResult.InvalidUrl
@@ -42,51 +49,34 @@ class XtreamApiClient(
             return PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.WRONG_CREDENTIALS)
         }
 
-        val authResult = withContext(Dispatchers.IO) {
-            fetchJson(buildApiUrl(baseUrl, credentials, action = null))
+        val cached = if (useCache) {
+            withContext(Dispatchers.IO) { listCache?.read(credentials) }
+        } else {
+            null
         }
-        val authBody = when (authResult) {
-            is ApiFetchResult.Success -> authResult.body
-            is ApiFetchResult.Failure -> return authResult.error
-        }
-
-        val authInfo = withContext(Dispatchers.Default) {
-            parseAuthResponse(authBody)
-        }
-        val extension = when (authInfo) {
-            is AuthParseResult.Authorized -> authInfo.preferredExtension
-            is AuthParseResult.Error -> return PlaylistLoadResult.XtreamError(authInfo.kind)
-        }
-
-        val categoriesBody = withContext(Dispatchers.IO) {
-            when (val res = fetchJson(buildApiUrl(baseUrl, credentials, ACTION_GET_LIVE_CATEGORIES))) {
-                is ApiFetchResult.Success -> res.body
-                is ApiFetchResult.Failure -> null
-            }
-        }
-
-        val streamsResult = withContext(Dispatchers.IO) {
-            fetchJson(buildApiUrl(baseUrl, credentials, ACTION_GET_LIVE_STREAMS))
-        }
-        val streamsBody = when (streamsResult) {
-            is ApiFetchResult.Success -> streamsResult.body
-            is ApiFetchResult.Failure -> return streamsResult.error
+        val entry = cached ?: when (val fetched = fetchLiveData(baseUrl, credentials)) {
+            is LiveFetch.Success -> fetched.entry
+            is LiveFetch.Failure -> return fetched.error
         }
 
         val (channels, groups) = withContext(Dispatchers.Default) {
-            val categoryMap = categoriesBody?.let(::parseCategories).orEmpty()
+            val categoryMap = parseCategories(entry.categories)
             val parsed = parseLiveStreams(
-                body = streamsBody,
+                body = entry.streams,
                 baseUrl = baseUrl,
                 credentials = credentials,
                 categoryNames = categoryMap,
-                extension = extension,
+                extension = entry.extension,
             )
             parsed to M3uParser.groupChannels(parsed)
         }
 
         if (channels.isEmpty()) {
             return PlaylistLoadResult.EmptyPlaylist
+        }
+
+        if (cached == null) {
+            withContext(Dispatchers.IO) { listCache?.write(credentials, entry) }
         }
 
         return PlaylistLoadResult.Success(
@@ -96,6 +86,55 @@ class XtreamApiClient(
             epgUrl = buildXmltvUrl(credentials),
         )
     }
+
+    /** Downloads the current list for the next start. The list on screen is left as it is. */
+    suspend fun refreshCache(credentials: XtreamCredentials) {
+        val baseUrl = credentials.serverUrl.trim().trimEnd('/').toHttpUrlOrNull() ?: return
+        when (val fetched = fetchLiveData(baseUrl, credentials)) {
+            is LiveFetch.Success -> withContext(Dispatchers.IO) {
+                listCache?.write(credentials, fetched.entry)
+            }
+            // A rejected account must not keep opening from the cache.
+            is LiveFetch.Failure -> if (fetched.error is PlaylistLoadResult.XtreamError &&
+                fetched.error.kind != XtreamAuthErrorKind.SERVER_UNREACHABLE
+            ) {
+                listCache?.clear()
+            }
+        }
+    }
+
+    private sealed interface LiveFetch {
+        data class Success(val entry: XtreamListCache.Entry) : LiveFetch
+        data class Failure(val error: PlaylistLoadResult) : LiveFetch
+    }
+
+    /** Sends the three requests at once instead of one after another. */
+    private suspend fun fetchLiveData(baseUrl: HttpUrl, credentials: XtreamCredentials): LiveFetch =
+        coroutineScope {
+            val auth = async(Dispatchers.IO) { fetchJson(buildApiUrl(baseUrl, credentials, action = null)) }
+            val categories = async(Dispatchers.IO) {
+                fetchJson(buildApiUrl(baseUrl, credentials, ACTION_GET_LIVE_CATEGORIES))
+            }
+            val streams = async(Dispatchers.IO) {
+                fetchJson(buildApiUrl(baseUrl, credentials, ACTION_GET_LIVE_STREAMS))
+            }
+
+            val authBody = when (val result = auth.await()) {
+                is ApiFetchResult.Success -> result.body
+                is ApiFetchResult.Failure -> return@coroutineScope LiveFetch.Failure(result.error)
+            }
+            val extension = when (val info = withContext(Dispatchers.Default) { parseAuthResponse(authBody) }) {
+                is AuthParseResult.Authorized -> info.preferredExtension
+                is AuthParseResult.Error ->
+                    return@coroutineScope LiveFetch.Failure(PlaylistLoadResult.XtreamError(info.kind))
+            }
+            val categoriesBody = (categories.await() as? ApiFetchResult.Success)?.body.orEmpty()
+            when (val result = streams.await()) {
+                is ApiFetchResult.Success ->
+                    LiveFetch.Success(XtreamListCache.Entry(extension, categoriesBody, result.body))
+                is ApiFetchResult.Failure -> LiveFetch.Failure(result.error)
+            }
+        }
 
     /**
      * Builds the standard Xtream Codes XMLTV endpoint URL with safe query encoding.
