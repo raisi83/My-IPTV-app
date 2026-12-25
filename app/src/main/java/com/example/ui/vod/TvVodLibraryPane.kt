@@ -31,8 +31,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -116,6 +118,8 @@ internal fun TvVodLibraryPane(
     onOpenChangeSource: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenBufferSettings: (() -> Unit)?,
+    onOpenAppearance: (() -> Unit)? = null,
+    onOpenAbout: (() -> Unit)? = null,
 ) {
     var showSearchOverlay by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -464,6 +468,18 @@ internal fun TvVodLibraryPane(
             onOpenLanguage = {
                 showSettingsDialog = false
                 onOpenLanguageDialog()
+            },
+            onOpenAppearance = onOpenAppearance?.let { cb ->
+                {
+                    showSettingsDialog = false
+                    cb()
+                }
+            },
+            onOpenAbout = onOpenAbout?.let { cb ->
+                {
+                    showSettingsDialog = false
+                    cb()
+                }
             },
             onDismiss = { showSettingsDialog = false },
         )
@@ -857,6 +873,8 @@ private fun TvVodSettingsDialog(
     onOpenBuffer: (() -> Unit)?,
     onOpenChangeSource: () -> Unit,
     onOpenLanguage: () -> Unit,
+    onOpenAppearance: (() -> Unit)? = null,
+    onOpenAbout: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
@@ -918,6 +936,22 @@ private fun TvVodSettingsDialog(
                     focusRequester = nextFocus(),
                     onClick = onOpenLanguage,
                 )
+                if (onOpenAppearance != null) {
+                    TvVodSettingsRow(
+                        icon = Icons.Rounded.Palette,
+                        label = stringResource(R.string.tv_appearance_title),
+                        focusRequester = nextFocus(),
+                        onClick = onOpenAppearance,
+                    )
+                }
+                if (onOpenAbout != null) {
+                    TvVodSettingsRow(
+                        icon = Icons.Rounded.Info,
+                        label = stringResource(R.string.tv_about_title),
+                        focusRequester = nextFocus(),
+                        onClick = onOpenAbout,
+                    )
+                }
             }
         }
     }

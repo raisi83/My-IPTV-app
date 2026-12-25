@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.LocalAppearanceSettings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -84,6 +85,7 @@ fun TvLiveGroupRow(
     modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val appearance = LocalAppearanceSettings.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -131,7 +133,7 @@ fun TvLiveGroupRow(
         modifier = modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .height(42.dp)
+            .height(appearance.listDensity.groupRowHeightDp.dp)
             .then(focusMod)
             .onPreviewKeyEvent { keyEvent ->
                 if (isMoving) {

@@ -101,6 +101,8 @@ fun VodLibraryScreen(
     onSeriesClick: (SeriesItem) -> Unit,
     onResumeEntry: (VodProgressEntry) -> Unit,
     onOpenBufferSettings: (() -> Unit)? = null,
+    onOpenAppearance: (() -> Unit)? = null,
+    onOpenAbout: (() -> Unit)? = null,
 ) {
     val isTvDevice = rememberIsTvDevice()
     val isMovies = vodState.activeSection == HomeSection.MOVIES
@@ -177,6 +179,8 @@ fun VodLibraryScreen(
                     onOpenChangeSource = onOpenChangeSource,
                     onOpenLanguageDialog = onOpenLanguageDialog,
                     onOpenBufferSettings = onOpenBufferSettings,
+                    onOpenAppearance = onOpenAppearance,
+                    onOpenAbout = onOpenAbout,
                 )
             } else {
             val horizontalPad = if (isTvDevice) 28.dp else 16.dp

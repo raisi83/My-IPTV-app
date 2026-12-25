@@ -61,6 +61,7 @@ import com.example.model.matchesFavorite
 import com.example.ui.playlist.ChannelLogoBox
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.formatEpgTime
+import com.example.ui.theme.LocalAppearanceSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -82,9 +83,10 @@ fun TvEpgGridScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val appearance = LocalAppearanceSettings.current
     val dpPerMinute = 4.5f
     val channelColWidth = 196.dp
-    val rowHeight = 52.dp
+    val rowHeight = appearance.listDensity.channelRowHeightDp.dp
     val headerHeight = 36.dp
 
     val windowStartMs = remember(nowEpochMs / TvEpgGridMath.HALF_HOUR_MS) {
@@ -219,6 +221,21 @@ fun TvEpgGridScreen(
                     )
                 }
 
+                if (appearance.showClock && nowEpochMs > 0L) {
+                    Text(
+                        text = formatEpgTime(nowEpochMs),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            textDirection = TextDirection.Ltr,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+
                 Text(
                     text = stringResource(R.string.tv_epg_grid_title),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -348,20 +365,24 @@ fun TvEpgGridScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = (idx + 1).toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    textDirection = TextDirection.Ltr,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(26.dp),
-                            )
-                            ChannelLogoBox(
-                                channelName = displayChannelName(channel),
-                                logoUrl = channel.logoUrl,
-                                modifier = Modifier.size(30.dp),
-                            )
+                            if (appearance.showChannelNumbers) {
+                                Text(
+                                    text = (idx + 1).toString(),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        textDirection = TextDirection.Ltr,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(26.dp),
+                                )
+                            }
+                            if (appearance.showChannelLogos) {
+                                ChannelLogoBox(
+                                    channelName = displayChannelName(channel),
+                                    logoUrl = channel.logoUrl,
+                                    modifier = Modifier.size(appearance.listDensity.logoSizeDp.dp),
+                                )
+                            }
                             Text(
                                 text = displayChannelName(channel),
                                 style = MaterialTheme.typography.bodySmall.copy(

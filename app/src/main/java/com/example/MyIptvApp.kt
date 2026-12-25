@@ -1,9 +1,11 @@
 package com.example
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,8 +16,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.AppLanguage
+import com.example.model.AppearanceSettings
 import com.example.model.BufferMode
 import com.example.model.Channel
+import com.example.model.ChannelMergeMode
+import com.example.model.DiagnosticSnapshot
 import com.example.model.EpgNowNext
 import com.example.model.HomeSection
 import com.example.model.LoginSourceMode
@@ -32,6 +38,10 @@ import com.example.ui.playlist.ChangePlaylistUrlOverlay
 import com.example.ui.playlist.LanguagePickerDialog
 import com.example.ui.playlist.PlaylistScreen
 import com.example.ui.playlist.rememberIsTvDevice
+import com.example.storage.AppearancePreferences
+import com.example.ui.theme.MyIptvTheme
+import com.example.ui.tv.TvAboutDialog
+import com.example.ui.tv.TvAppearanceDialog
 import com.example.ui.tv.TvEpgGridScreen
 import com.example.ui.vod.MovieDetailsScreen
 import com.example.ui.vod.SeriesDetailsScreen
@@ -58,11 +68,19 @@ fun MyIptvApp(
     var bufferMode by remember {
         mutableStateOf(BufferMode.fromStorage(enginePrefs.getString("buffer_mode", null)))
     }
+    val appearancePrefs = remember { AppearancePreferences(context) }
+    var appearanceSettings by remember { mutableStateOf(appearancePrefs.load()) }
     var showMultiView by remember { mutableStateOf(false) }
     var showEpgGrid by remember { mutableStateOf(false) }
     var showTvBufferDialog by remember { mutableStateOf(false) }
+    var showAppearanceDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
     var catchupDialogChannel by remember { mutableStateOf<Channel?>(null) }
     var activeCatchupPlayback by remember { mutableStateOf<VodPlaybackRequest?>(null) }
+    fun updateAppearance(next: AppearanceSettings) {
+        appearanceSettings = next
+        appearancePrefs.save(next)
+    }
     fun selectMpv(value: Boolean) {
         useMpv = value
         enginePrefs.edit().putBoolean("use_mpv", value).apply()
@@ -86,6 +104,7 @@ fun MyIptvApp(
     val activeVodPlayback = vodState.activePlayback
     val loadedChannels = (state.playlistState as? PlaylistUiState.Loaded)?.channels.orEmpty()
 
+    MyIptvTheme(appearance = appearanceSettings) {
     if (activeCatchupPlayback != null) {
         val catchupReq = activeCatchupPlayback!!
         key(bufferMode, catchupReq.contentId, useMpv) {
@@ -337,6 +356,8 @@ fun MyIptvApp(
                 onSeriesClick = vodViewModel::openSeriesDetails,
                 onResumeEntry = vodViewModel::resumeFromContinueWatching,
                 onOpenBufferSettings = { showTvBufferDialog = true },
+                onOpenAppearance = { showAppearanceDialog = true },
+                onOpenAbout = { showAboutDialog = true },
             )
         }
 
@@ -463,6 +484,8 @@ fun MyIptvApp(
                 }
             },
             onOpenBufferSettings = { showTvBufferDialog = true },
+            onOpenAppearance = { showAppearanceDialog = true },
+            onOpenAbout = { showAboutDialog = true },
             onResetPlaylistLayout = viewModel::resetPlaylistLayout,
             onChannelFocusRestored = viewModel::onChannelFocusRestored,
         )
@@ -476,6 +499,89 @@ fun MyIptvApp(
                 onDismiss = { showTvBufferDialog = false },
             )
         }
+    }
+
+    if (showAboutDialog) {
+        val loaded = state.playlistState as? PlaylistUiState.Loaded
+        val previewEnabled = enginePrefs.getBoolean("live_preview_enabled", true)
+        val sourceTypeText = when (state.loadedSourceMode) {
+            LoginSourceMode.M3U_URL -> context.getString(R.string.tv_about_source_m3u)
+            LoginSourceMode.XTREAM -> context.getString(R.string.tv_about_source_xtream)
+            null -> context.getString(R.string.tv_about_source_none)
+        }
+        val bufferText = when (bufferMode) {
+            BufferMode.LOW -> context.getString(R.string.player_buffer_low)
+            BufferMode.NORMAL -> context.getString(R.string.player_buffer_normal)
+            BufferMode.HIGH -> context.getString(R.string.player_buffer_high)
+        }
+        val mergeText = when (state.channelMergeMode) {
+            ChannelMergeMode.OFF -> context.getString(R.string.channel_merge_off_title)
+            ChannelMergeMode.AUTO_HIGHEST -> context.getString(R.string.channel_merge_auto_title)
+            ChannelMergeMode.MANUAL -> context.getString(R.string.channel_merge_manual_title)
+        }
+        val languageText = when (state.appLanguage) {
+            AppLanguage.SYSTEM -> context.getString(R.string.language_system_default)
+            AppLanguage.ENGLISH -> context.getString(R.string.language_english)
+            AppLanguage.PERSIAN -> context.getString(R.string.language_persian)
+        }
+        val snapshot = remember(
+            isTvDevice,
+            loaded,
+            state.epgByChannelId.size,
+            state.hiddenCategories.size,
+            state.hiddenChannels.size,
+            useMpv,
+            bufferText,
+            previewEnabled,
+            mergeText,
+            languageText,
+            sourceTypeText,
+        ) {
+            DiagnosticSnapshot(
+                versionName = BuildConfig.VERSION_NAME,
+                versionCode = BuildConfig.VERSION_CODE,
+                applicationId = BuildConfig.APPLICATION_ID,
+                buildType = BuildConfig.BUILD_TYPE,
+                manufacturer = Build.MANUFACTURER.orEmpty(),
+                model = Build.MODEL.orEmpty(),
+                androidRelease = Build.VERSION.RELEASE.orEmpty(),
+                sdkInt = Build.VERSION.SDK_INT,
+                abis = Build.SUPPORTED_ABIS.joinToString(", "),
+                deviceMode = context.getString(
+                    if (isTvDevice) R.string.tv_about_form_tv else R.string.tv_about_form_handheld
+                ),
+                sourceType = sourceTypeText,
+                channelCount = loaded?.channels?.size ?: 0,
+                groupCount = loaded?.groups?.size ?: 0,
+                epgChannelCount = state.epgByChannelId.size,
+                hiddenCategoriesCount = state.hiddenCategories.size,
+                hiddenChannelsCount = state.hiddenChannels.size,
+                playerEngine = if (useMpv) "mpv" else "ExoPlayer",
+                bufferMode = bufferText,
+                livePreview = context.getString(
+                    if (previewEnabled) R.string.tv_setting_on else R.string.tv_setting_off
+                ),
+                channelMergeMode = mergeText,
+                language = languageText,
+            )
+        }
+        TvAboutDialog(
+            snapshot = snapshot,
+            onCopyDiagnostics = { report ->
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("My IPTV Diagnostics", report))
+            },
+            onDismiss = { showAboutDialog = false },
+        )
+    }
+
+    if (showAppearanceDialog) {
+        TvAppearanceDialog(
+            settings = appearanceSettings,
+            onUpdateSettings = ::updateAppearance,
+            onDismiss = { showAppearanceDialog = false },
+        )
+    }
     }
 }
 

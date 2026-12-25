@@ -92,6 +92,8 @@ internal fun TvLoadedChannelsView(
     onOpenBufferSettings: () -> Unit = {},
     onOpenChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
+    onOpenAppearance: (() -> Unit)? = null,
+    onOpenAbout: (() -> Unit)? = null,
     onOpenLayoutSettingsDialog: () -> Unit,
     onGroupSelected: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -369,6 +371,7 @@ internal fun TvLoadedChannelsView(
                     livePreviewEnabled = livePreviewEnabled,
                     onWatchFullscreen = onChannelClick,
                     onOpenEpgGrid = onOpenEpgGrid,
+                    nowEpochMs = nowEpochMs,
                     modifier = Modifier.weight(if (livePreviewEnabled) 0.34f else 0.22f),
                 )
 
@@ -638,6 +641,8 @@ internal fun TvLoadedChannelsView(
             onOpenChangeSource = onOpenChangeUrlSheet,
             onOpenBufferSettings = onOpenBufferSettings,
             onOpenLanguageDialog = onOpenLanguageDialog,
+            onOpenAppearance = onOpenAppearance,
+            onOpenAbout = onOpenAbout,
             onDismiss = {
                 showSettingsOverlay = false
                 runCatching { sideMenuFocus.requestFocus() }

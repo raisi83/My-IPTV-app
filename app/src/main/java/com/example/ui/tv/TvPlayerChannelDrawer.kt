@@ -59,6 +59,7 @@ import com.example.model.EpgProgramme
 import com.example.model.matchesFavorite
 import com.example.ui.playlist.ChannelLogoBox
 import com.example.ui.playlist.displayChannelName
+import com.example.ui.theme.LocalAppearanceSettings
 import kotlinx.coroutines.delay
 
 /**
@@ -192,6 +193,7 @@ private fun TvDrawerChannelItem(
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val appearance = LocalAppearanceSettings.current
     val bgColor = when {
         isFocused -> MaterialTheme.colorScheme.primary
         isPlaying -> Color(0xFF1A2535)
@@ -212,7 +214,7 @@ private fun TvDrawerChannelItem(
             .background(bgColor)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = if (appearance.listDensity.channelRowHeightDp <= 48) 5.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -228,20 +230,24 @@ private fun TvDrawerChannelItem(
                     }
                 ),
         )
-        Text(
-            text = number.toString(),
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                textDirection = TextDirection.Ltr,
-            ),
-            color = subColor,
-            modifier = Modifier.width(28.dp),
-        )
-        ChannelLogoBox(
-            channelName = displayChannelName(channel),
-            logoUrl = channel.logoUrl,
-            modifier = Modifier.size(34.dp),
-        )
+        if (appearance.showChannelNumbers) {
+            Text(
+                text = number.toString(),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    textDirection = TextDirection.Ltr,
+                ),
+                color = subColor,
+                modifier = Modifier.width(28.dp),
+            )
+        }
+        if (appearance.showChannelLogos) {
+            ChannelLogoBox(
+                channelName = displayChannelName(channel),
+                logoUrl = channel.logoUrl,
+                modifier = Modifier.size(appearance.listDensity.logoSizeDp.dp),
+            )
+        }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),

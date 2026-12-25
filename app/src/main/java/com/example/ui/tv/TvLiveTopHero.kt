@@ -70,6 +70,7 @@ import com.example.ui.playlist.ChannelLogoBox
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.displayGroupTitle
 import com.example.ui.playlist.formatEpgTime
+import com.example.ui.theme.LocalAppearanceSettings
 
 /**
  * Top broadcast hero strip for the TiviMate-style TV Live screen:
@@ -86,8 +87,10 @@ fun TvLiveTopHero(
     livePreviewEnabled: Boolean,
     onWatchFullscreen: (Channel) -> Unit,
     onOpenEpgGrid: () -> Unit,
+    nowEpochMs: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
+    val appearance = LocalAppearanceSettings.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -290,12 +293,14 @@ fun TvLiveTopHero(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ChannelLogoBox(
-                            channelName = displayChannelName(channel),
-                            logoUrl = channel.logoUrl,
-                            modifier = Modifier.size(32.dp),
-                        )
-                        if (channelNumber != null) {
+                        if (appearance.showChannelLogos) {
+                            ChannelLogoBox(
+                                channelName = displayChannelName(channel),
+                                logoUrl = channel.logoUrl,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                        if (appearance.showChannelNumbers && channelNumber != null) {
                             Text(
                                 text = "$channelNumber",
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -347,6 +352,22 @@ fun TvLiveTopHero(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                         )
+                        if (appearance.showClock && nowEpochMs > 0L) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(4.dp),
+                            ) {
+                                Text(
+                                    text = formatEpgTime(nowEpochMs),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        textDirection = TextDirection.Ltr,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                     }
 
                     val currentProg = epgNowNext?.current

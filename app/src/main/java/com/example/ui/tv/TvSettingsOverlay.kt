@@ -19,9 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
@@ -79,6 +81,8 @@ fun TvSettingsOverlay(
     onOpenChangeSource: () -> Unit,
     onOpenBufferSettings: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
+    onOpenAppearance: (() -> Unit)? = null,
+    onOpenAbout: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
@@ -256,6 +260,21 @@ fun TvSettingsOverlay(
                         )
                     }
 
+                    if (onOpenAppearance != null) {
+                        item(key = "appearance") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.Palette,
+                                title = stringResource(R.string.tv_appearance_title),
+                                subtitle = stringResource(R.string.tv_appearance_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAppearance()
+                                },
+                                testTag = "tv_settings_appearance",
+                            )
+                        }
+                    }
+
                     item(key = "language") {
                         TvSettingsRow(
                             icon = Icons.Rounded.Language,
@@ -267,6 +286,21 @@ fun TvSettingsOverlay(
                             },
                             testTag = "tv_settings_language",
                         )
+                    }
+
+                    if (onOpenAbout != null) {
+                        item(key = "about") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.Info,
+                                title = stringResource(R.string.tv_about_title),
+                                subtitle = stringResource(R.string.tv_about_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenAbout()
+                                },
+                                testTag = "tv_settings_about",
+                            )
+                        }
                     }
                 }
             }

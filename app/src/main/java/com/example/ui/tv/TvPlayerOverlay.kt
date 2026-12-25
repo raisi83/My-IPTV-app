@@ -65,6 +65,7 @@ import com.example.ui.player.formatSleepRemaining
 import com.example.ui.playlist.ChannelLogoBox
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.formatEpgTime
+import com.example.ui.theme.LocalAppearanceSettings
 
 /**
  * Flat, high-contrast bottom info bar for Android TV fullscreen playback.
@@ -93,6 +94,10 @@ fun TvPlayerBottomInfoBar(
     onToggleMute: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val appearance = LocalAppearanceSettings.current
+    val clockText = remember(appearance.showClock) {
+        if (appearance.showClock) formatEpgTime(System.currentTimeMillis()) else null
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -108,11 +113,13 @@ fun TvPlayerBottomInfoBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            ChannelLogoBox(
-                channelName = displayChannelName(channel),
-                logoUrl = channel.logoUrl,
-                modifier = Modifier.size(52.dp),
-            )
+            if (appearance.showChannelLogos) {
+                ChannelLogoBox(
+                    channelName = displayChannelName(channel),
+                    logoUrl = channel.logoUrl,
+                    modifier = Modifier.size(52.dp),
+                )
+            }
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -122,7 +129,7 @@ fun TvPlayerBottomInfoBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (channelNumber != null && channelNumber > 0) {
+                    if (appearance.showChannelNumbers && channelNumber != null && channelNumber > 0) {
                         Text(
                             text = channelNumber.toString(),
                             style = MaterialTheme.typography.titleMedium.copy(
@@ -184,6 +191,10 @@ fun TvPlayerBottomInfoBar(
                             text = formatSleepRemaining(sleepRemainingSeconds),
                             highlighted = true,
                         )
+                    }
+                    if (clockText != null) {
+                        Spacer(modifier = Modifier.weight(1f))
+                        TvInfoPill(text = clockText, highlighted = false)
                     }
                 }
 

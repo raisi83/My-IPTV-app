@@ -58,6 +58,7 @@ import com.example.model.Channel
 import com.example.model.EpgNowNext
 import com.example.ui.playlist.ChannelLogoBox
 import com.example.ui.playlist.displayChannelName
+import com.example.ui.theme.LocalAppearanceSettings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -92,6 +93,7 @@ fun TvLiveChannelRow(
     modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val appearance = LocalAppearanceSettings.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -140,7 +142,7 @@ fun TvLiveChannelRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(appearance.listDensity.channelRowHeightDp.dp)
             .then(focusMod)
             .onPreviewKeyEvent { keyEvent ->
                 if (isMoving) {
@@ -242,23 +244,27 @@ fun TvLiveChannelRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Channel Number
-        Text(
-            text = channelNumber.toString(),
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Bold,
-                textDirection = TextDirection.Ltr,
-            ),
-            color = secondaryInk,
-            maxLines = 1,
-            modifier = Modifier.width(34.dp),
-        )
+        if (appearance.showChannelNumbers) {
+            Text(
+                text = channelNumber.toString(),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    textDirection = TextDirection.Ltr,
+                ),
+                color = secondaryInk,
+                maxLines = 1,
+                modifier = Modifier.width(34.dp),
+            )
+        }
 
         // Compact Logo
-        ChannelLogoBox(
-            channelName = displayName,
-            logoUrl = channel.logoUrl,
-            modifier = Modifier.size(34.dp),
-        )
+        if (appearance.showChannelLogos) {
+            ChannelLogoBox(
+                channelName = displayName,
+                logoUrl = channel.logoUrl,
+                modifier = Modifier.size(appearance.listDensity.logoSizeDp.dp),
+            )
+        }
 
         // Name + Current Programme + Progress Bar
         Column(

@@ -17,6 +17,27 @@ val SignalCyanDark = Color(0xFFFFFFFF)
 val SignalCyanContainer = Color(0xFF123052)
 val SignalCyanBright = Color(0xFFD8EBFF)
 
+// Additional selectable TV accent palettes (high contrast on dark carbon)
+val AccentEmerald = Color(0xFF10B981)
+val AccentEmeraldOn = Color(0xFF042218)
+val AccentEmeraldContainer = Color(0xFF0D3326)
+val AccentEmeraldBright = Color(0xFFC8F7E6)
+
+val AccentAmber = Color(0xFFF59E0B)
+val AccentAmberOn = Color(0xFF231602)
+val AccentAmberContainer = Color(0xFF3A2707)
+val AccentAmberBright = Color(0xFFFDE6B8)
+
+val AccentCrimson = Color(0xFFEF4444)
+val AccentCrimsonOn = Color(0xFFFFFFFF)
+val AccentCrimsonContainer = Color(0xFF3F1316)
+val AccentCrimsonBright = Color(0xFFFFD4D4)
+
+val AccentViolet = Color(0xFF8B5CF6)
+val AccentVioletOn = Color(0xFFFFFFFF)
+val AccentVioletContainer = Color(0xFF2A1B4E)
+val AccentVioletBright = Color(0xFFE6DCFF)
+
 // Neutral secondary & tertiary mapped cleanly to preserve single-accent TV discipline
 val BroadcastIndigo = Color(0xFF63A8FF)
 val BroadcastIndigoContainer = Color(0xFF16253A)
