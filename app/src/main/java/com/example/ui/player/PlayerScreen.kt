@@ -311,6 +311,7 @@ fun PlayerScreen(
                 rootIsDirectlyFocused = focusState.isFocused
             }
             .onPreviewKeyEvent { keyEvent ->
+                if (isTvDevice && controlsVisible && keyEvent.type == KeyEventType.KeyDown) interactionTick++
                 val isOkKey = keyEvent.key == Key.DirectionCenter ||
                     keyEvent.key == Key.Enter ||
                     keyEvent.key == Key.NumPadEnter

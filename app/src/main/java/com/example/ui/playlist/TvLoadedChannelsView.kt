@@ -1,5 +1,7 @@
 package com.example.ui.playlist
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -162,6 +164,46 @@ internal fun TvLoadedChannelsView(
             ?: visibleChannels.firstOrNull()
     }
 
+    // Rows of a lazy list only accept focus while composed, so scroll to the row first.
+    val navigationScope = rememberCoroutineScope()
+    val entryChannelId = pendingPreviewChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
+        ?: visibleChannels.firstOrNull()?.id
+    val focusChannels: () -> Unit = {
+        navigationScope.launch {
+            val index = visibleChannels.indexOfFirst { it.id == entryChannelId }
+            if (index >= 0) {
+                if (channelListState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                    channelListState.scrollToItem(index)
+                }
+                delay(50L)
+                val requester = if (entryChannelId == lastFocusedChannelId) {
+                    targetChannelRequester
+                } else {
+                    firstChannelRequester
+                }
+                runCatching { requester.requestFocus() }
+            }
+        }
+    }
+    val focusSelectedGroup: () -> Unit = {
+        navigationScope.launch {
+            val allIndex = if (favoriteCount > 0) 1 else 0
+            val index = when (selectedGroup) {
+                null -> allIndex
+                FAVORITES_GROUP_KEY -> 0
+                else -> {
+                    val groupIndex = loaded.groups.indexOfFirst { it.title == selectedGroup }
+                    if (groupIndex < 0) allIndex else allIndex + 1 + groupIndex
+                }
+            }
+            if (groupListState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                groupListState.scrollToItem(index)
+            }
+            delay(50L)
+            runCatching { selectedGroupFocus.requestFocus() }
+        }
+    }
+
     // Restore focus to last watched/focused channel after closing player or overlays
     LaunchedEffect(restoreChannelFocus, lastFocusedChannelId, visibleChannels) {
         if (restoreChannelFocus && lastFocusedChannelId != null) {
@@ -233,7 +275,7 @@ internal fun TvLoadedChannelsView(
         runCatching { sideMenuFocus.requestFocus() }
     }
     BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && !showSettingsOverlay && channelsHaveFocus) {
-        runCatching { selectedGroupFocus.requestFocus() }
+        focusSelectedGroup()
     }
     BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && !showSettingsOverlay && !channelsHaveFocus && groupsHaveFocus) {
         runCatching { sideMenuFocus.requestFocus() }
@@ -261,7 +303,7 @@ internal fun TvLoadedChannelsView(
                 if (showSearchOverlay) {
                     showSearchOverlay = false
                 }
-                runCatching { selectedGroupFocus.requestFocus() }
+                focusSelectedGroup()
             },
             onSelectItem = { navItem ->
                 when (navItem) {
@@ -390,7 +432,7 @@ internal fun TvLoadedChannelsView(
                                         onClick = { onGroupSelected(FAVORITES_GROUP_KEY) },
                                         onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
                                         onNavigateToChannels = {
-                                            runCatching { firstChannelRequester.requestFocus() }
+                                            focusChannels()
                                         },
                                     )
                                 }
@@ -404,7 +446,7 @@ internal fun TvLoadedChannelsView(
                                     onClick = { onGroupSelected(null) },
                                     onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
                                     onNavigateToChannels = {
-                                        runCatching { firstChannelRequester.requestFocus() }
+                                        focusChannels()
                                     },
                                 )
                             }
@@ -430,7 +472,7 @@ internal fun TvLoadedChannelsView(
                                     onCancelMove = onCancelMove,
                                     onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
                                     onNavigateToChannels = {
-                                        runCatching { firstChannelRequester.requestFocus() }
+                                        focusChannels()
                                     },
                                 )
                             }
@@ -506,7 +548,7 @@ internal fun TvLoadedChannelsView(
                                     val requester = when {
                                         isMovingChannel -> moveChannelRequester
                                         isTarget -> targetChannelRequester
-                                        index == 0 -> firstChannelRequester
+                                        channel.id == entryChannelId -> firstChannelRequester
                                         else -> null
                                     }
                                     TvLiveChannelRow(
@@ -529,7 +571,7 @@ internal fun TvLoadedChannelsView(
                                         onConfirmMove = onConfirmMove,
                                         onCancelMove = onCancelMove,
                                         onNavigateToGroups = {
-                                            runCatching { selectedGroupFocus.requestFocus() }
+                                            focusSelectedGroup()
                                         },
                                         onNavigateToEpgGrid = onOpenEpgGrid,
                                     )

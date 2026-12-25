@@ -244,6 +244,7 @@ fun MpvPlayerScreen(
             .focusRequester(rootFocus)
             .onFocusChanged { rootFocused = it.isFocused }
             .onPreviewKeyEvent { event ->
+                if (isTvDevice && controlsVisible && event.type == KeyEventType.KeyDown) tick++
                 val isOkKey = event.key == Key.DirectionCenter ||
                     event.key == Key.Enter ||
                     event.key == Key.NumPadEnter
