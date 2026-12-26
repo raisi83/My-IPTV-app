@@ -55,6 +55,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.model.BufferMode
 import com.example.model.MediaTrackOption
+import com.example.model.MpvDecoderMode
+import com.example.model.MpvImageProfile
 import com.example.model.VodPlaybackRequest
 import com.example.player.MpvController
 import com.example.player.MpvStatus
@@ -66,6 +68,8 @@ import kotlinx.coroutines.delay
 fun VodMpvPlayerScreen(
     request: VodPlaybackRequest,
     bufferMode: BufferMode,
+    decoderMode: MpvDecoderMode = MpvDecoderMode.AUTO,
+    imageProfile: MpvImageProfile = MpvImageProfile.BALANCED,
     onSelectBufferMode: (BufferMode, Long) -> Unit,
     onUseExoPlayer: (Long) -> Unit,
     onSaveProgress: (VodPlaybackRequest, Long, Long, Boolean) -> Unit,
@@ -75,7 +79,7 @@ fun VodMpvPlayerScreen(
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val controller = remember(bufferMode) { MpvController(context.applicationContext, bufferMode) }
+    val controller = remember(bufferMode, decoderMode, imageProfile) { MpvController(context.applicationContext, bufferMode, decoderMode, imageProfile) }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
