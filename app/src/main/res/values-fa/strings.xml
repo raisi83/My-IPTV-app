@@ -140,6 +140,8 @@
     <string name="epg_clear_manual">پاک کردن نشانی دستی EPG</string>
     <string name="epg_refresh">به‌روزرسانی</string>
     <string name="epg_save_and_load">ذخیره و بارگذاری</string>
+    <string name="player_brightness">روشنایی تصویر</string>
+    <string name="player_brightness_reset">بازنشانی</string>
     <string name="player_buffer_button">بافر</string>
     <string name="player_buffer_title">تنظیم بافر</string>
     <string name="player_buffer_button_cd">تنظیم بافر</string>
