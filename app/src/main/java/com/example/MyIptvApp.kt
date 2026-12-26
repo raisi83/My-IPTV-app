@@ -14,11 +14,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -29,6 +31,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppLanguage
 import com.example.model.AppearanceSettings
 import com.example.model.BackupSection
+import com.example.model.BrightnessSettings
 import com.example.model.BufferMode
 import com.example.model.Channel
 import com.example.model.ChannelMergeMode
@@ -52,9 +55,14 @@ import com.example.ui.playlist.LanguagePickerDialog
 import com.example.ui.playlist.PlaylistScreen
 import com.example.ui.playlist.rememberIsTvDevice
 import com.example.storage.AppearancePreferences
+import com.example.storage.BrightnessPreferences
 import com.example.storage.PlaybackPreferences
 import com.example.ui.theme.MyIptvTheme
+import com.example.ui.tv.AppBrightnessDialog
 import com.example.ui.tv.BackupRestoreDialog
+import com.example.ui.tv.BrightnessActions
+import com.example.ui.tv.LocalBrightnessActions
+import com.example.ui.tv.LocalBrightnessSettings
 import com.example.ui.tv.TvAboutDialog
 import com.example.ui.tv.TvAppearanceDialog
 import com.example.ui.tv.TvEpgGridScreen
@@ -68,6 +76,7 @@ import com.example.util.StartupTiming
 import com.example.viewmodel.EpgViewModel
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.VodViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun MyIptvApp(
@@ -93,6 +102,27 @@ fun MyIptvApp(
     var bufferMode by remember { mutableStateOf(playbackSettings.bufferMode) }
     val appearancePrefs = remember { AppearancePreferences(context) }
     var appearanceSettings by remember { mutableStateOf(appearancePrefs.load()) }
+    val brightnessScope = rememberCoroutineScope()
+    val brightnessPrefs = remember(context) { BrightnessPreferences(context) }
+    val brightnessSettings by brightnessPrefs.settings.collectAsStateWithLifecycle(
+        initialValue = BrightnessSettings.DEFAULT,
+    )
+    var showBrightnessDialog by remember { mutableStateOf(false) }
+    val brightnessActions = remember(brightnessPrefs, brightnessScope) {
+        BrightnessActions(
+            onSetBrightness = { percent ->
+                brightnessScope.launch { brightnessPrefs.saveBrightness(percent) }
+            },
+            onToggleNightMode = {
+                brightnessScope.launch {
+                    brightnessPrefs.toggleNightMode()
+                }
+            },
+            onResetDefault = {
+                brightnessScope.launch { brightnessPrefs.save(BrightnessSettings.DEFAULT) }
+            },
+        )
+    }
     var showMultiView by remember { mutableStateOf(false) }
     var showEpgGrid by remember { mutableStateOf(false) }
     var showTvBufferDialog by remember { mutableStateOf(false) }
@@ -184,6 +214,10 @@ fun MyIptvApp(
     }
 
     MyIptvTheme(appearance = appearanceSettings) {
+    CompositionLocalProvider(
+        LocalBrightnessSettings provides brightnessSettings,
+        LocalBrightnessActions provides brightnessActions,
+    ) {
     if (activeCatchupPlayback != null) {
         val catchupReq = activeCatchupPlayback!!
         key(bufferMode, catchupReq.contentId, useMpv) {
@@ -568,6 +602,7 @@ fun MyIptvApp(
             },
             onOpenPlaybackSettings = { showPlaybackDialog = true },
             onOpenBufferSettings = { showTvBufferDialog = true },
+            onOpenBrightness = { showBrightnessDialog = true },
             onOpenAppearance = { showAppearanceDialog = true },
             onOpenBackupRestore = { showBackupRestoreDialog = true },
             onOpenAbout = { showAboutDialog = true },
@@ -693,6 +728,12 @@ fun MyIptvApp(
         )
     }
 
+    if (showBrightnessDialog) {
+        AppBrightnessDialog(
+            onDismiss = { showBrightnessDialog = false },
+        )
+    }
+
     if (showBackupRestoreDialog) {
         BackupRestoreDialog(
             onRestoreCompleted = { restoredSections, languageChanged ->
@@ -761,6 +802,7 @@ fun MyIptvApp(
                 }
             },
         )
+    }
     }
     }
 }

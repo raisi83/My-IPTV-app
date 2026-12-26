@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
@@ -94,6 +95,7 @@ internal fun VodPlayerControlsOverlay(
     onOpenAudioTracks: () -> Unit,
     onOpenSubtitleTracks: () -> Unit,
     onOpenBufferDialog: () -> Unit,
+    onOpenBrightnessDialog: (() -> Unit)? = null,
     onSwitchEngine: () -> Unit,
     onNextEpisode: (() -> Unit)?,
 ) {
@@ -183,6 +185,20 @@ internal fun VodPlayerControlsOverlay(
                     contentDescription = stringResource(R.string.vod_subtitle_tracks),
                     tint = Color.White,
                 )
+            }
+            if (onOpenBrightnessDialog != null) {
+                IconButton(
+                    onClick = onOpenBrightnessDialog,
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("vod_brightness_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Brightness6,
+                        contentDescription = stringResource(R.string.brightness_dialog_title),
+                        tint = Color.White,
+                    )
+                }
             }
             IconButton(
                 onClick = onOpenBufferDialog,

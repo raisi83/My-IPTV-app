@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.CalendarViewWeek
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HighQuality
@@ -78,6 +79,8 @@ fun TvPlayerOptionsDialog(
     onOpenBuffer: () -> Unit,
     sleepRemainingSeconds: Long,
     onOpenSleep: () -> Unit,
+    brightnessValueLabel: String? = null,
+    onOpenBrightness: (() -> Unit)? = null,
     resizeMode: VideoResizeMode?,
     onCycleResizeMode: (() -> Unit)?,
     isMuted: Boolean?,
@@ -200,6 +203,15 @@ fun TvPlayerOptionsDialog(
                     focusRequester = nextFocusRequester(),
                     onClick = { onDismiss(); onOpenSleep() },
                 )
+                if (onOpenBrightness != null) {
+                    TvOptionRow(
+                        icon = Icons.Rounded.Brightness6,
+                        label = stringResource(R.string.brightness_dialog_title),
+                        value = brightnessValueLabel,
+                        focusRequester = nextFocusRequester(),
+                        onClick = { onDismiss(); onOpenBrightness() },
+                    )
+                }
                 if (resizeMode != null && onCycleResizeMode != null) {
                     TvOptionRow(
                         icon = Icons.Rounded.AspectRatio,

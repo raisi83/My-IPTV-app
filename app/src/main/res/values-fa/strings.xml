@@ -414,4 +414,14 @@
     <string name="backup_error_io">خواندن یا نوشتن فایل پشتیبان ناموفق بود.</string>
     <string name="backup_error_io_rolled_back">بازیابی ناموفق بود و اطلاعات قبلی شما بازگردانده شد.</string>
     <string name="backup_security_note">نشانی‌ها و رمزهای حساس هرگز در پیش‌نمایش نمایش داده نمی‌شوند و بدون رمزنگاری ذخیره نمی‌گردند.</string>
+    <string name="brightness_dialog_title">نور تصویر داخل برنامه</string>
+    <string name="brightness_dialog_subtitle">فقط تصویر ویدیو را داخل برنامه کم‌نور می‌کند. روشنایی تلویزیون و سیستم تغییر نمی‌کند.</string>
+    <string name="brightness_level_label">روشنایی ویدیو</string>
+    <string name="brightness_slider_cd">روشنایی ویدیو %1$d درصد</string>
+    <string name="brightness_decrease_cd">کاهش نور</string>
+    <string name="brightness_increase_cd">افزایش نور</string>
+    <string name="brightness_dpad_hint">با چپ و راست تنظیم کنید</string>
+    <string name="brightness_night_mode_title">حالت شب</string>
+    <string name="brightness_night_mode_desc">کاهش سریع نور ویدیو تا %1$d%% برای تماشای راحت‌تر در محیط تاریک</string>
+    <string name="brightness_reset_default">بازنشانی (۱۰۰٪)</string>
 </resources>

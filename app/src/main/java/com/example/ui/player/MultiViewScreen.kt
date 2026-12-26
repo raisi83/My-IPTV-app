@@ -86,6 +86,7 @@ import com.example.ui.playlist.ChannelLogoBox
 import com.example.ui.playlist.ChannelSearchField
 import com.example.ui.playlist.LiveOnAirPill
 import com.example.ui.playlist.displayChannelName
+import com.example.ui.tv.AppBrightnessDimmerOverlay
 import com.example.ui.playlist.displayGroupTitle
 import com.example.ui.playlist.dpadFocusRing
 import com.example.ui.playlist.dpadIconFocusRing
@@ -547,6 +548,8 @@ private fun MultiViewTile(
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
+
+                AppBrightnessDimmerOverlay()
 
                 // Top audio/status indicator bar
                 Row(

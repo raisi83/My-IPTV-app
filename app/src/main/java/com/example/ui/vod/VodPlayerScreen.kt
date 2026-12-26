@@ -70,6 +70,10 @@ import com.example.ui.player.LocalPipPlaybackState
 import com.example.ui.player.playerTouchGestures
 import com.example.ui.playlist.rememberIsTvDevice
 import com.example.ui.playlist.dpadIconFocusRing
+import com.example.ui.tv.AppBrightnessDialog
+import com.example.ui.tv.AppBrightnessDimmerOverlay
+import com.example.ui.tv.LocalBrightnessSettings
+import com.example.ui.tv.UndimmedMedia3SubtitleOverlay
 import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
@@ -97,6 +101,8 @@ fun VodPlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showBrightnessDialog by remember { mutableStateOf(false) }
+    val brightnessSettings = LocalBrightnessSettings.current
     val isTvDevice = rememberIsTvDevice()
     val isInPipMode = LocalIsInPipMode.current
     val pipState = LocalPipPlaybackState.current
@@ -125,9 +131,17 @@ fun VodPlayerScreen(
     }
 
     BackHandler {
-        saveNow()
-        controller.release()
-        onBack()
+        when {
+            showBrightnessDialog -> { showBrightnessDialog = false; interactionTick++ }
+            showAudioDialog -> { showAudioDialog = false; interactionTick++ }
+            showSubtitleDialog -> { showSubtitleDialog = false; interactionTick++ }
+            showBufferDialog -> { showBufferDialog = false; interactionTick++ }
+            else -> {
+                saveNow()
+                controller.release()
+                onBack()
+            }
+        }
     }
 
     DisposableEffect(activity) {
@@ -199,8 +213,8 @@ fun VodPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, showAudioDialog, showSubtitleDialog, showBufferDialog, playbackStatus, interactionTick) {
-        if (controlsVisible && !showAudioDialog && !showSubtitleDialog && !showBufferDialog &&
+    LaunchedEffect(controlsVisible, showAudioDialog, showSubtitleDialog, showBufferDialog, showBrightnessDialog, playbackStatus, interactionTick) {
+        if (controlsVisible && !showAudioDialog && !showSubtitleDialog && !showBufferDialog && !showBrightnessDialog &&
             playbackStatus is PlaybackStatus.Playing
         ) {
             delay(4_500L)
@@ -292,7 +306,24 @@ fun VodPlayerScreen(
                 playerViewRef = view
                 val expected = controller.exoPlayer
                 if (view.player !== expected) view.player = expected
+                val targetSubtitleVis = if (brightnessSettings.isDimmed) {
+                    android.view.View.INVISIBLE
+                } else {
+                    android.view.View.VISIBLE
+                }
+                view.subtitleView?.let { subView ->
+                    if (subView.visibility != targetSubtitleVis) {
+                        subView.visibility = targetSubtitleVis
+                    }
+                }
             },
+        )
+
+        AppBrightnessDimmerOverlay(settings = brightnessSettings)
+
+        UndimmedMedia3SubtitleOverlay(
+            player = controller.exoPlayer,
+            settings = brightnessSettings,
         )
 
         GestureHudOverlay(
@@ -411,6 +442,10 @@ fun VodPlayerScreen(
                     interactionTick++
                     showBufferDialog = true
                 },
+                onOpenBrightnessDialog = {
+                    interactionTick++
+                    showBrightnessDialog = true
+                },
                 onSwitchEngine = {
                     val pos = controller.getCurrentPositionMs()
                     saveNow()
@@ -464,6 +499,15 @@ fun VodPlayerScreen(
                     onSelectBufferMode(mode, pos)
                 },
                 onDismiss = { showBufferDialog = false; interactionTick++ },
+            )
+        }
+
+        if (showBrightnessDialog) {
+            AppBrightnessDialog(
+                onDismiss = {
+                    showBrightnessDialog = false
+                    interactionTick++
+                },
             )
         }
     }

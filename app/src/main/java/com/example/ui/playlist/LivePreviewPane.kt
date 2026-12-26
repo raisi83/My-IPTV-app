@@ -76,6 +76,7 @@ import com.example.model.Channel
 import com.example.model.EpgNowNext
 import com.example.model.PlaybackStatus
 import com.example.player.PlayerController
+import com.example.ui.tv.AppBrightnessDimmerOverlay
 
 /**
  * Reusable pulsing LIVE badge indicator used across the Live TV header and preview player.
@@ -263,6 +264,7 @@ fun LivePreviewPane(
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    AppBrightnessDimmerOverlay()
                 } else {
                     Column(
                         modifier = Modifier

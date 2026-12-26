@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -85,6 +86,7 @@ fun TvSettingsOverlay(
     onOpenChangeSource: () -> Unit,
     onOpenPlaybackSettings: (() -> Unit)? = null,
     onOpenBufferSettings: () -> Unit,
+    onOpenBrightness: (() -> Unit)? = null,
     onOpenLanguageDialog: () -> Unit,
     onOpenAppearance: (() -> Unit)? = null,
     onOpenBackupRestore: (() -> Unit)? = null,
@@ -222,6 +224,21 @@ fun TvSettingsOverlay(
                     // Section: Playback & Guide
                     item(key = "sec_playback") {
                         TvSettingsSectionHeader(stringResource(R.string.tv_settings_section_playback))
+                    }
+                    if (onOpenBrightness != null) {
+                        item(key = "brightness") {
+                            val brightnessSummary = rememberBrightnessSummary()
+                            TvSettingsRow(
+                                icon = Icons.Rounded.Brightness6,
+                                title = stringResource(R.string.brightness_dialog_title),
+                                subtitle = brightnessSummary,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenBrightness()
+                                },
+                                testTag = "tv_settings_brightness",
+                            )
+                        }
                     }
                     if (onOpenPlaybackSettings != null) {
                         item(key = "playback") {

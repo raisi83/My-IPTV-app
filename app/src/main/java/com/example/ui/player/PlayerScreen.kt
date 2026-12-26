@@ -85,9 +85,14 @@ import com.example.player.PlayerController
 import com.example.ui.playlist.ChannelQualityDialog
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.rememberIsTvDevice
+import com.example.ui.tv.AppBrightnessDialog
+import com.example.ui.tv.AppBrightnessDimmerOverlay
+import com.example.ui.tv.LocalBrightnessSettings
 import com.example.ui.tv.TvPlayerBottomInfoBar
 import com.example.ui.tv.TvPlayerChannelDrawer
 import com.example.ui.tv.TvPlayerOptionsDialog
+import com.example.ui.tv.UndimmedMedia3SubtitleOverlay
+import com.example.ui.tv.rememberBrightnessSummary
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,10 +143,13 @@ fun PlayerScreen(
     var resizeMode by remember(defaultResizeMode) { mutableStateOf(defaultResizeMode) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showBrightnessDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
     var showOptionsDialog by remember { mutableStateOf(false) }
+    val brightnessSettings = LocalBrightnessSettings.current
+    val brightnessSummary = rememberBrightnessSummary(brightnessSettings)
     var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSeconds by remember { mutableLongStateOf(0L) }
     var gestureHud by remember { mutableStateOf<GestureHudState?>(null) }
@@ -186,6 +194,7 @@ fun PlayerScreen(
     BackHandler {
         when {
             showOptionsDialog -> { showOptionsDialog = false; interactionTick++ }
+            showBrightnessDialog -> { showBrightnessDialog = false; interactionTick++ }
             showBufferDialog -> { showBufferDialog = false; interactionTick++ }
             showQualityDialog -> { showQualityDialog = false; interactionTick++ }
             showSleepDialog -> { showSleepDialog = false; interactionTick++ }
@@ -280,6 +289,7 @@ fun PlayerScreen(
     // Auto-hide controls while playing smoothly
     LaunchedEffect(
         controlsVisible,
+        showBrightnessDialog,
         showBufferDialog,
         showQualityDialog,
         showSleepDialog,
@@ -290,6 +300,7 @@ fun PlayerScreen(
     ) {
         if (
             controlsVisible &&
+            !showBrightnessDialog &&
             !showBufferDialog &&
             !showQualityDialog &&
             !showSleepDialog &&
@@ -462,7 +473,24 @@ fun PlayerScreen(
                 if (playerView.resizeMode != targetResize) {
                     playerView.resizeMode = targetResize
                 }
+                val targetSubtitleVis = if (brightnessSettings.isDimmed) {
+                    android.view.View.INVISIBLE
+                } else {
+                    android.view.View.VISIBLE
+                }
+                playerView.subtitleView?.let { subView ->
+                    if (subView.visibility != targetSubtitleVis) {
+                        subView.visibility = targetSubtitleVis
+                    }
+                }
             },
+        )
+
+        AppBrightnessDimmerOverlay(settings = brightnessSettings)
+
+        UndimmedMedia3SubtitleOverlay(
+            player = controller.exoPlayer,
+            settings = brightnessSettings,
         )
 
         // Gesture Brightness / Volume HUD
@@ -620,6 +648,8 @@ fun PlayerScreen(
                     onOpenBuffer = { showBufferDialog = true; interactionTick++ },
                     sleepRemainingSeconds = sleepRemainingSeconds,
                     onOpenSleep = { showSleepDialog = true; interactionTick++ },
+                    brightnessValueLabel = brightnessSummary,
+                    onOpenBrightness = { showBrightnessDialog = true; interactionTick++ },
                     resizeMode = resizeMode,
                     onCycleResizeMode = {
                         resizeMode = resizeMode.next()
@@ -654,6 +684,10 @@ fun PlayerScreen(
                     onOpenBufferDialog = {
                         interactionTick++
                         showBufferDialog = true
+                    },
+                    onOpenBrightnessDialog = {
+                        interactionTick++
+                        showBrightnessDialog = true
                     },
                     sleepRemainingSeconds = sleepRemainingSeconds,
                     onOpenSleepTimer = {
@@ -760,6 +794,15 @@ fun PlayerScreen(
                 },
                 onDismiss = {
                     showSleepDialog = false
+                    interactionTick++
+                },
+            )
+        }
+
+        if (showBrightnessDialog) {
+            AppBrightnessDialog(
+                onDismiss = {
+                    showBrightnessDialog = false
                     interactionTick++
                 },
             )

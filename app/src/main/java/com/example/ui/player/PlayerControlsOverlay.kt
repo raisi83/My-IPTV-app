@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
@@ -88,6 +89,7 @@ internal fun PlayerControlsOverlay(
     onUseMpv: () -> Unit,
     bufferMode: BufferMode = BufferMode.NORMAL,
     onOpenBufferDialog: () -> Unit = {},
+    onOpenBrightnessDialog: (() -> Unit)? = null,
     sleepRemainingSeconds: Long = 0L,
     onOpenSleepTimer: () -> Unit = {},
     showPipButton: Boolean = false,
@@ -267,6 +269,21 @@ internal fun PlayerControlsOverlay(
                     Icon(
                         imageVector = Icons.Rounded.PictureInPictureAlt,
                         contentDescription = stringResource(R.string.player_pip_cd),
+                        tint = Color.White,
+                    )
+                }
+            }
+
+            if (onOpenBrightnessDialog != null) {
+                IconButton(
+                    onClick = onOpenBrightnessDialog,
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("player_brightness_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Brightness6,
+                        contentDescription = stringResource(R.string.brightness_dialog_title),
                         tint = Color.White,
                     )
                 }

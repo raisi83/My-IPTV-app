@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.ui.tv.AppBrightnessDimmerOverlay
 import com.example.R
 import com.example.model.BufferMode
 import com.example.model.Channel
@@ -206,6 +207,8 @@ fun TvLiveTopHero(
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+
+                    AppBrightnessDimmerOverlay()
 
                     if (playbackStatus is PlaybackStatus.Buffering) {
                         CircularProgressIndicator(

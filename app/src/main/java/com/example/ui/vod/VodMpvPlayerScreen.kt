@@ -60,6 +60,8 @@ import com.example.player.MpvController
 import com.example.player.MpvStatus
 import com.example.ui.player.BufferSettingsDialog
 import com.example.ui.playlist.dpadIconFocusRing
+import com.example.ui.tv.AppBrightnessDialog
+import com.example.ui.tv.AppBrightnessDimmerOverlay
 import kotlinx.coroutines.delay
 
 @Composable
@@ -84,6 +86,7 @@ fun VodMpvPlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showBrightnessDialog by remember { mutableStateOf(false) }
     var audioTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var rootFocused by remember { mutableStateOf(false) }
@@ -106,9 +109,17 @@ fun VodMpvPlayerScreen(
     }
 
     BackHandler {
-        saveNow()
-        controller.release()
-        onBack()
+        when {
+            showBrightnessDialog -> { showBrightnessDialog = false; interactionTick++ }
+            showAudioDialog -> { showAudioDialog = false; interactionTick++ }
+            showSubtitleDialog -> { showSubtitleDialog = false; interactionTick++ }
+            showBufferDialog -> { showBufferDialog = false; interactionTick++ }
+            else -> {
+                saveNow()
+                controller.release()
+                onBack()
+            }
+        }
     }
 
     DisposableEffect(activity) {
@@ -164,8 +175,8 @@ fun VodMpvPlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, showAudioDialog, showSubtitleDialog, showBufferDialog, controller.status, controller.paused, interactionTick) {
-        if (controlsVisible && !showAudioDialog && !showSubtitleDialog && !showBufferDialog &&
+    LaunchedEffect(controlsVisible, showAudioDialog, showSubtitleDialog, showBufferDialog, showBrightnessDialog, controller.status, controller.paused, interactionTick) {
+        if (controlsVisible && !showAudioDialog && !showSubtitleDialog && !showBufferDialog && !showBrightnessDialog &&
             controller.status == MpvStatus.PLAYING && !controller.paused
         ) {
             delay(4_500L)
@@ -245,6 +256,8 @@ fun VodMpvPlayerScreen(
                 }
             },
         )
+
+        AppBrightnessDimmerOverlay()
 
         if (controller.status == MpvStatus.LOADING) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -357,6 +370,10 @@ fun VodMpvPlayerScreen(
                     interactionTick++
                     showBufferDialog = true
                 },
+                onOpenBrightnessDialog = {
+                    interactionTick++
+                    showBrightnessDialog = true
+                },
                 onSwitchEngine = {
                     val pos = controller.getPositionMs()
                     saveNow()
@@ -410,6 +427,15 @@ fun VodMpvPlayerScreen(
                     onSelectBufferMode(mode, pos)
                 },
                 onDismiss = { showBufferDialog = false; interactionTick++ },
+            )
+        }
+
+        if (showBrightnessDialog) {
+            AppBrightnessDialog(
+                onDismiss = {
+                    showBrightnessDialog = false
+                    interactionTick++
+                },
             )
         }
     }

@@ -71,9 +71,16 @@ import com.example.ui.playlist.ChannelQualityDialog
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.dpadIconFocusRing
 import com.example.ui.playlist.rememberIsTvDevice
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.example.ui.tv.AppBrightnessDialog
+import com.example.ui.tv.AppBrightnessDimmerOverlay
 import com.example.ui.tv.TvPlayerBottomInfoBar
 import com.example.ui.tv.TvPlayerChannelDrawer
 import com.example.ui.tv.TvPlayerOptionsDialog
+import com.example.ui.tv.rememberBrightnessSummary
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -113,10 +120,12 @@ fun MpvPlayerScreen(
     var rootFocused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showBrightnessDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
     var showOptionsDialog by remember { mutableStateOf(false) }
+    val brightnessSummary = rememberBrightnessSummary()
     var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSeconds by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
@@ -159,6 +168,7 @@ fun MpvPlayerScreen(
     BackHandler {
         when {
             showOptionsDialog -> { showOptionsDialog = false; showControls() }
+            showBrightnessDialog -> { showBrightnessDialog = false; showControls() }
             showBufferDialog -> { showBufferDialog = false; showControls() }
             showQualityDialog -> { showQualityDialog = false; showControls() }
             showSleepDialog -> { showSleepDialog = false; showControls() }
@@ -199,6 +209,7 @@ fun MpvPlayerScreen(
 
     LaunchedEffect(
         tick,
+        showBrightnessDialog,
         showBufferDialog,
         showQualityDialog,
         showSleepDialog,
@@ -208,6 +219,7 @@ fun MpvPlayerScreen(
         controller.paused,
     ) {
         if (
+            !showBrightnessDialog &&
             !showBufferDialog &&
             !showQualityDialog &&
             !showSleepDialog &&
@@ -348,6 +360,8 @@ fun MpvPlayerScreen(
             },
         )
 
+        AppBrightnessDimmerOverlay()
+
         if (controller.status == MpvStatus.LOADING) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
@@ -439,6 +453,8 @@ fun MpvPlayerScreen(
                     onOpenBuffer = { showBufferDialog = true; showControls() },
                     sleepRemainingSeconds = sleepRemainingSeconds,
                     onOpenSleep = { showSleepDialog = true; showControls() },
+                    brightnessValueLabel = brightnessSummary,
+                    onOpenBrightness = { showBrightnessDialog = true; showControls() },
                     resizeMode = null,
                     onCycleResizeMode = null,
                     isMuted = null,
@@ -519,6 +535,18 @@ fun MpvPlayerScreen(
                         Text(text = badgeText)
                     }
                 }
+                IconButton(
+                    onClick = { showBrightnessDialog = true; showControls() },
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("player_brightness_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Brightness6,
+                        contentDescription = stringResource(R.string.brightness_dialog_title),
+                        tint = Color.White,
+                    )
+                }
                 Button(
                     onClick = { showBufferDialog = true; showControls() },
                     modifier = Modifier
@@ -588,6 +616,15 @@ fun MpvPlayerScreen(
                 },
                 onDismiss = {
                     showSleepDialog = false
+                    showControls()
+                },
+            )
+        }
+
+        if (showBrightnessDialog) {
+            AppBrightnessDialog(
+                onDismiss = {
+                    showBrightnessDialog = false
                     showControls()
                 },
             )

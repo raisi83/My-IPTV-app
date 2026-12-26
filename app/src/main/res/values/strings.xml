@@ -414,4 +414,14 @@
     <string name="backup_error_io">Could not read or write the backup file.</string>
     <string name="backup_error_io_rolled_back">Restore failed and your previous data was rolled back.</string>
     <string name="backup_security_note">Sensitive URLs and passwords are never shown in previews or stored unencrypted.</string>
+    <string name="brightness_dialog_title">App brightness</string>
+    <string name="brightness_dialog_subtitle">Dims only video inside the app. TV and system brightness stay unchanged.</string>
+    <string name="brightness_level_label">Video brightness</string>
+    <string name="brightness_slider_cd">Video brightness %1$d percent</string>
+    <string name="brightness_decrease_cd">Decrease brightness</string>
+    <string name="brightness_increase_cd">Increase brightness</string>
+    <string name="brightness_dpad_hint">Use Left/Right to adjust</string>
+    <string name="brightness_night_mode_title">Night Mode</string>
+    <string name="brightness_night_mode_desc">Quickly dim video to %1$d%% for comfortable dark-room viewing</string>
+    <string name="brightness_reset_default">Reset (100%)</string>
 </resources>
