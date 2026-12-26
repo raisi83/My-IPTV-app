@@ -188,6 +188,8 @@ fun MyIptvApp(
                 VodMpvPlayerScreen(
                     request = catchupReq,
                     bufferMode = bufferMode,
+                    decoderMode = playbackSettings.mpvDecoderMode,
+                    imageProfile = playbackSettings.mpvImageProfile,
                     onSelectBufferMode = { mode, pos ->
                         activeCatchupPlayback = catchupReq.copy(startPositionMs = pos)
                         selectBufferMode(mode)
@@ -302,6 +304,8 @@ fun MyIptvApp(
                     onBack = viewModel::closePlayer,
                     onUseExoPlayer = { selectMpv(false) },
                     bufferMode = bufferMode,
+                    decoderMode = playbackSettings.mpvDecoderMode,
+                    imageProfile = playbackSettings.mpvImageProfile,
                     onSelectBufferMode = ::selectBufferMode,
                     epgNowNext = activeEpg,
                     onOpenMultiView = multiViewOpener,
