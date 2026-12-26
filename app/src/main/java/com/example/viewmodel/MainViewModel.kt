@@ -48,7 +48,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = PlaylistPreferences(application.applicationContext)
     private val repository = PlaylistRepository(preferences = preferences)
     private val xtreamStore = XtreamCredentialsStore(application.applicationContext)
-    private val xtreamListCache = XtreamListCache(File(application.cacheDir, "xtream_live"))
+    private val xtreamListCache = XtreamListCache(File(application.filesDir, "xtream_live"))
     private val xtreamClient = XtreamApiClient(listCache = xtreamListCache)
     private val layoutStore = PlaylistLayoutStore(application.applicationContext)
 
@@ -81,7 +81,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val savedUrl = repository.lastPlaylistUrlFlow.first()
             val savedMode = preferences.lastSourceMode.first()
             val savedMergeMode = preferences.channelMergeMode.first()
-            val savedXtream = withContext(Dispatchers.IO) { xtreamStore.load() }
+            val savedXtream = withContext(Dispatchers.IO) {
+                migrateXtreamCacheIfNeeded()
+                xtreamStore.load()
+            }
             StartupTiming.log(
                 stage = "prefs_and_credentials",
                 durationMs = StartupTiming.elapsedMs(prefsStartNs),
@@ -145,6 +148,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         selectedGroup = nextSelectedGroup,
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Moves the previous temporary Xtream cache into app-private persistent storage.
+     * The cache metadata is copied last so an incomplete migration is never treated as valid.
+     */
+    private fun migrateXtreamCacheIfNeeded() {
+        val app = getApplication<Application>()
+        val persistentDir = File(app.filesDir, "xtream_live")
+        if (File(persistentDir, "meta").isFile) return
+
+        val legacyDir = File(app.cacheDir, "xtream_live")
+        val requiredFiles = listOf("categories.json", "streams.json", "meta")
+        if (!requiredFiles.all { File(legacyDir, it).isFile }) return
+
+        runCatching {
+            persistentDir.mkdirs()
+            requiredFiles.forEach { name ->
+                File(legacyDir, name).copyTo(File(persistentDir, name), overwrite = true)
             }
         }
     }
