@@ -65,6 +65,18 @@ class MpvController internal constructor(
     var paused by mutableStateOf(false)
         private set
 
+    /** Conservative video-only adjustment; zero keeps the source image unchanged. */
+    var brightness by mutableStateOf(0)
+        private set
+
+    fun setBrightness(value: Int) {
+        val safeValue = value.coerceIn(-30, 30)
+        val player = mpv ?: return
+        if (safeValue == brightness) return
+        runCatching { player.setPropertyString("brightness", safeValue.toString()) }
+            .onSuccess { brightness = safeValue }
+    }
+
     /** True while a VOD resume seek has not yet been applied and settled by mpv. */
     val isResumeSeekPending: Boolean
         get() = isVod && (pendingSeekMs > 0L || resumeSeekAwaitingTarget)
