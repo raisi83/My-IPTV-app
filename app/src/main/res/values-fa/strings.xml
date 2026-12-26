@@ -352,4 +352,16 @@
     <string name="startup_timing_copy">کپی</string>
     <string name="startup_timing_copied">کپی شد</string>
     <string name="startup_timing_close">بستن</string>
+
+    <string name="mpv_decoder_label">رمزگشای تصویر MPV</string>
+    <string name="mpv_decoder_auto">خودکار</string>
+    <string name="mpv_decoder_mediacodec">سخت‌افزاری</string>
+    <string name="mpv_decoder_copy">سخت‌افزاری کپی</string>
+    <string name="mpv_decoder_software">نرم‌افزاری</string>
+    <string name="mpv_decoder_restart_hint">تغییر رمزگشا با بازکردن دوباره پخش‌کننده اعمال می‌شود. رمزگشایی نرم‌افزاری ممکن است پردازنده و دما را افزایش دهد.</string>
+    <string name="mpv_image_profile_label">مقیاس‌دهی تصویر MPV</string>
+    <string name="mpv_image_balanced">متعادل</string>
+    <string name="mpv_image_sharp">شارپ‌تر</string>
+    <string name="mpv_image_high">کیفیت بالا</string>
+    <string name="mpv_image_profile_hint">کیفیت بالاتر مقیاس‌دهی ممکن است GPU بیشتری مصرف کند. شارپ‌سازی و حذف نویز سنگین خاموش می‌مانند.</string>
 </resources>
