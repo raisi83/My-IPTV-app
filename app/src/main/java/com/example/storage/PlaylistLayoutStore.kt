@@ -162,6 +162,47 @@ class PlaylistLayoutStore(
         return !file.exists() || runCatching { file.delete() }.getOrDefault(false)
     }
 
+    /** Lists all stored layout files keyed by validated SHA-256 playlist key. */
+    fun listAllRaw(): Map<String, String> {
+        if (!baseDir.exists() || !baseDir.isDirectory) return emptyMap()
+        val files = baseDir.listFiles() ?: return emptyMap()
+        return buildMap {
+            for (file in files) {
+                if (!file.isFile || !file.name.endsWith(".json")) continue
+                val key = file.name.removeSuffix(".json")
+                if (!SHA256_HEX_REGEX.matches(key)) continue
+                val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: continue
+                put(key, text)
+            }
+        }
+    }
+
+    /** Atomically writes a validated JSON layout file for [playlistKey]. */
+    fun writeRaw(playlistKey: String, jsonText: String): Boolean {
+        val file = layoutFileFor(playlistKey) ?: return false
+        // Validate JSON syntax before touching disk
+        if (runCatching { JSONObject(jsonText) }.isFailure) return false
+        val tempFile = File(baseDir, "${file.name}.tmp")
+        return try {
+            if (!baseDir.exists()) baseDir.mkdirs()
+            tempFile.writeText(jsonText, Charsets.UTF_8)
+            if (file.exists()) file.delete()
+            tempFile.renameTo(file)
+        } catch (_: Exception) {
+            runCatching { tempFile.delete() }
+            false
+        }
+    }
+
+    fun clearAll() {
+        if (!baseDir.exists() || !baseDir.isDirectory) return
+        baseDir.listFiles()?.forEach { file ->
+            if (file.isFile && (file.name.endsWith(".json") || file.name.endsWith(".tmp"))) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     private fun readStringList(json: JSONObject, key: String): List<String> = buildList {
         val arr = json.optJSONArray(key)
         if (arr != null) {

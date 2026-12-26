@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppLanguage
 import com.example.model.AppearanceSettings
+import com.example.model.BackupSection
 import com.example.model.BufferMode
 import com.example.model.Channel
 import com.example.model.ChannelMergeMode
@@ -53,6 +54,7 @@ import com.example.ui.playlist.rememberIsTvDevice
 import com.example.storage.AppearancePreferences
 import com.example.storage.PlaybackPreferences
 import com.example.ui.theme.MyIptvTheme
+import com.example.ui.tv.BackupRestoreDialog
 import com.example.ui.tv.TvAboutDialog
 import com.example.ui.tv.TvAppearanceDialog
 import com.example.ui.tv.TvEpgGridScreen
@@ -96,6 +98,7 @@ fun MyIptvApp(
     var showTvBufferDialog by remember { mutableStateOf(false) }
     var showPlaybackDialog by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var didAutoStartChannel by remember { mutableStateOf(false) }
     var catchupDialogChannel by remember { mutableStateOf<Channel?>(null) }
@@ -566,6 +569,7 @@ fun MyIptvApp(
             onOpenPlaybackSettings = { showPlaybackDialog = true },
             onOpenBufferSettings = { showTvBufferDialog = true },
             onOpenAppearance = { showAppearanceDialog = true },
+            onOpenBackupRestore = { showBackupRestoreDialog = true },
             onOpenAbout = { showAboutDialog = true },
             onClearEpgCache = epgViewModel::clearEpgCache,
             onOpenCreateCategoryDialog = viewModel::openCreateCategoryDialog,
@@ -686,6 +690,40 @@ fun MyIptvApp(
             onToggleLivePreview = ::toggleLivePreview,
             onUpdateSettings = ::updatePlayback,
             onDismiss = { showPlaybackDialog = false },
+        )
+    }
+
+    if (showBackupRestoreDialog) {
+        BackupRestoreDialog(
+            onRestoreCompleted = { restoredSections, languageChanged ->
+                if (BackupSection.APPEARANCE_AND_LANGUAGE in restoredSections) {
+                    appearanceSettings = appearancePrefs.load()
+                }
+                if (BackupSection.PLAYBACK_SETTINGS in restoredSections) {
+                    val reloadedPlayback = playbackPrefs.load()
+                    playbackSettings = reloadedPlayback
+                    useMpv = reloadedPlayback.useMpv
+                    bufferMode = reloadedPlayback.bufferMode
+                    livePreviewEnabled = enginePrefs.getBoolean("live_preview_enabled", true)
+                }
+                val needsPlaylistReload = BackupSection.PLAYLISTS_CREDENTIALS in restoredSections ||
+                    BackupSection.FAVORITES_AND_LAYOUTS in restoredSections
+                if (needsPlaylistReload || BackupSection.APPEARANCE_AND_LANGUAGE in restoredSections) {
+                    viewModel.reloadAfterBackupRestore(reloadPlaylist = needsPlaylistReload)
+                }
+                if (BackupSection.EPG_SETTINGS in restoredSections) {
+                    epgViewModel.reloadAfterBackupRestore()
+                }
+                if (BackupSection.VOD_PROGRESS in restoredSections) {
+                    vodViewModel.bindAccount(null)
+                    vodViewModel.bindAccount(xtreamCredentials)
+                }
+                if (languageChanged) {
+                    showBackupRestoreDialog = false
+                    context.findActivityOrNull()?.recreate()
+                }
+            },
+            onDismiss = { showBackupRestoreDialog = false },
         )
     }
 

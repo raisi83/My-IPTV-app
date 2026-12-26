@@ -1,5 +1,6 @@
 package com.example.ui.playlist
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +59,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +99,7 @@ fun ChannelActionsDialog(
     onDismiss: () -> Unit,
 ) {
     val firstRequester = remember { FocusRequester() }
+    val keyGate = remember { CarryoverConfirmKeyGate(SystemClock.uptimeMillis()) }
     val channelName = displayChannelName(channel)
 
     LaunchedEffect(Unit) {
@@ -108,6 +115,7 @@ fun ChannelActionsDialog(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
                 .widthIn(max = 420.dp)
+                .swallowCarryoverConfirmKeys(keyGate)
                 .testTag("channel_actions_dialog"),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -218,6 +226,7 @@ fun CategoryActionsDialog(
     onDismiss: () -> Unit,
 ) {
     val firstRequester = remember { FocusRequester() }
+    val keyGate = remember { CarryoverConfirmKeyGate(SystemClock.uptimeMillis()) }
 
     LaunchedEffect(Unit) {
         delay(50L)
@@ -232,6 +241,7 @@ fun CategoryActionsDialog(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
                 .widthIn(max = 420.dp)
+                .swallowCarryoverConfirmKeys(keyGate)
                 .testTag("category_actions_dialog"),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -939,6 +949,41 @@ internal fun MoveModeBanner(
                 }
             }
         }
+    }
+}
+
+private class CarryoverConfirmKeyGate(
+    val openedAtUptimeMs: Long,
+    var armed: Boolean = false,
+)
+
+/**
+ * Swallows OK/Enter KeyDown repeats and KeyUp events carried over from the long-press
+ * that opened the dialog so the focused first option is never activated automatically.
+ */
+private fun Modifier.swallowCarryoverConfirmKeys(
+    gate: CarryoverConfirmKeyGate,
+): Modifier = onPreviewKeyEvent { keyEvent ->
+    when (keyEvent.key) {
+        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+            val native = keyEvent.nativeKeyEvent
+            val fromBeforeOpen = native.downTime in 1L..gate.openedAtUptimeMs
+            when (keyEvent.type) {
+                KeyEventType.KeyDown -> {
+                    if (fromBeforeOpen || (!gate.armed && native.repeatCount > 0)) {
+                        true
+                    } else if (native.repeatCount == 0) {
+                        gate.armed = true
+                        false
+                    } else {
+                        !gate.armed
+                    }
+                }
+                KeyEventType.KeyUp -> fromBeforeOpen || !gate.armed
+                else -> !gate.armed
+            }
+        }
+        else -> false
     }
 }
 

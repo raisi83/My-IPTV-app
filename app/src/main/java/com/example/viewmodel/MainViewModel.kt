@@ -166,6 +166,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Re-reads persisted playlists, Xtream credentials, merge mode, language, and layouts
+     * after a backup or safety-snapshot restore.
+     */
+    fun reloadAfterBackupRestore(reloadPlaylist: Boolean) {
+        viewModelScope.launch {
+            val savedUrl = repository.lastPlaylistUrlFlow.first()
+            val savedMode = preferences.lastSourceMode.first()
+            val savedMergeMode = preferences.channelMergeMode.first()
+            val savedXtream = withContext(Dispatchers.IO) { xtreamStore.load() }
+            val savedLang = LocaleHelper.getSavedLanguage(getApplication())
+
+            _uiState.update { state ->
+                state.copy(
+                    appLanguage = savedLang,
+                    sourceMode = savedMode,
+                    channelMergeMode = savedMergeMode,
+                    lastSavedUrl = savedUrl,
+                    urlInput = savedUrl,
+                    xtreamServerUrl = savedXtream?.serverUrl.orEmpty(),
+                    xtreamUsername = savedXtream?.username.orEmpty(),
+                    xtreamPassword = savedXtream?.password.orEmpty(),
+                    hasSavedXtreamCredentials = savedXtream != null,
+                )
+            }
+            if (reloadPlaylist) {
+                if (savedMode == LoginSourceMode.XTREAM && savedXtream != null) {
+                    signInXtream(useCache = false)
+                } else if (savedMode == LoginSourceMode.M3U_URL && savedUrl.isNotBlank()) {
+                    loadPlaylist(savedUrl)
+                }
+            }
+        }
+    }
+
     fun openLanguageDialog() {
         _uiState.update { it.copy(showLanguageDialog = true) }
     }

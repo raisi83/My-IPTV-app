@@ -94,7 +94,22 @@ class XtreamCredentialsStore(private val context: Context) {
         prefs.edit()
             .remove(KEY_CIPHERTEXT)
             .remove(KEY_IV)
-            .apply()
+            .commit()
+    }
+
+    /** Reads the already Keystore-encrypted ciphertext/IV pair for local-only safety snapshots. */
+    internal fun readEncryptedEnvelope(): Pair<String, String>? {
+        val ct = prefs.getString(KEY_CIPHERTEXT, null) ?: return null
+        val iv = prefs.getString(KEY_IV, null) ?: return null
+        return ct to iv
+    }
+
+    /** Restores a Keystore-encrypted ciphertext/IV pair produced on this device during rollback. */
+    internal fun writeEncryptedEnvelope(ciphertextB64: String, ivB64: String): Boolean {
+        return prefs.edit()
+            .putString(KEY_CIPHERTEXT, ciphertextB64)
+            .putString(KEY_IV, ivB64)
+            .commit()
     }
 
     private fun getExistingKey(): SecretKey? {

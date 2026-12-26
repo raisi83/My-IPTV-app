@@ -1,5 +1,6 @@
 package com.example.ui.tv
 
+import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -101,6 +102,9 @@ fun TvLiveGroupRow(
 
     var longPressJob by remember { mutableStateOf<Job?>(null) }
     var longPressFired by remember { mutableStateOf(false) }
+    var sawRowKeyDown by remember { mutableStateOf(false) }
+    var sawMoveKeyDown by remember(isMoving) { mutableStateOf(false) }
+    val moveEnteredAtUptimeMs = remember(isMoving) { if (isMoving) SystemClock.uptimeMillis() else 0L }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -157,7 +161,20 @@ fun TvLiveGroupRow(
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                            if (keyEvent.type == KeyEventType.KeyUp) currentConfirm?.invoke()
+                            val fromBeforeMove = keyEvent.nativeKeyEvent.downTime in 1L..moveEnteredAtUptimeMs
+                            when (keyEvent.type) {
+                                KeyEventType.KeyDown -> {
+                                    if (!fromBeforeMove && keyEvent.nativeKeyEvent.repeatCount == 0) {
+                                        sawMoveKeyDown = true
+                                    }
+                                }
+                                KeyEventType.KeyUp -> {
+                                    val shouldConfirm = !fromBeforeMove && sawMoveKeyDown
+                                    sawMoveKeyDown = false
+                                    if (shouldConfirm) currentConfirm?.invoke()
+                                }
+                                else -> Unit
+                            }
                             return@onPreviewKeyEvent true
                         }
                         Key.Back, Key.Escape -> {
@@ -186,6 +203,7 @@ fun TvLiveGroupRow(
                         when (keyEvent.type) {
                             KeyEventType.KeyDown -> {
                                 if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                                    sawRowKeyDown = true
                                     longPressFired = false
                                     longPressJob?.cancel()
                                     longPressJob = scope.launch {
@@ -200,9 +218,11 @@ fun TvLiveGroupRow(
                             KeyEventType.KeyUp -> {
                                 longPressJob?.cancel()
                                 longPressJob = null
+                                val wasDown = sawRowKeyDown
                                 val wasLong = longPressFired
+                                sawRowKeyDown = false
                                 longPressFired = false
-                                if (!wasLong) currentOnClick()
+                                if (wasDown && !wasLong) currentOnClick()
                                 return@onPreviewKeyEvent true
                             }
                             else -> return@onPreviewKeyEvent false
@@ -218,7 +238,9 @@ fun TvLiveGroupRow(
                 if (!focusState.isFocused) {
                     longPressJob?.cancel()
                     longPressJob = null
+                    sawRowKeyDown = false
                     longPressFired = false
+                    sawMoveKeyDown = false
                 }
             }
             .combinedClickable(

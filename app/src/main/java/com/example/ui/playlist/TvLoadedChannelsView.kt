@@ -120,6 +120,7 @@ internal fun TvLoadedChannelsView(
     onOpenChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenAppearance: (() -> Unit)? = null,
+    onOpenBackupRestore: (() -> Unit)? = null,
     onOpenAbout: (() -> Unit)? = null,
     onOpenLayoutSettingsDialog: () -> Unit,
     onOpenCreateCategoryDialog: (() -> Unit)? = null,
@@ -710,6 +711,7 @@ internal fun TvLoadedChannelsView(
             onOpenBufferSettings = onOpenBufferSettings,
             onOpenLanguageDialog = onOpenLanguageDialog,
             onOpenAppearance = onOpenAppearance,
+            onOpenBackupRestore = onOpenBackupRestore,
             onOpenAbout = onOpenAbout,
             onDismiss = {
                 showSettingsOverlay = false

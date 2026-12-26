@@ -12,6 +12,7 @@ import com.example.model.LoginSourceMode
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
@@ -134,12 +135,85 @@ class PlaylistPreferences(private val context: Context) {
         }
     }
 
+    /** Replaces stored favorite hashes with a validated set (keeps only sha256: keys). */
+    suspend fun saveFavoriteKeys(keys: Set<String>) {
+        val sanitized = keys.filter { it.startsWith(KEY_PREFIX) }.toSet()
+        context.playlistDataStore.edit { prefs ->
+            prefs[favoriteStreamUrlsKey] = sanitized
+        }
+    }
+
+    /** Reads raw DataStore entries (URLs remain Keystore-encrypted) for local safety snapshots only. */
+    suspend fun readRawSafetySnapshot(): RawPlaylistPrefsSnapshot {
+        val prefs = context.playlistDataStore.data.first()
+        return RawPlaylistPrefsSnapshot(
+            encryptedLastPlaylistUrl = prefs[lastPlaylistUrlKey],
+            lastSourceMode = prefs[lastSourceModeKey],
+            favoriteKeys = prefs[favoriteStreamUrlsKey].orEmpty().filter { it.startsWith(KEY_PREFIX) }.toSet(),
+            encryptedManualEpgUrl = prefs[manualEpgUrlKey],
+            encryptedPlaylistEpgUrl = prefs[playlistEpgUrlKey],
+            channelMergeMode = prefs[channelMergeModeKey],
+        )
+    }
+
+    /** Restores raw Keystore-encrypted entries saved by [readRawSafetySnapshot] during rollback. */
+    suspend fun restoreRawSafetySnapshot(
+        snapshot: RawPlaylistPrefsSnapshot,
+        restorePlaylistCreds: Boolean,
+        restoreFavoritesAndMerge: Boolean,
+        restoreEpgUrls: Boolean,
+    ) {
+        context.playlistDataStore.edit { prefs ->
+            if (restorePlaylistCreds) {
+                if (snapshot.encryptedLastPlaylistUrl != null) {
+                    prefs[lastPlaylistUrlKey] = snapshot.encryptedLastPlaylistUrl
+                } else {
+                    prefs.remove(lastPlaylistUrlKey)
+                }
+                if (snapshot.lastSourceMode != null) {
+                    prefs[lastSourceModeKey] = snapshot.lastSourceMode
+                } else {
+                    prefs.remove(lastSourceModeKey)
+                }
+            }
+            if (restoreFavoritesAndMerge) {
+                prefs[favoriteStreamUrlsKey] = snapshot.favoriteKeys.filter { it.startsWith(KEY_PREFIX) }.toSet()
+                if (snapshot.channelMergeMode != null) {
+                    prefs[channelMergeModeKey] = snapshot.channelMergeMode
+                } else {
+                    prefs.remove(channelMergeModeKey)
+                }
+            }
+            if (restoreEpgUrls) {
+                if (snapshot.encryptedManualEpgUrl != null) {
+                    prefs[manualEpgUrlKey] = snapshot.encryptedManualEpgUrl
+                } else {
+                    prefs.remove(manualEpgUrlKey)
+                }
+                if (snapshot.encryptedPlaylistEpgUrl != null) {
+                    prefs[playlistEpgUrlKey] = snapshot.encryptedPlaylistEpgUrl
+                } else {
+                    prefs.remove(playlistEpgUrlKey)
+                }
+            }
+        }
+    }
+
     /** Stream URLs can contain credentials, so only a SHA-256 hash is ever stored. */
     fun favoriteKey(streamUrl: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(streamUrl.trim().toByteArray(Charsets.UTF_8))
         return KEY_PREFIX + digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
+
+    data class RawPlaylistPrefsSnapshot(
+        val encryptedLastPlaylistUrl: String?,
+        val lastSourceMode: String?,
+        val favoriteKeys: Set<String>,
+        val encryptedManualEpgUrl: String?,
+        val encryptedPlaylistEpgUrl: String?,
+        val channelMergeMode: String?,
+    )
 
     private companion object {
         const val KEY_PREFIX = "sha256:"

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -86,6 +87,7 @@ fun TvSettingsOverlay(
     onOpenBufferSettings: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenAppearance: (() -> Unit)? = null,
+    onOpenBackupRestore: (() -> Unit)? = null,
     onOpenAbout: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -343,6 +345,20 @@ fun TvSettingsOverlay(
                             },
                             testTag = "tv_settings_source",
                         )
+                    }
+                    if (onOpenBackupRestore != null) {
+                        item(key = "backup_restore") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.Backup,
+                                title = stringResource(R.string.backup_restore_title),
+                                subtitle = stringResource(R.string.backup_restore_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenBackupRestore()
+                                },
+                                testTag = "tv_settings_backup_restore",
+                            )
+                        }
                     }
                     if (onOpenAbout != null) {
                         item(key = "about") {

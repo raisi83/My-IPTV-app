@@ -191,6 +191,27 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Re-reads saved EPG URLs after a backup restore and refreshes guide data if a playlist is loaded. */
+    fun reloadAfterBackupRestore() {
+        epgJob?.cancel()
+        viewModelScope.launch {
+            manualEpgReady.await()
+            val savedManual = preferences.manualEpgUrl.first()
+            val savedPlaylist = preferences.playlistEpgUrl.first().takeIf { it.isNotBlank() }
+            _uiState.update {
+                it.copy(
+                    manualEpgUrl = savedManual,
+                    manualEpgUrlInput = savedManual,
+                    playlistEpgUrl = savedPlaylist ?: it.playlistEpgUrl,
+                    epgByChannelId = emptyMap(),
+                )
+            }
+            if (hasLoadedPlaylist) {
+                loadEpgForCurrentPlaylist(forceRefresh = true)
+            }
+        }
+    }
+
     private fun resolveActiveEpgSource(state: EpgScreenState): Pair<String?, EpgSourceKind> {
         val manual = state.manualEpgUrl.trim()
         if (manual.isNotEmpty()) {
