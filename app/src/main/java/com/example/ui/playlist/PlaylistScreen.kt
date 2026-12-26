@@ -1,6 +1,5 @@
 package com.example.ui.playlist
 
-import androidx.compose.material3.CircularProgressIndicator
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
@@ -191,18 +190,6 @@ fun PlaylistScreen(
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
         return text?.takeIf { it.isNotEmpty() }
-    }
-
-    if (state.isAutoSigningIn && state.playlistState !is PlaylistUiState.Loaded) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator()
-        }
-        return
     }
 
     Scaffold(
