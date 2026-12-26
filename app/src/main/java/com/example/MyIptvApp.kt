@@ -236,6 +236,8 @@ fun MyIptvApp(
                 VodMpvPlayerScreen(
                     request = activeVodPlayback,
                     bufferMode = bufferMode,
+                    decoderMode = playbackSettings.mpvDecoderMode,
+                    imageProfile = playbackSettings.mpvImageProfile,
                     onSelectBufferMode = { mode, pos ->
                         vodViewModel.updatePlaybackStartPosition(pos)
                         selectBufferMode(mode)
