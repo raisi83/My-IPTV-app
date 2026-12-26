@@ -140,6 +140,17 @@ internal fun TvLoadedChannelsView(
     onConfirmMove: () -> Unit,
     onCancelMove: () -> Unit,
     onChannelFocusRestored: () -> Unit,
+    selectedChannelPriorities: Map<String, Int> = emptyMap(),
+    selectedCategoryPriorities: Map<String, Int> = emptyMap(),
+    selectedItemCount: Int = 0,
+    hasSelectedChannelsInCurrentGroup: Boolean = false,
+    onToggleChannelSelection: (Channel) -> Unit = {},
+    onMoveSelectedUp: () -> Unit = {},
+    onMoveSelectedDown: () -> Unit = {},
+    onMoveSelectedToTop: () -> Unit = {},
+    onOpenBatchMoveToCategory: () -> Unit = {},
+    onHideSelected: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
 ) {
     val appearance = LocalAppearanceSettings.current
     val favoriteCount = remember(loaded.channels, favoriteStreamUrls) {
@@ -291,18 +302,21 @@ internal fun TvLoadedChannelsView(
     BackHandler(enabled = activeMoveTarget != null) {
         onCancelMove()
     }
-    BackHandler(enabled = activeMoveTarget == null && showSearchOverlay) {
+    BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && !showSettingsOverlay && selectedItemCount > 0) {
+        onClearSelection()
+    }
+    BackHandler(enabled = activeMoveTarget == null && selectedItemCount == 0 && showSearchOverlay) {
         showSearchOverlay = false
         runCatching { sideMenuFocus.requestFocus() }
     }
-    BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && showSettingsOverlay) {
+    BackHandler(enabled = activeMoveTarget == null && selectedItemCount == 0 && !showSearchOverlay && showSettingsOverlay) {
         showSettingsOverlay = false
         runCatching { sideMenuFocus.requestFocus() }
     }
-    BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && !showSettingsOverlay && channelsHaveFocus) {
+    BackHandler(enabled = activeMoveTarget == null && selectedItemCount == 0 && !showSearchOverlay && !showSettingsOverlay && channelsHaveFocus) {
         focusSelectedGroup()
     }
-    BackHandler(enabled = activeMoveTarget == null && !showSearchOverlay && !showSettingsOverlay && !channelsHaveFocus && groupsHaveFocus) {
+    BackHandler(enabled = activeMoveTarget == null && selectedItemCount == 0 && !showSearchOverlay && !showSettingsOverlay && !channelsHaveFocus && groupsHaveFocus) {
         runCatching { sideMenuFocus.requestFocus() }
     }
 
@@ -421,6 +435,17 @@ internal fun TvLoadedChannelsView(
                         onCancel = onCancelMove,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
+                } else if (selectedItemCount > 0) {
+                    SelectionPriorityActionBar(
+                        selectedCount = selectedItemCount,
+                        onMoveUp = onMoveSelectedUp,
+                        onMoveDown = onMoveSelectedDown,
+                        onMoveToTop = onMoveSelectedToTop,
+                        onMoveToCategory = onOpenBatchMoveToCategory,
+                        onHideSelected = onHideSelected,
+                        onClearSelection = onClearSelection,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
 
                 // Bottom 2-column split: Groups + Channels (with inline EPG timeline matching photo)
@@ -481,6 +506,7 @@ internal fun TvLoadedChannelsView(
                                     isSelected = selectedGroup == group.title,
                                     isCustom = group.title in customCategories,
                                     isMoving = isMovingGroup,
+                                    selectionPriority = selectedCategoryPriorities[group.title],
                                     focusRequester = when {
                                         isMovingGroup -> moveCategoryRequester
                                         selectedGroup == group.title -> selectedGroupFocus
@@ -635,6 +661,8 @@ internal fun TvLoadedChannelsView(
                                         channel.id == entryChannelId -> firstChannelRequester
                                         else -> null
                                     }
+                                    val toggleMode = !fromFavorites &&
+                                        (hasSelectedChannelsInCurrentGroup || selectedChannelPriorities.isNotEmpty())
                                     TvLiveChannelRow(
                                         channelNumber = index + 1,
                                         channel = channel,
@@ -644,8 +672,15 @@ internal fun TvLoadedChannelsView(
                                         isFavorite = channel.matchesFavorite(favoriteStreamUrls),
                                         isLastWatched = isTarget,
                                         isMoving = isMovingChannel,
+                                        selectionPriority = if (fromFavorites) null else selectedChannelPriorities[channel.id],
                                         focusRequester = requester,
-                                        onClick = { onChannelClick(channel) },
+                                        onClick = {
+                                            if (toggleMode) {
+                                                onToggleChannelSelection(channel)
+                                            } else {
+                                                onChannelClick(channel)
+                                            }
+                                        },
                                         onFocusChannel = { pendingPreviewChannelId = channel.id },
                                         onLongPressMenu = { onOpenChannelMenu(channel, fromFavorites) },
                                         onMoveUp = onMoveUp,

@@ -60,6 +60,7 @@ import com.example.R
 import com.example.model.Channel
 import com.example.model.EpgNowNext
 import com.example.ui.playlist.ChannelLogoBox
+import com.example.ui.playlist.SelectionPriorityBadge
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.theme.LocalAppearanceSettings
 import kotlinx.coroutines.Job
@@ -81,6 +82,7 @@ fun TvLiveChannelRow(
     isFavorite: Boolean,
     isLastWatched: Boolean,
     isMoving: Boolean,
+    selectionPriority: Int? = null,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
     onFocusChannel: () -> Unit,
@@ -318,6 +320,9 @@ fun TvLiveChannelRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (selectionPriority != null) {
+                        SelectionPriorityBadge(priority = selectionPriority)
+                    }
                     Text(
                         text = displayName,
                         style = MaterialTheme.typography.titleSmall.copy(

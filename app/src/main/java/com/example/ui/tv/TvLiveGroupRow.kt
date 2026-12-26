@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.playlist.SelectionPriorityBadge
 import com.example.ui.theme.LocalAppearanceSettings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -71,6 +72,7 @@ fun TvLiveGroupRow(
     isFavorites: Boolean = false,
     isCustom: Boolean = false,
     isMoving: Boolean = false,
+    selectionPriority: Int? = null,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
     onLongPressMenu: (() -> Unit)? = null,
@@ -292,6 +294,9 @@ fun TvLiveGroupRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (selectionPriority != null && !isMoving) {
+            SelectionPriorityBadge(priority = selectionPriority)
+        }
         if (isMoving) {
             Icon(
                 imageVector = Icons.Rounded.DragHandle,

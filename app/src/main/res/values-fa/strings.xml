@@ -424,4 +424,19 @@
     <string name="brightness_night_mode_title">حالت شب</string>
     <string name="brightness_night_mode_desc">کاهش سریع نور ویدیو تا %1$d%% برای تماشای راحت‌تر در محیط تاریک</string>
     <string name="brightness_reset_default">بازنشانی (۱۰۰٪)</string>
+    <string name="menu_select_item">انتخاب (به ترتیب اولویت)</string>
+    <string name="menu_deselect_item">لغو انتخاب (اولویت %1$d)</string>
+    <string name="menu_select_category">انتخاب دسته</string>
+    <string name="menu_deselect_category">لغو انتخاب دسته (اولویت %1$d)</string>
+    <string name="selection_priority_count_format">%1$d انتخاب‌شده</string>
+    <string name="selection_place_at_top_toggle">قرار دادن در بالا (به ترتیب انتخاب)</string>
+    <string name="selection_move_up_cd">انتقال موارد انتخاب‌شده به بالا</string>
+    <string name="selection_move_down_cd">انتقال موارد انتخاب‌شده به پایین</string>
+    <string name="selection_move_top_cd">انتقال موارد انتخاب‌شده به ابتدای لیست</string>
+    <string name="selection_move_selected_action">انتقال به دسته</string>
+    <string name="selection_hide_selected_action">پنهان کردن موارد انتخاب‌شده</string>
+    <string name="selection_clear_cd">لغو انتخاب‌ها</string>
+    <string name="selection_moved_snackbar">موارد انتخاب‌شده به ترتیب اولویت به %1$s منتقل شدند</string>
+    <string name="selection_hidden_snackbar">%1$d مورد انتخاب‌شده پنهان شد</string>
+    <string name="batch_move_to_category_title">انتقال %1$d مورد انتخاب‌شده</string>
 </resources>

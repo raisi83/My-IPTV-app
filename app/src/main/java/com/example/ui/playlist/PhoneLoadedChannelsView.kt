@@ -107,9 +107,23 @@ internal fun PhoneLoadedChannelsView(
     onConfirmMove: () -> Unit,
     onCancelMove: () -> Unit,
     onChannelFocusRestored: () -> Unit,
+    selectedChannelPriorities: Map<String, Int> = emptyMap(),
+    selectedCategoryPriorities: Map<String, Int> = emptyMap(),
+    selectedItemCount: Int = 0,
+    hasSelectedChannelsInCurrentGroup: Boolean = false,
+    onToggleChannelSelection: (Channel) -> Unit = {},
+    onMoveSelectedUp: () -> Unit = {},
+    onMoveSelectedDown: () -> Unit = {},
+    onMoveSelectedToTop: () -> Unit = {},
+    onOpenBatchMoveToCategory: () -> Unit = {},
+    onHideSelected: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
 ) {
     BackHandler(enabled = activeMoveTarget != null) {
         onCancelMove()
+    }
+    BackHandler(enabled = activeMoveTarget == null && selectedItemCount > 0) {
+        onClearSelection()
     }
     val favoriteChannels = remember(loaded.channels, favoriteStreamUrls) {
         loaded.channels.filter { it.matchesFavorite(favoriteStreamUrls) }
@@ -372,6 +386,17 @@ internal fun PhoneLoadedChannelsView(
                 onCancel = onCancelMove,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+        } else if (selectedItemCount > 0) {
+            SelectionPriorityActionBar(
+                selectedCount = selectedItemCount,
+                onMoveUp = onMoveSelectedUp,
+                onMoveDown = onMoveSelectedDown,
+                onMoveToTop = onMoveSelectedToTop,
+                onMoveToCategory = onOpenBatchMoveToCategory,
+                onHideSelected = onHideSelected,
+                onClearSelection = onClearSelection,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
         }
 
         // Search Bar
@@ -456,6 +481,7 @@ internal fun PhoneLoadedChannelsView(
                             onMoveToBottom = onMoveToBottom,
                             onConfirmMove = onConfirmMove,
                             onCancelMove = onCancelMove,
+                            selectionPriority = if (isFavGroup) null else selectedCategoryPriorities[group.title],
                         )
                     }
 
@@ -475,9 +501,17 @@ internal fun PhoneLoadedChannelsView(
                             val attachFocusRequester = isTarget && group.title == firstMatchingGroupTitle
                             val isMovingChannel = !isFavGroup &&
                                 (activeMoveTarget as? MoveTarget.ChannelMove)?.channelId == channel.id
+                            val toggleMode = !isFavGroup &&
+                                (hasSelectedChannelsInCurrentGroup || selectedChannelPriorities.isNotEmpty())
                             ChannelRowCard(
                                 channel = channel,
-                                onClick = { onChannelClick(channel) },
+                                onClick = {
+                                    if (toggleMode) {
+                                        onToggleChannelSelection(channel)
+                                    } else {
+                                        onChannelClick(channel)
+                                    }
+                                },
                                 focusRequester = if (attachFocusRequester) targetChannelRequester else null,
                                 isLastWatched = isTarget,
                                 isPreviewing = livePreviewEnabled && channel.id == previewChannel?.id,
@@ -501,6 +535,7 @@ internal fun PhoneLoadedChannelsView(
                                 epgNowNext = remember(epgByChannelId, channel.id, nowEpochMs) {
                                     EpgNowNext.compute(epgByChannelId[channel.id], nowEpochMs)
                                 },
+                                selectionPriority = if (isFavGroup) null else selectedChannelPriorities[channel.id],
                             )
                         }
                     }

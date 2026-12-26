@@ -424,4 +424,19 @@
     <string name="brightness_night_mode_title">Night Mode</string>
     <string name="brightness_night_mode_desc">Quickly dim video to %1$d%% for comfortable dark-room viewing</string>
     <string name="brightness_reset_default">Reset (100%)</string>
+    <string name="menu_select_item">Select (priority order)</string>
+    <string name="menu_deselect_item">Deselect (priority #%1$d)</string>
+    <string name="menu_select_category">Select category</string>
+    <string name="menu_deselect_category">Deselect category (priority #%1$d)</string>
+    <string name="selection_priority_count_format">%1$d selected</string>
+    <string name="selection_place_at_top_toggle">Place at top in selection order</string>
+    <string name="selection_move_up_cd">Move selected up</string>
+    <string name="selection_move_down_cd">Move selected down</string>
+    <string name="selection_move_top_cd">Move selected to top</string>
+    <string name="selection_move_selected_action">Move to category</string>
+    <string name="selection_hide_selected_action">Hide selected</string>
+    <string name="selection_clear_cd">Clear selection</string>
+    <string name="selection_moved_snackbar">Moved selected items to %1$s in selection order</string>
+    <string name="selection_hidden_snackbar">Hidden %1$d selected items</string>
+    <string name="batch_move_to_category_title">Move %1$d selected items</string>
 </resources>

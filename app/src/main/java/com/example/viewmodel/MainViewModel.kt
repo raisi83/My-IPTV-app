@@ -353,6 +353,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             channelMenuTarget = null,
                             categoryMenuTarget = null,
                             moveToCategoryTarget = null,
+                            selectedChannelPriorities = applied.selectedChannelPriorities,
+                            selectedCategoryPriorities = applied.selectedCategoryPriorities,
+                            selectedItemCount = applied.selectedItemCount,
+                            hasSelectedChannelsInCurrentGroup = false,
+                            isBatchMoveToCategoryOpen = false,
                             playlistState = PlaylistUiState.Loaded(
                                 playlistUrl = result.playlistUrl,
                                 channels = applied.mergedChannels,
@@ -486,6 +491,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             channelMenuTarget = null,
                             categoryMenuTarget = null,
                             moveToCategoryTarget = null,
+                            selectedChannelPriorities = applied.selectedChannelPriorities,
+                            selectedCategoryPriorities = applied.selectedCategoryPriorities,
+                            selectedItemCount = applied.selectedItemCount,
+                            hasSelectedChannelsInCurrentGroup = false,
+                            isBatchMoveToCategoryOpen = false,
                             playlistState = PlaylistUiState.Loaded(
                                 playlistUrl = result.playlistUrl,
                                 channels = applied.mergedChannels,
@@ -583,6 +593,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onGroupSelected(groupTitle: String?) {
         _uiState.update { it.copy(selectedGroup = groupTitle) }
+        layoutController.onActiveGroupChanged(groupTitle)
     }
 
     fun onSearchQueryChange(query: String) {
@@ -657,6 +668,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissLayoutSettingsDialog() = layoutController.dismissLayoutSettingsDialog()
     fun setChannelMergeMode(mode: ChannelMergeMode) = layoutController.setChannelMergeMode(mode)
     fun resetPlaylistLayout() = layoutController.resetPlaylistLayout()
+    fun toggleChannelSelection(channel: Channel) = layoutController.toggleChannelSelection(channel)
+    fun toggleCategorySelection(groupTitle: String) = layoutController.toggleCategorySelection(groupTitle)
+    fun clearSelection() = layoutController.clearSelection()
+    fun openBatchMoveToCategoryDialog() = layoutController.openBatchMoveToCategoryDialog()
+    fun dismissBatchMoveToCategoryDialog() = layoutController.dismissBatchMoveToCategoryDialog()
+    fun moveSelectedToCategory(targetGroup: String, placeAtTop: Boolean = false) =
+        layoutController.moveSelectedToCategory(targetGroup, placeAtTop)
+    fun createCategoryAndMoveSelected(rawName: String, placeAtTop: Boolean = false) =
+        layoutController.createCategoryAndMoveSelected(rawName, placeAtTop)
+    fun moveSelectedItems(delta: Int) = layoutController.moveSelectedItems(delta)
+    fun moveSelectedItemsToEdge(toTop: Boolean) = layoutController.moveSelectedItemsToEdge(toTop)
+    fun hideSelectedItems() = layoutController.hideSelectedItems()
 
     fun openChannel(channel: Channel) {
         val mergeMode = _uiState.value.channelMergeMode

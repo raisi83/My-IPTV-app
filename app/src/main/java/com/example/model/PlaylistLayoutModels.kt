@@ -40,6 +40,7 @@ data class PlaylistLayout(
     val channelSortMode: ChannelSortMode = ChannelSortMode.DEFAULT,
     val groupSortMode: GroupSortMode = GroupSortMode.DEFAULT,
     val removeNamePrefixes: Boolean = false,
+    val selectionOrderEntries: List<SelectionEntry> = emptyList(),
 ) {
     val isCustomized: Boolean
         get() = categoryOrder.isNotEmpty() ||
@@ -52,7 +53,8 @@ data class PlaylistLayout(
             channelRenames.isNotEmpty() ||
             channelSortMode != ChannelSortMode.DEFAULT ||
             groupSortMode != GroupSortMode.DEFAULT ||
-            removeNamePrefixes
+            removeNamePrefixes ||
+            selectionOrderEntries.isNotEmpty()
 
     /**
      * True only when at least one customization requires per-channel SHA-256 hashing.

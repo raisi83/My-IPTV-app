@@ -99,6 +99,7 @@ fun ChannelRowCard(
     onConfirmMove: (() -> Unit)? = null,
     onCancelMove: (() -> Unit)? = null,
     epgNowNext: EpgNowNext? = null,
+    selectionPriority: Int? = null,
 ) {
     val channelDisplayName = displayChannelName(channel)
     val groupDisplayTitle = displayGroupTitle(channel.groupTitle)
@@ -352,6 +353,9 @@ fun ChannelRowCard(
                             label = stringResource(R.string.live_on_air_badge),
                             isPulsing = true,
                         )
+                    }
+                    if (selectionPriority != null) {
+                        SelectionPriorityBadge(priority = selectionPriority)
                     }
                     StreamTypeBadge(streamType = channel.streamType)
                     if (channel.qualityVariants.size >= 2) {

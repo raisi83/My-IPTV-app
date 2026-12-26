@@ -458,6 +458,7 @@ fun GroupHeaderRow(
     onMoveToBottom: (() -> Unit)? = null,
     onConfirmMove: (() -> Unit)? = null,
     onCancelMove: (() -> Unit)? = null,
+    selectionPriority: Int? = null,
 ) {
     val rotation by animateFloatAsState(
         targetValue = if (isCollapsed) -90f else 0f,
@@ -619,6 +620,12 @@ fun GroupHeaderRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (selectionPriority != null && !isMoving) {
+                SelectionPriorityBadge(
+                    priority = selectionPriority,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
+            }
             if (isMoving) {
                 IconButton(
                     onClick = { onMoveUp?.invoke() },

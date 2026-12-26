@@ -73,4 +73,9 @@ data class MainUiState(
     val showCreateCategoryDialog: Boolean = false,
     val renameCategoryTarget: String? = null,
     val renameChannelTarget: Channel? = null,
+    val selectedChannelPriorities: Map<String, Int> = emptyMap(),
+    val selectedCategoryPriorities: Map<String, Int> = emptyMap(),
+    val selectedItemCount: Int = 0,
+    val hasSelectedChannelsInCurrentGroup: Boolean = false,
+    val isBatchMoveToCategoryOpen: Boolean = false,
 )

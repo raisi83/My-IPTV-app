@@ -5,6 +5,8 @@ import com.example.model.ChannelSortMode
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.GroupSortMode
 import com.example.model.PlaylistLayout
+import com.example.model.ResolvedChannelSelection
+import com.example.model.SelectionEntry
 
 internal object PlaylistLayoutHelper {
 
@@ -217,28 +219,212 @@ internal object PlaylistLayoutHelper {
         fromGroup: String,
         toGroup: String,
         currentTargetHashes: List<String>,
+        placeAtTop: Boolean = false,
+    ): PlaylistLayout = moveChannelsToCategory(
+        layout = layout,
+        selectedChannels = listOf(ResolvedChannelSelection(channelHash = channelHash, fromGroup = fromGroup)),
+        toGroup = toGroup,
+        currentTargetHashes = currentTargetHashes,
+        placeAtTop = placeAtTop,
+    )
+
+    /**
+     * Moves one or more channels to [toGroup] in exact selection-priority order without
+     * duplicates, deletions, or overwriting prior manual ordering of unaffected items.
+     */
+    fun moveChannelsToCategory(
+        layout: PlaylistLayout,
+        selectedChannels: List<ResolvedChannelSelection>,
+        toGroup: String,
+        currentTargetHashes: List<String>,
+        placeAtTop: Boolean = false,
     ): PlaylistLayout {
         val target = toGroup.trim()
-        if (target == FAVORITES_GROUP_KEY || target.isBlank() || fromGroup == target) return layout
+        if (target == FAVORITES_GROUP_KEY || target.isBlank() || selectedChannels.isEmpty()) return layout
 
-        val updatedOverrides = layout.channelCategoryOverrides.toMutableMap().apply {
-            put(channelHash, target)
+        val seenMoved = HashSet<String>(selectedChannels.size)
+        val orderedMoved = ArrayList<ResolvedChannelSelection>(selectedChannels.size)
+        for (item in selectedChannels) {
+            if (item.channelHash.isBlank()) continue
+            if (seenMoved.add(item.channelHash)) {
+                orderedMoved.add(item)
+            }
         }
+        if (orderedMoved.isEmpty()) return layout
+
+        val updatedOverrides = layout.channelCategoryOverrides.toMutableMap()
+        val removedBySourceGroup = HashMap<String, HashSet<String>>()
+        val movedHashes = ArrayList<String>(orderedMoved.size)
+        val movedHashSet = HashSet<String>(orderedMoved.size)
+
+        for (item in orderedMoved) {
+            movedHashes.add(item.channelHash)
+            movedHashSet.add(item.channelHash)
+            updatedOverrides[item.channelHash] = target
+            if (item.fromGroup != target && item.fromGroup.isNotBlank()) {
+                removedBySourceGroup.getOrPut(item.fromGroup) { HashSet() }.add(item.channelHash)
+            }
+        }
+
         val updatedOrder = layout.channelOrderByCategory.toMutableMap()
-        updatedOrder[fromGroup]?.let { oldList ->
-            val filtered = oldList.filter { it != channelHash }
-            if (filtered.isEmpty()) updatedOrder.remove(fromGroup) else updatedOrder[fromGroup] = filtered
+        for ((fromGroup, toRemove) in removedBySourceGroup) {
+            updatedOrder[fromGroup]?.let { oldList ->
+                val filtered = oldList.filterNot { it in toRemove }
+                if (filtered.isEmpty()) updatedOrder.remove(fromGroup) else updatedOrder[fromGroup] = filtered
+            }
         }
-        val targetList = (updatedOrder[target] ?: currentTargetHashes).toMutableList()
-        if (channelHash !in targetList) {
-            targetList.add(channelHash)
+
+        val existingTarget = (updatedOrder[target] ?: currentTargetHashes)
+            .filterNot { it in movedHashSet }
+        val finalTargetOrder = if (placeAtTop) {
+            mergeUnique(movedHashes, existingTarget)
+        } else {
+            mergeUnique(existingTarget, movedHashes)
         }
-        updatedOrder[target] = targetList
+        updatedOrder[target] = finalTargetOrder
 
         return layout.copy(
             hiddenCategories = layout.hiddenCategories - target,
             channelCategoryOverrides = updatedOverrides,
             channelOrderByCategory = updatedOrder,
+            channelSortMode = ChannelSortMode.DEFAULT,
         )
+    }
+
+    /**
+     * Reorders selected channels as a block preserving their exact selection order
+     * (first selected highest) and preserving the relative order of unselected channels.
+     */
+    fun moveSelectedChannels(
+        layout: PlaylistLayout,
+        currentHashes: List<String>,
+        selectedHashesInPriorityOrder: List<String>,
+        groupTitle: String,
+        delta: Int,
+    ): PlaylistLayout {
+        if (delta == 0 || currentHashes.size < 2 || selectedHashesInPriorityOrder.isEmpty()) return layout
+        val reorderedVisible = reorderSelectedBlock(currentHashes, selectedHashesInPriorityOrder, delta)
+            ?: return layout
+        val existingSaved = layout.channelOrderByCategory[groupTitle].orEmpty()
+        val updatedMap = layout.channelOrderByCategory.toMutableMap().apply {
+            put(groupTitle, mergeUnique(reorderedVisible, existingSaved))
+        }
+        return layout.copy(
+            channelOrderByCategory = updatedMap,
+            channelSortMode = ChannelSortMode.DEFAULT,
+        )
+    }
+
+    fun moveSelectedChannelsToEdge(
+        layout: PlaylistLayout,
+        currentHashes: List<String>,
+        selectedHashesInPriorityOrder: List<String>,
+        groupTitle: String,
+        toTop: Boolean,
+    ): PlaylistLayout {
+        if (currentHashes.size < 2 || selectedHashesInPriorityOrder.isEmpty()) return layout
+        val reorderedVisible = moveSelectedBlockToEdge(currentHashes, selectedHashesInPriorityOrder, toTop)
+            ?: return layout
+        val existingSaved = layout.channelOrderByCategory[groupTitle].orEmpty()
+        val updatedMap = layout.channelOrderByCategory.toMutableMap().apply {
+            put(groupTitle, mergeUnique(reorderedVisible, existingSaved))
+        }
+        return layout.copy(
+            channelOrderByCategory = updatedMap,
+            channelSortMode = ChannelSortMode.DEFAULT,
+        )
+    }
+
+    fun moveSelectedCategories(
+        layout: PlaylistLayout,
+        visibleCategories: List<String>,
+        selectedCategoriesInPriorityOrder: List<String>,
+        delta: Int,
+    ): PlaylistLayout {
+        if (delta == 0 || visibleCategories.size < 2 || selectedCategoriesInPriorityOrder.isEmpty()) return layout
+        val filteredSelection = selectedCategoriesInPriorityOrder.filter { it != FAVORITES_GROUP_KEY }
+        val reorderedVisible = reorderSelectedBlock(visibleCategories, filteredSelection, delta)
+            ?: return layout
+        return layout.copy(
+            categoryOrder = mergeUnique(reorderedVisible, layout.categoryOrder),
+            groupSortMode = GroupSortMode.DEFAULT,
+        )
+    }
+
+    fun moveSelectedCategoriesToEdge(
+        layout: PlaylistLayout,
+        visibleCategories: List<String>,
+        selectedCategoriesInPriorityOrder: List<String>,
+        toTop: Boolean,
+    ): PlaylistLayout {
+        if (visibleCategories.size < 2 || selectedCategoriesInPriorityOrder.isEmpty()) return layout
+        val filteredSelection = selectedCategoriesInPriorityOrder.filter { it != FAVORITES_GROUP_KEY }
+        val reorderedVisible = moveSelectedBlockToEdge(visibleCategories, filteredSelection, toTop)
+            ?: return layout
+        return layout.copy(
+            categoryOrder = mergeUnique(reorderedVisible, layout.categoryOrder),
+            groupSortMode = GroupSortMode.DEFAULT,
+        )
+    }
+
+    fun hideChannels(layout: PlaylistLayout, channelHashes: Collection<String>): PlaylistLayout {
+        if (channelHashes.isEmpty()) return layout
+        return layout.copy(hiddenChannels = layout.hiddenChannels + channelHashes)
+    }
+
+    fun hideCategories(layout: PlaylistLayout, groupTitles: Collection<String>): PlaylistLayout {
+        val valid = groupTitles.filter { it != FAVORITES_GROUP_KEY && it.isNotBlank() }
+        if (valid.isEmpty()) return layout
+        return layout.copy(hiddenCategories = layout.hiddenCategories + valid)
+    }
+
+    fun setSelectionOrderEntries(layout: PlaylistLayout, entries: List<SelectionEntry>): PlaylistLayout =
+        layout.copy(selectionOrderEntries = entries)
+
+    private fun reorderSelectedBlock(
+        currentItems: List<String>,
+        selectedInPriorityOrder: List<String>,
+        delta: Int,
+    ): List<String>? {
+        val present = currentItems.toHashSet()
+        val seen = HashSet<String>(selectedInPriorityOrder.size)
+        val orderedSelected = ArrayList<String>(selectedInPriorityOrder.size)
+        for (item in selectedInPriorityOrder) {
+            if (item in present && seen.add(item)) orderedSelected.add(item)
+        }
+        if (orderedSelected.isEmpty()) return null
+
+        val unselected = currentItems.filterNot { it in seen }
+        val firstSelectedIdx = currentItems.indexOfFirst { it in seen }
+        val unselectedBeforeCount = if (firstSelectedIdx <= 0) 0 else {
+            currentItems.subList(0, firstSelectedIdx).count { it !in seen }
+        }
+        val targetInsertIdx = (unselectedBeforeCount + delta).coerceIn(0, unselected.size)
+
+        return buildList(currentItems.size) {
+            addAll(unselected.subList(0, targetInsertIdx))
+            addAll(orderedSelected)
+            addAll(unselected.subList(targetInsertIdx, unselected.size))
+        }
+    }
+
+    private fun moveSelectedBlockToEdge(
+        currentItems: List<String>,
+        selectedInPriorityOrder: List<String>,
+        toTop: Boolean,
+    ): List<String>? {
+        val present = currentItems.toHashSet()
+        val seen = HashSet<String>(selectedInPriorityOrder.size)
+        val orderedSelected = ArrayList<String>(selectedInPriorityOrder.size)
+        for (item in selectedInPriorityOrder) {
+            if (item in present && seen.add(item)) orderedSelected.add(item)
+        }
+        if (orderedSelected.isEmpty()) return null
+        val unselected = currentItems.filterNot { it in seen }
+        return if (toTop) {
+            mergeUnique(orderedSelected, unselected)
+        } else {
+            mergeUnique(unselected, orderedSelected)
+        }
     }
 }

@@ -623,6 +623,16 @@ fun MyIptvApp(
             onToggleRemoveNamePrefixes = viewModel::setRemoveNamePrefixes,
             onResetPlaylistLayout = viewModel::resetPlaylistLayout,
             onChannelFocusRestored = viewModel::onChannelFocusRestored,
+            onToggleChannelSelection = viewModel::toggleChannelSelection,
+            onToggleCategorySelection = viewModel::toggleCategorySelection,
+            onClearSelection = viewModel::clearSelection,
+            onOpenBatchMoveToCategoryDialog = viewModel::openBatchMoveToCategoryDialog,
+            onDismissBatchMoveToCategoryDialog = viewModel::dismissBatchMoveToCategoryDialog,
+            onMoveSelectedToCategory = viewModel::moveSelectedToCategory,
+            onCreateCategoryAndMoveSelected = viewModel::createCategoryAndMoveSelected,
+            onMoveSelectedItems = viewModel::moveSelectedItems,
+            onMoveSelectedItemsToEdge = viewModel::moveSelectedItemsToEdge,
+            onHideSelectedItems = viewModel::hideSelectedItems,
         )
         if (showTvBufferDialog) {
             BufferSettingsDialog(

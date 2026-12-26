@@ -5,6 +5,7 @@ import com.example.model.ChannelSortMode
 import com.example.model.GroupSortMode
 import com.example.model.LoginSourceMode
 import com.example.model.PlaylistLayout
+import com.example.model.SelectionEntry
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -78,6 +79,7 @@ class PlaylistLayoutStore(
             val categoryRenames = readStringMap(json, KEY_CATEGORY_RENAMES)
             val channelRenames = readStringMap(json, KEY_CHANNEL_RENAMES)
                 .filterKeys { it.startsWith(HASH_PREFIX) }
+            val selectionOrderEntries = readSelectionOrderEntries(json, KEY_SELECTION_ORDER)
 
             PlaylistLayout(
                 categoryOrder = categoryOrder,
@@ -91,6 +93,7 @@ class PlaylistLayoutStore(
                 channelSortMode = ChannelSortMode.fromStorage(json.optString(KEY_CHANNEL_SORT_MODE, null)),
                 groupSortMode = GroupSortMode.fromStorage(json.optString(KEY_GROUP_SORT_MODE, null)),
                 removeNamePrefixes = json.optBoolean(KEY_REMOVE_PREFIXES, false),
+                selectionOrderEntries = selectionOrderEntries,
             )
         } catch (_: Exception) {
             PlaylistLayout()
@@ -147,6 +150,9 @@ class PlaylistLayoutStore(
                 put(KEY_CHANNEL_SORT_MODE, layout.channelSortMode.storageValue)
                 put(KEY_GROUP_SORT_MODE, layout.groupSortMode.storageValue)
                 put(KEY_REMOVE_PREFIXES, layout.removeNamePrefixes)
+                if (layout.selectionOrderEntries.isNotEmpty()) {
+                    put(KEY_SELECTION_ORDER, writeSelectionOrderEntries(layout.selectionOrderEntries))
+                }
             }
             tempFile.writeText(json.toString(), Charsets.UTF_8)
             replaceFileSafely(tempFile, file)
@@ -256,6 +262,54 @@ class PlaylistLayoutStore(
         }
     }
 
+    private fun readSelectionOrderEntries(json: JSONObject, key: String): List<SelectionEntry> = buildList {
+        val arr = json.optJSONArray(key) ?: return@buildList
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            when (obj.optString(KEY_ENTRY_TYPE)) {
+                ENTRY_TYPE_CATEGORY -> {
+                    val group = obj.optString(KEY_ENTRY_GROUP)
+                    if (group.isNotBlank()) add(SelectionEntry.CategoryItem(groupTitle = group))
+                }
+                ENTRY_TYPE_CHANNEL -> {
+                    val hash = obj.optString(KEY_ENTRY_HASH)
+                    val group = obj.optString(KEY_ENTRY_GROUP)
+                    if (hash.startsWith(HASH_PREFIX) && group.isNotBlank()) {
+                        add(SelectionEntry.ChannelItem(channelHash = hash, channelId = "", groupTitle = group))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun writeSelectionOrderEntries(entries: List<SelectionEntry>): JSONArray = JSONArray().apply {
+        for (entry in entries) {
+            when (entry) {
+                is SelectionEntry.CategoryItem -> {
+                    if (entry.groupTitle.isNotBlank()) {
+                        put(
+                            JSONObject().apply {
+                                put(KEY_ENTRY_TYPE, ENTRY_TYPE_CATEGORY)
+                                put(KEY_ENTRY_GROUP, entry.groupTitle)
+                            }
+                        )
+                    }
+                }
+                is SelectionEntry.ChannelItem -> {
+                    if (entry.channelHash.startsWith(HASH_PREFIX) && entry.groupTitle.isNotBlank()) {
+                        put(
+                            JSONObject().apply {
+                                put(KEY_ENTRY_TYPE, ENTRY_TYPE_CHANNEL)
+                                put(KEY_ENTRY_HASH, entry.channelHash)
+                                put(KEY_ENTRY_GROUP, entry.groupTitle)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     companion object {
         private const val DIR_NAME = "playlist_layout"
         private const val HASH_PREFIX = "sha256:"
@@ -270,6 +324,12 @@ class PlaylistLayoutStore(
         private const val KEY_CHANNEL_SORT_MODE = "channel_sort_mode"
         private const val KEY_GROUP_SORT_MODE = "group_sort_mode"
         private const val KEY_REMOVE_PREFIXES = "remove_name_prefixes"
+        private const val KEY_SELECTION_ORDER = "selection_order_entries"
+        private const val KEY_ENTRY_TYPE = "t"
+        private const val KEY_ENTRY_HASH = "h"
+        private const val KEY_ENTRY_GROUP = "g"
+        private const val ENTRY_TYPE_CATEGORY = "cat"
+        private const val ENTRY_TYPE_CHANNEL = "ch"
         private val SHA256_HEX_REGEX = Regex("^[0-9a-f]{64}$")
     }
 }

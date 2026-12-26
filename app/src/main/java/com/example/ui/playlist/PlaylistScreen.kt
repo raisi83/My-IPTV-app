@@ -135,6 +135,16 @@ fun PlaylistScreen(
     onToggleRemoveNamePrefixes: (Boolean) -> Unit = {},
     onResetPlaylistLayout: () -> Unit,
     onChannelFocusRestored: () -> Unit,
+    onToggleChannelSelection: (Channel) -> Unit = {},
+    onToggleCategorySelection: (String) -> Unit = {},
+    onClearSelection: () -> Unit = {},
+    onOpenBatchMoveToCategoryDialog: () -> Unit = {},
+    onDismissBatchMoveToCategoryDialog: () -> Unit = {},
+    onMoveSelectedToCategory: (String, Boolean) -> Unit = { _, _ -> },
+    onCreateCategoryAndMoveSelected: (String, Boolean) -> Unit = { _, _ -> },
+    onMoveSelectedItems: (Int) -> Unit = {},
+    onMoveSelectedItemsToEdge: (Boolean) -> Unit = {},
+    onHideSelectedItems: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -310,6 +320,10 @@ fun PlaylistScreen(
                         showMessage(context.getString(R.string.item_hidden_snackbar, formatChannelName(channel)))
                     },
                     onMoveToCategory = { onOpenMoveToCategoryDialog(channel) },
+                    selectionPriority = if (channelMenuFromFavorites) null else state.selectedChannelPriorities[channel.id],
+                    onToggleSelect = if (!channelMenuFromFavorites) {
+                        { onToggleChannelSelection(channel) }
+                    } else null,
                     onDismiss = onDismissChannelMenu,
                 )
             }
@@ -337,7 +351,37 @@ fun PlaylistScreen(
                         onHideCategory(groupTitle)
                         showMessage(context.getString(R.string.item_hidden_snackbar, shownTitle))
                     },
+                    selectionPriority = state.selectedCategoryPriorities[groupTitle],
+                    onToggleSelect = { onToggleCategorySelection(groupTitle) },
                     onDismiss = onDismissCategoryMenu,
+                )
+            }
+
+            if (state.isBatchMoveToCategoryOpen) {
+                BatchMoveToCategoryDialog(
+                    selectedCount = state.selectedItemCount,
+                    categories = state.visibleCategories,
+                    customCategories = state.customCategories,
+                    categoryRenames = state.categoryRenames,
+                    onSelectCategory = { targetGroup, placeAtTop ->
+                        onMoveSelectedToCategory(targetGroup, placeAtTop)
+                        showMessage(
+                            context.getString(
+                                R.string.selection_moved_snackbar,
+                                resolveGroupDisplayName(targetGroup, state.categoryRenames),
+                            )
+                        )
+                    },
+                    onCreateAndMoveCategory = { newGroup, placeAtTop ->
+                        onCreateCategoryAndMoveSelected(newGroup, placeAtTop)
+                        showMessage(
+                            context.getString(
+                                R.string.selection_moved_snackbar,
+                                newGroup,
+                            )
+                        )
+                    },
+                    onDismiss = onDismissBatchMoveToCategoryDialog,
                 )
             }
 
@@ -511,6 +555,21 @@ fun PlaylistScreen(
                             onConfirmMove = onConfirmMove,
                             onCancelMove = onCancelMove,
                             onChannelFocusRestored = onChannelFocusRestored,
+                            selectedChannelPriorities = state.selectedChannelPriorities,
+                            selectedCategoryPriorities = state.selectedCategoryPriorities,
+                            selectedItemCount = state.selectedItemCount,
+                            hasSelectedChannelsInCurrentGroup = state.hasSelectedChannelsInCurrentGroup,
+                            onToggleChannelSelection = onToggleChannelSelection,
+                            onMoveSelectedUp = { onMoveSelectedItems(-1) },
+                            onMoveSelectedDown = { onMoveSelectedItems(1) },
+                            onMoveSelectedToTop = { onMoveSelectedItemsToEdge(true) },
+                            onOpenBatchMoveToCategory = onOpenBatchMoveToCategoryDialog,
+                            onHideSelected = {
+                                val count = state.selectedItemCount
+                                onHideSelectedItems()
+                                showMessage(context.getString(R.string.selection_hidden_snackbar, count))
+                            },
+                            onClearSelection = onClearSelection,
                         )
                     } else {
                         Box(
@@ -561,6 +620,21 @@ fun PlaylistScreen(
                                     onConfirmMove = onConfirmMove,
                                     onCancelMove = onCancelMove,
                                     onChannelFocusRestored = onChannelFocusRestored,
+                                    selectedChannelPriorities = state.selectedChannelPriorities,
+                                    selectedCategoryPriorities = state.selectedCategoryPriorities,
+                                    selectedItemCount = state.selectedItemCount,
+                                    hasSelectedChannelsInCurrentGroup = state.hasSelectedChannelsInCurrentGroup,
+                                    onToggleChannelSelection = onToggleChannelSelection,
+                                    onMoveSelectedUp = { onMoveSelectedItems(-1) },
+                                    onMoveSelectedDown = { onMoveSelectedItems(1) },
+                                    onMoveSelectedToTop = { onMoveSelectedItemsToEdge(true) },
+                                    onOpenBatchMoveToCategory = onOpenBatchMoveToCategoryDialog,
+                                    onHideSelected = {
+                                        val count = state.selectedItemCount
+                                        onHideSelectedItems()
+                                        showMessage(context.getString(R.string.selection_hidden_snackbar, count))
+                                    },
+                                    onClearSelection = onClearSelection,
                                 )
                             }
                         }
