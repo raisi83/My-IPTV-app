@@ -58,6 +58,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.model.BufferMode
+import com.example.model.MpvDecoderMode
+import com.example.model.MpvImageProfile
 import com.example.model.Channel
 import com.example.model.ChannelQualityVariant
 import com.example.model.EpgNowNext
@@ -87,6 +89,8 @@ fun MpvPlayerScreen(
     onBack: () -> Unit,
     onUseExoPlayer: () -> Unit,
     bufferMode: BufferMode = BufferMode.NORMAL,
+    decoderMode: MpvDecoderMode = MpvDecoderMode.AUTO,
+    imageProfile: MpvImageProfile = MpvImageProfile.BALANCED,
     onSelectBufferMode: (BufferMode) -> Unit = {},
     epgNowNext: EpgNowNext? = null,
     onOpenMultiView: (() -> Unit)? = null,
@@ -107,7 +111,7 @@ fun MpvPlayerScreen(
     val isInPipMode = LocalIsInPipMode.current
     val pipState = LocalPipPlaybackState.current
     val showPipButton = remember(context) { canUsePictureInPicture(context) }
-    val controller = remember(bufferMode) { MpvController(context.applicationContext, bufferMode) }
+    val controller = remember(bufferMode, decoderMode, imageProfile) { MpvController(context.applicationContext, bufferMode, decoderMode, imageProfile) }
     val rootFocus = remember { FocusRequester() }
     val switchFocus = remember { FocusRequester() }
     var rootFocused by remember { mutableStateOf(false) }
@@ -447,6 +451,8 @@ fun MpvPlayerScreen(
                     onSwitchEngine = onUseExoPlayer,
                     showPipButton = showPipButton,
                     onEnterPip = { enterPlayerPip(activity) },
+                    brightness = controller.brightness,
+                    onBrightnessChange = controller::setBrightness,
                     onDismiss = {
                         showOptionsDialog = false
                         showControls()

@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,6 +97,8 @@ internal fun VodPlayerControlsOverlay(
     onOpenBufferDialog: () -> Unit,
     onSwitchEngine: () -> Unit,
     onNextEpisode: (() -> Unit)?,
+    brightness: Int? = null,
+    onBrightnessChange: ((Int) -> Unit)? = null,
 ) {
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
@@ -254,6 +257,35 @@ internal fun VodPlayerControlsOverlay(
                     testTag = "vod_forward_button",
                     onClick = onForward10s,
                 )
+            }
+        }
+
+        if (brightness != null && onBrightnessChange != null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 78.dp)
+                    .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .widthIn(max = 360.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.player_brightness),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Slider(
+                    value = brightness.toFloat(),
+                    onValueChange = { onBrightnessChange(it.toInt()) },
+                    valueRange = -30f..30f,
+                    steps = 11,
+                    modifier = Modifier.weight(1f).testTag("mpv_brightness_slider"),
+                )
+                TextButton(onClick = { onBrightnessChange(0) }) {
+                    Text(text = stringResource(R.string.player_brightness_reset), color = Color.White)
+                }
             }
         }
 

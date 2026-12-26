@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,6 +88,8 @@ fun TvPlayerOptionsDialog(
     showPipButton: Boolean,
     onEnterPip: () -> Unit,
     onDismiss: () -> Unit,
+    brightness: Int? = null,
+    onBrightnessChange: ((Int) -> Unit)? = null,
 ) {
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -217,6 +220,42 @@ fun TvPlayerOptionsDialog(
                         focusRequester = nextFocusRequester(),
                         onClick = { onToggleMute() },
                     )
+                }
+                if (brightness != null && onBrightnessChange != null) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.player_brightness),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (brightness == 0) "0" else brightness.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = stringResource(R.string.player_brightness_reset),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 12.dp).clickable { onBrightnessChange(0) },
+                            )
+                        }
+                        Slider(
+                            value = brightness.toFloat(),
+                            onValueChange = { onBrightnessChange(it.toInt()) },
+                            valueRange = -30f..30f,
+                            steps = 11,
+                            modifier = Modifier.testTag("mpv_brightness_slider"),
+                        )
+                    }
                 }
                 TvOptionRow(
                     icon = Icons.Rounded.SwapHoriz,

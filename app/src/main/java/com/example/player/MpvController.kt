@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import com.example.model.BufferMode
 import com.example.model.MediaTrackKind
 import com.example.model.MediaTrackOption
+import com.example.model.MpvDecoderMode
+import com.example.model.MpvImageProfile
 import com.example.network.HttpClientProvider
 import dev.jdtech.mpv.MPVLib
 
@@ -63,6 +65,18 @@ class MpvController internal constructor(
     var paused by mutableStateOf(false)
         private set
 
+    /** Conservative video-only adjustment; zero keeps the source image unchanged. */
+    var brightness by mutableStateOf(0)
+        private set
+
+    fun setBrightness(value: Int) {
+        val safeValue = value.coerceIn(-30, 30)
+        val player = mpv ?: return
+        if (safeValue == brightness) return
+        runCatching { player.setPropertyString("brightness", safeValue.toString()) }
+            .onSuccess { brightness = safeValue }
+    }
+
     /** True while a VOD resume seek has not yet been applied and settled by mpv. */
     val isResumeSeekPending: Boolean
         get() = isVod && (pendingSeekMs > 0L || resumeSeekAwaitingTarget)
@@ -81,6 +95,8 @@ class MpvController internal constructor(
     constructor(
         context: Context,
         bufferMode: BufferMode = BufferMode.NORMAL,
+        decoderMode: MpvDecoderMode = MpvDecoderMode.AUTO,
+        imageProfile: MpvImageProfile = MpvImageProfile.BALANCED,
     ) : this(
         mpv = null,
         requestAudioFocus = {},
@@ -108,7 +124,8 @@ class MpvController internal constructor(
                 setOptionString("vo", "gpu")
                 setOptionString("gpu-context", "android")
                 setOptionString("opengl-es", "yes")
-                setOptionString("hwdec", "mediacodec,mediacodec-copy")
+                setOptionString("hwdec", decoderMode.storageValue)
+                applyImageProfile(imageProfile)
                 setOptionString("ao", "audiotrack,opensles")
                 setOptionString("user-agent", HttpClientProvider.USER_AGENT)
                 setOptionString("network-timeout", "20")
@@ -127,6 +144,42 @@ class MpvController internal constructor(
         status = if (mpv == null) MpvStatus.ERROR else MpvStatus.LOADING
     }
 
+    private fun applyImageProfile(profile: MpvImageProfile) {
+        when (profile) {
+            MpvImageProfile.BALANCED -> {
+                setOptionString("scale", "bilinear")
+                setOptionString("cscale", "bilinear")
+                setOptionString("dscale", "bilinear")
+                setOptionString("deband", "no")
+            }
+            MpvImageProfile.SHARP -> {
+                setOptionString("scale", "ewa_lanczos")
+                setOptionString("cscale", "bilinear")
+                setOptionString("dscale", "bilinear")
+                setOptionString("deband", "no")
+            }
+            MpvImageProfile.HIGH_QUALITY -> {
+                setOptionString("scale", "ewa_lanczossharp")
+                setOptionString("cscale", "ewa_lanczos")
+                setOptionString("dscale", "mitchell")
+                setOptionString("deband", "no")
+            }
+        }
+    }
+
+    fun diagnostics(): Map<String, String> {
+        val player = mpv ?: return mapOf("status" to "unavailable")
+        fun read(name: String): String? = runCatching { player.getPropertyString(name) }.getOrNull()?.takeIf { it.isNotBlank() && it != "nil" }
+        return buildMap {
+            put("status", status.name.lowercase())
+            read("hwdec-current")?.let { put("decoder", it) }
+            read("video-codec")?.let { put("videoCodec", it) }
+            read("width")?.let { put("width", it) }
+            read("height")?.let { put("height", it) }
+            read("container-fps")?.let { put("fps", it) }
+            read("demuxer-cache-duration")?.let { put("cacheSeconds", it) }
+        }
+    }
     private fun acquireAudioFocus() {
         val manager = audioManager
         val request = focusRequest

@@ -3,6 +3,8 @@ package com.example.storage
 import android.content.Context
 import com.example.model.BufferMode
 import com.example.model.PlaybackSettings
+import com.example.model.MpvDecoderMode
+import com.example.model.MpvImageProfile
 import com.example.model.PreferredTrackLanguage
 import com.example.model.VideoResizeMode
 
@@ -16,6 +18,8 @@ class PlaybackPreferences(context: Context) {
 
     fun load(): PlaybackSettings = PlaybackSettings(
         useMpv = prefs.getBoolean(KEY_USE_MPV, false),
+        mpvDecoderMode = MpvDecoderMode.fromStorage(prefs.getString(KEY_MPV_DECODER, null)),
+        mpvImageProfile = MpvImageProfile.fromStorage(prefs.getString(KEY_MPV_IMAGE_PROFILE, null)),
         bufferMode = BufferMode.fromStorage(prefs.getString(KEY_BUFFER_MODE, null)),
         defaultResizeMode = resizeModeFromStorage(prefs.getString(KEY_DEFAULT_RESIZE_MODE, null)),
         startOnLastChannel = prefs.getBoolean(KEY_START_LAST_CHANNEL, false),
@@ -26,6 +30,8 @@ class PlaybackPreferences(context: Context) {
     fun save(settings: PlaybackSettings) {
         prefs.edit()
             .putBoolean(KEY_USE_MPV, settings.useMpv)
+            .putString(KEY_MPV_DECODER, settings.mpvDecoderMode.storageValue)
+            .putString(KEY_MPV_IMAGE_PROFILE, settings.mpvImageProfile.storageValue)
             .putString(KEY_BUFFER_MODE, settings.bufferMode.storageValue)
             .putString(KEY_DEFAULT_RESIZE_MODE, settings.defaultResizeMode.name)
             .putBoolean(KEY_START_LAST_CHANNEL, settings.startOnLastChannel)
@@ -40,6 +46,8 @@ class PlaybackPreferences(context: Context) {
     private companion object {
         const val PREFS_NAME = "player_engine"
         const val KEY_USE_MPV = "use_mpv"
+        const val KEY_MPV_DECODER = "mpv_decoder_mode"
+        const val KEY_MPV_IMAGE_PROFILE = "mpv_image_profile"
         const val KEY_BUFFER_MODE = "buffer_mode"
         const val KEY_DEFAULT_RESIZE_MODE = "default_resize_mode"
         const val KEY_START_LAST_CHANNEL = "start_on_last_channel"

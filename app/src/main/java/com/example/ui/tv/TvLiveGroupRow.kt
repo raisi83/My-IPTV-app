@@ -192,7 +192,6 @@ fun TvLiveGroupRow(
                                         delay(ViewConfiguration.getLongPressTimeout().toLong())
                                         longPressFired = true
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        longAction()
                                     }
                                 }
                                 return@onPreviewKeyEvent true
@@ -202,7 +201,11 @@ fun TvLiveGroupRow(
                                 longPressJob = null
                                 val wasLong = longPressFired
                                 longPressFired = false
-                                if (!wasLong) currentOnClick()
+                                if (wasLong) {
+                                    currentOnLongPress?.invoke()
+                                } else {
+                                    currentOnClick()
+                                }
                                 return@onPreviewKeyEvent true
                             }
                             else -> return@onPreviewKeyEvent false

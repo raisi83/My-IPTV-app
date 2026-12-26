@@ -46,6 +46,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.BufferMode
 import com.example.model.PlaybackSettings
+import com.example.model.MpvDecoderMode
+import com.example.model.MpvImageProfile
 import com.example.model.PreferredTrackLanguage
 import com.example.model.VideoResizeMode
 import com.example.ui.player.resizeModeLabelRes
@@ -187,6 +189,71 @@ fun TvPlaybackSettingsDialog(
                             )
                         }
                     }
+                }
+
+                // MPV hardware decoder selection
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.mpv_decoder_label),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MpvDecoderMode.entries.forEach { mode ->
+                            TvChoicePill(
+                                label = stringResource(when (mode) {
+                                    MpvDecoderMode.AUTO -> R.string.mpv_decoder_auto
+                                    MpvDecoderMode.MEDIACODEC -> R.string.mpv_decoder_mediacodec
+                                    MpvDecoderMode.MEDIACODEC_COPY -> R.string.mpv_decoder_copy
+                                    MpvDecoderMode.SOFTWARE -> R.string.mpv_decoder_software
+                                }),
+                                selected = settings.mpvDecoderMode == mode,
+                                onClick = { onUpdateSettings(settings.copy(mpvDecoderMode = mode)) },
+                                modifier = Modifier.weight(1f),
+                                testTag = "mpv_decoder_${mode.storageValue}",
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.mpv_decoder_restart_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                // MPV image scaling profile (advanced filters remain off by default)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.mpv_image_profile_label),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        MpvImageProfile.entries.forEach { profile ->
+                            TvChoicePill(
+                                label = stringResource(when (profile) {
+                                    MpvImageProfile.BALANCED -> R.string.mpv_image_balanced
+                                    MpvImageProfile.SHARP -> R.string.mpv_image_sharp
+                                    MpvImageProfile.HIGH_QUALITY -> R.string.mpv_image_high
+                                }),
+                                selected = settings.mpvImageProfile == profile,
+                                onClick = { onUpdateSettings(settings.copy(mpvImageProfile = profile)) },
+                                modifier = Modifier.weight(1f),
+                                testTag = "mpv_image_${profile.storageValue}",
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.mpv_image_profile_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 // Default aspect ratio (ExoPlayer)
