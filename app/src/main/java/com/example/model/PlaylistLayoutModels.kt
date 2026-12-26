@@ -55,6 +55,16 @@ data class PlaylistLayout(
             removeNamePrefixes
 
     /**
+     * True only when at least one customization requires per-channel SHA-256 hashing.
+     * Skipping hashing when false avoids 20,000+ SHA-256 computations on startup.
+     */
+    val needsChannelHash: Boolean
+        get() = hiddenChannels.isNotEmpty() ||
+            channelCategoryOverrides.isNotEmpty() ||
+            channelRenames.isNotEmpty() ||
+            channelOrderByCategory.isNotEmpty()
+
+    /**
      * Applies saved category order, custom categories, category overrides, renames,
      * hidden flags, sorting, prefix cleanup, and per-category channel order to the
      * provider's raw channel list. New categories and new channels are appended at the
@@ -64,25 +74,43 @@ data class PlaylistLayout(
         rawChannels: List<Channel>,
         hashOf: (String) -> String,
     ): AppliedPlaylistLayout {
-        val rawGrouped = LinkedHashMap<String, MutableList<Pair<String, Channel>>>()
-        val rawCountsByCategory = LinkedHashMap<String, Int>()
-        val hiddenChannelItems = mutableListOf<HiddenChannelItem>()
+        val needHidden = hiddenChannels.isNotEmpty()
+        val needOverrides = channelCategoryOverrides.isNotEmpty()
+        val needRenames = channelRenames.isNotEmpty()
+        val needChannelOrder = channelOrderByCategory.isNotEmpty() && channelSortMode == ChannelSortMode.DEFAULT
+        val needHiddenCategories = hiddenCategories.isNotEmpty()
+        val computeHashes = needHidden || needOverrides || needRenames || needChannelOrder
+
+        val rawGrouped = LinkedHashMap<String, MutableList<Channel>>(64)
+        val hashesByGroup = if (needChannelOrder) LinkedHashMap<String, MutableList<String>>(64) else null
+        val hiddenCategoryCounts = if (needHiddenCategories) LinkedHashMap<String, Int>() else null
+        val hiddenChannelItems = if (needHidden) mutableListOf<HiddenChannelItem>() else emptyList()
+        val hiddenChannelItemsMutable = hiddenChannelItems as? MutableList<HiddenChannelItem>
 
         // Ensure custom user-created categories exist even when empty
         for (custom in customCategories) {
             val trimmed = custom.trim()
             if (trimmed.isNotEmpty() && trimmed != FAVORITES_GROUP_KEY) {
-                rawGrouped.getOrPut(trimmed) { mutableListOf() }
-                rawCountsByCategory.putIfAbsent(trimmed, 0)
+                rawGrouped.getOrPut(trimmed) { ArrayList() }
+                hashesByGroup?.getOrPut(trimmed) { ArrayList() }
+                hiddenCategoryCounts?.putIfAbsent(trimmed, 0)
             }
         }
 
+        val stripPrefixes = removeNamePrefixes
         for (channel in rawChannels) {
-            val hash = hashOf(channel.streamUrl)
-            val targetGroup = channelCategoryOverrides[hash]?.takeIf { it.isNotBlank() }
-                ?: channel.groupTitle
-            val customName = channelRenames[hash]?.takeIf { it.isNotBlank() }
-            val effectiveName = customName ?: if (removeNamePrefixes) {
+            val hash = if (computeHashes) hashOf(channel.streamUrl) else ""
+            val targetGroup = if (needOverrides) {
+                channelCategoryOverrides[hash]?.takeIf { it.isNotBlank() } ?: channel.groupTitle
+            } else {
+                channel.groupTitle
+            }
+            val customName = if (needRenames) {
+                channelRenames[hash]?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            val effectiveName = customName ?: if (stripPrefixes) {
                 stripChannelNamePrefixes(channel.name)
             } else {
                 channel.name
@@ -92,11 +120,14 @@ data class PlaylistLayout(
             } else {
                 channel.copy(groupTitle = targetGroup, name = effectiveName)
             }
-            rawGrouped.getOrPut(targetGroup) { mutableListOf() }.add(hash to effectiveChannel)
-            rawCountsByCategory[targetGroup] = (rawCountsByCategory[targetGroup] ?: 0) + 1
 
-            if (hash in hiddenChannels) {
-                hiddenChannelItems.add(
+            if (hiddenCategoryCounts != null) {
+                hiddenCategoryCounts[targetGroup] = (hiddenCategoryCounts[targetGroup] ?: 0) + 1
+            }
+
+            if (needHidden && hash in hiddenChannels) {
+                rawGrouped.getOrPut(targetGroup) { ArrayList() }
+                hiddenChannelItemsMutable?.add(
                     HiddenChannelItem(
                         channelHash = hash,
                         name = effectiveChannel.name,
@@ -104,12 +135,33 @@ data class PlaylistLayout(
                         groupTitle = effectiveChannel.groupTitle,
                     )
                 )
+                continue
+            }
+
+            var groupList = rawGrouped[targetGroup]
+            if (groupList == null) {
+                groupList = ArrayList()
+                rawGrouped[targetGroup] = groupList
+            }
+            groupList.add(effectiveChannel)
+
+            if (hashesByGroup != null) {
+                var groupHashes = hashesByGroup[targetGroup]
+                if (groupHashes == null) {
+                    groupHashes = ArrayList()
+                    hashesByGroup[targetGroup] = groupHashes
+                }
+                groupHashes.add(hash)
             }
         }
 
-        val hiddenCategoryItems = rawCountsByCategory.entries
-            .filter { (title, _) -> title in hiddenCategories }
-            .map { (title, count) -> HiddenCategoryItem(title = title, channelCount = count) }
+        val hiddenCategoryItems = if (hiddenCategoryCounts != null) {
+            hiddenCategoryCounts.entries
+                .filter { (title, _) -> title in hiddenCategories }
+                .map { (title, count) -> HiddenCategoryItem(title = title, channelCount = count) }
+        } else {
+            emptyList()
+        }
 
         val allGroupTitles = rawGrouped.keys.toList()
         val orderedGroupTitles = when (groupSortMode) {
@@ -118,28 +170,34 @@ data class PlaylistLayout(
             GroupSortMode.NAME_DESC -> allGroupTitles.sortedByDescending { resolveGroupDisplayName(it, categoryRenames).lowercase() }
         }
 
-        val customCategorySet = customCategories.toHashSet()
-        val visibleGroups = mutableListOf<ChannelGroup>()
-        val visibleChannels = mutableListOf<Channel>()
-        val visibleCategoryTitles = mutableListOf<String>()
+        val customCategorySet = if (customCategories.isNotEmpty()) customCategories.toHashSet() else emptySet()
+        val visibleGroups = ArrayList<ChannelGroup>(orderedGroupTitles.size)
+        val visibleChannels = ArrayList<Channel>(rawChannels.size)
+        val visibleCategoryTitles = ArrayList<String>(orderedGroupTitles.size)
 
         for (groupTitle in orderedGroupTitles) {
-            if (groupTitle in hiddenCategories) continue
-            val entries = rawGrouped[groupTitle].orEmpty()
-                .filter { (hash, _) -> hash !in hiddenChannels }
+            if (needHiddenCategories && groupTitle in hiddenCategories) continue
+            val groupChannels = rawGrouped[groupTitle].orEmpty()
             // Keep user-created custom categories visible even when empty
-            if (entries.isEmpty() && groupTitle !in customCategorySet) continue
+            if (groupChannels.isEmpty() && groupTitle !in customCategorySet) continue
 
-            val orderedEntries = when (channelSortMode) {
-                ChannelSortMode.DEFAULT -> orderPairsByHash(entries, channelOrderByCategory[groupTitle].orEmpty())
-                ChannelSortMode.NAME_ASC -> entries.sortedBy { it.second.name.lowercase() }
-                ChannelSortMode.NAME_DESC -> entries.sortedByDescending { it.second.name.lowercase() }
+            val orderedChannels = when (channelSortMode) {
+                ChannelSortMode.DEFAULT -> {
+                    val savedOrder = if (needChannelOrder) channelOrderByCategory[groupTitle] else null
+                    val groupHashes = hashesByGroup?.get(groupTitle)
+                    if (savedOrder.isNullOrEmpty() || groupHashes == null) {
+                        groupChannels
+                    } else {
+                        orderChannelsByHash(groupChannels, groupHashes, savedOrder)
+                    }
+                }
+                ChannelSortMode.NAME_ASC -> groupChannels.sortedBy { it.name.lowercase() }
+                ChannelSortMode.NAME_DESC -> groupChannels.sortedByDescending { it.name.lowercase() }
             }
-            val channelsInGroup = orderedEntries.map { it.second }
 
             visibleCategoryTitles.add(groupTitle)
-            visibleGroups.add(ChannelGroup(title = groupTitle, channels = channelsInGroup))
-            visibleChannels.addAll(channelsInGroup)
+            visibleGroups.add(ChannelGroup(title = groupTitle, channels = orderedChannels))
+            visibleChannels.addAll(orderedChannels)
         }
 
         return AppliedPlaylistLayout(
@@ -169,23 +227,27 @@ data class PlaylistLayout(
         return result
     }
 
-    private fun orderPairsByHash(
-        entries: List<Pair<String, Channel>>,
+    private fun orderChannelsByHash(
+        channels: List<Channel>,
+        hashes: List<String>,
         savedOrder: List<String>,
-    ): List<Pair<String, Channel>> {
-        if (savedOrder.isEmpty()) return entries
+    ): List<Channel> {
         val rankMap = HashMap<String, Int>(savedOrder.size)
-        savedOrder.forEachIndexed { idx, hash ->
-            if (hash !in rankMap) rankMap[hash] = idx
+        for (idx in savedOrder.indices) {
+            rankMap.putIfAbsent(savedOrder[idx], idx)
         }
-        return entries.withIndex()
-            .sortedWith(
-                compareBy<IndexedValue<Pair<String, Channel>>>(
-                    { rankMap[it.value.first] ?: Int.MAX_VALUE },
-                    { it.index },
-                )
+        val indices = IntArray(channels.size) { it }
+        val sortedIndices = indices.sortedWith(
+            compareBy<Int>(
+                { rankMap[hashes[it]] ?: Int.MAX_VALUE },
+                { it },
             )
-            .map { it.value }
+        )
+        val result = ArrayList<Channel>(channels.size)
+        for (idx in sortedIndices) {
+            result.add(channels[idx])
+        }
+        return result
     }
 }
 
@@ -195,13 +257,30 @@ fun resolveGroupDisplayName(rawTitle: String, renames: Map<String, String>): Str
 private val DECORATIVE_PREFIX_REGEX = Regex("""^(?:#+\s*|\[[^\]]{1,12}\]\s*|\|[^|]{1,12}\|\s*|[A-Za-z]{2,4}\s*[:|•\-/]\s*)+""")
 private val DECORATIVE_SUFFIX_REGEX = Regex("""(?:\s*#+)$""")
 
+private fun mightHaveDecorativePrefixOrSuffix(trimmed: String): Boolean {
+    val first = trimmed[0]
+    if (first == '#' || first == '[' || first == '|' || trimmed[trimmed.length - 1] == '#') {
+        return true
+    }
+    if ((first in 'A'..'Z') || (first in 'a'..'z')) {
+        val scanLimit = minOf(trimmed.length, 8)
+        for (i in 2 until scanLimit) {
+            val c = trimmed[i]
+            if (c == ':' || c == '|' || c == '•' || c == '-' || c == '/') return true
+        }
+    }
+    return false
+}
+
 /**
  * Removes common IPTV decorative prefixes/tags (e.g. "### Iran ###", "IR | ", "US: ", "[HD] ")
  * while guaranteeing a non-empty fallback to the original name.
  */
 fun stripChannelNamePrefixes(rawName: String): String {
     val trimmed = rawName.trim()
-    if (trimmed.isEmpty()) return rawName
+    if (trimmed.isEmpty() || !mightHaveDecorativePrefixOrSuffix(trimmed)) {
+        return if (trimmed.isEmpty()) rawName else trimmed
+    }
     val stripped = trimmed
         .replace(DECORATIVE_PREFIX_REGEX, "")
         .replace(DECORATIVE_SUFFIX_REGEX, "")

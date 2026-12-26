@@ -180,4 +180,52 @@ class PlaylistLayoutTest {
         assertTrue(store.clear(playlistKey))
         assertEquals(PlaylistLayout(), store.load(playlistKey))
     }
+
+    @Test
+    fun applyToSkipsHashingWhenNoChannelHashCustomizationExists() {
+        val channels = listOf(
+            channel("1", "IR | News", "News"),
+            channel("2", "Sports One", "Sports"),
+            channel("3", "Movies A", "Movies"),
+        )
+        var hashCalls = 0
+        val countingHash: (String) -> String = { url ->
+            hashCalls++
+            hashOf(url)
+        }
+
+        val defaultApplied = PlaylistLayout().applyTo(channels, countingHash)
+        assertEquals(0, hashCalls)
+        assertEquals(listOf("1", "2", "3"), defaultApplied.visibleChannels.map { it.id })
+
+        val categoryOnlyLayout = PlaylistLayout(
+            categoryOrder = listOf("Sports", "News"),
+            hiddenCategories = setOf("Movies"),
+            customCategories = listOf("Favorites Plus"),
+            removeNamePrefixes = true,
+        )
+        val applied = categoryOnlyLayout.applyTo(channels, countingHash)
+        assertEquals(0, hashCalls)
+        assertEquals(listOf("Sports", "News", "Favorites Plus"), applied.visibleCategories)
+        assertEquals(listOf("Sports One", "News"), applied.visibleChannels.map { it.name })
+        assertEquals(listOf("Movies"), applied.hiddenCategories.map { it.title })
+        assertEquals(1, applied.hiddenCategories.first().channelCount)
+    }
+
+    @Test
+    fun sha256FavoriteKeyMatchesLegacyFormatAndTrims() {
+        val url = "  https://stream.example.com/live/alice/secret/42.m3u8  "
+        val expected = hashOf(url.trim())
+        val actual = com.example.storage.PlaylistPreferences.sha256FavoriteKey(url)
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun stripChannelNamePrefixesFastPathPreservesExpectedOutputs() {
+        assertEquals("Iran", com.example.model.stripChannelNamePrefixes("### Iran ###"))
+        assertEquals("News", com.example.model.stripChannelNamePrefixes("[HD] News"))
+        assertEquals("Sports", com.example.model.stripChannelNamePrefixes("IR | Sports"))
+        assertEquals("Normal Channel", com.example.model.stripChannelNamePrefixes("Normal Channel"))
+        assertEquals("BBC One", com.example.model.stripChannelNamePrefixes("BBC One"))
+    }
 }

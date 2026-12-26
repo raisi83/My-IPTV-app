@@ -13,13 +13,15 @@ import com.example.parser.M3uParser
 import com.example.util.StartupTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.util.JsonReader
+import android.util.JsonToken
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.StringReader
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
@@ -326,21 +328,39 @@ class XtreamApiClient(
     }
 
     internal fun parseCategories(body: String): Map<String, String> {
-        val array = try {
-            JSONArray(body)
-        } catch (_: Exception) {
-            return emptyMap()
-        }
+        if (body.isBlank()) return emptyMap()
         val map = LinkedHashMap<String, String>()
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val id = obj.optString("category_id").trim()
-            val name = obj.optString("category_name").trim()
-            if (id.isNotEmpty() && name.isNotEmpty()) {
-                map[id] = name
+        return try {
+            JsonReader(StringReader(body)).use { reader ->
+                reader.isLenient = true
+                if (reader.peek() != JsonToken.BEGIN_ARRAY) return emptyMap()
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                        reader.skipValue()
+                        continue
+                    }
+                    var id: String? = null
+                    var name: String? = null
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "category_id" -> id = readNullableScalar(reader)
+                            "category_name" -> name = readNullableScalar(reader)
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                    if (!id.isNullOrEmpty() && !name.isNullOrEmpty()) {
+                        map[id] = name
+                    }
+                }
+                reader.endArray()
             }
+            map
+        } catch (_: Exception) {
+            emptyMap()
         }
-        return map
     }
 
     internal fun parseLiveStreams(
@@ -350,51 +370,136 @@ class XtreamApiClient(
         categoryNames: Map<String, String>,
         extension: String,
     ): List<Channel> {
-        val array = try {
-            JSONArray(body)
-        } catch (_: Exception) {
-            return emptyList()
-        }
-
+        if (body.isBlank()) return emptyList()
+        val urlPrefix = baseUrl.newBuilder()
+            .addPathSegment("live")
+            .addPathSegment(credentials.username)
+            .addPathSegment(credentials.password)
+            .build()
+            .toString()
+            .trimEnd('/') + "/"
         val streamType = if (extension == "m3u8") StreamType.HLS else StreamType.MPEG_TS
-        val channels = ArrayList<Channel>(array.length())
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val streamId = obj.optString("stream_id").trim().takeIf { it.isNotEmpty() && it != "null" }
-                ?: continue
-            val rawName = obj.optString("name").trim().takeIf { it.isNotEmpty() && it != "null" }
-            val fallbackIndex = if (rawName == null) i + 1 else null
-            val name = rawName ?: "Channel ${i + 1}"
-            val rawIcon = obj.optString("stream_icon").trim()
-            val logoUrl = rawIcon.takeIf { M3uParser.isValidHttpUrl(it) }
-            val categoryId = obj.optString("category_id").trim()
-            val groupTitle = categoryNames[categoryId]?.takeIf { it.isNotBlank() }
-                ?: M3uParser.DEFAULT_GROUP
-            val epgChannelId = obj.optString("epg_channel_id").trim()
-                .takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-            val hasArchive = obj.optInt("tv_archive", 0) == 1 ||
-                obj.optString("tv_archive").trim() == "1"
-            val archiveDays = if (hasArchive) {
-                obj.optInt("tv_archive_duration", 0).coerceAtLeast(0)
-            } else {
-                0
-            }
+        val estimatedCapacity = (body.length / 260).coerceIn(16, 32_768)
+        val channels = ArrayList<Channel>(estimatedCapacity)
+        var index = 0
 
-            channels.add(
-                Channel(
-                    id = "xtream_$streamId",
-                    name = name,
-                    streamUrl = buildLiveStreamUrl(baseUrl, credentials, streamId, extension),
-                    logoUrl = logoUrl,
-                    groupTitle = groupTitle,
-                    streamType = streamType,
-                    fallbackIndex = fallbackIndex,
-                    tvgId = epgChannelId,
-                    tvArchiveDurationDays = archiveDays,
-                )
-            )
+        return try {
+            JsonReader(StringReader(body)).use { reader ->
+                reader.isLenient = true
+                if (reader.peek() != JsonToken.BEGIN_ARRAY) return emptyList()
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                        reader.skipValue()
+                        continue
+                    }
+                    index++
+                    var streamId: String? = null
+                    var rawName: String? = null
+                    var rawIcon: String? = null
+                    var categoryId: String? = null
+                    var epgChannelId: String? = null
+                    var hasArchive = false
+                    var archiveDays = 0
+
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "stream_id" -> streamId = readNullableScalar(reader)
+                            "name" -> rawName = readNullableScalar(reader)
+                            "stream_icon" -> rawIcon = readNullableScalar(reader)
+                            "category_id" -> categoryId = readNullableScalar(reader)
+                            "epg_channel_id" -> epgChannelId = readNullableScalar(reader)
+                            "tv_archive" -> hasArchive = readNullableScalar(reader) == "1"
+                            "tv_archive_duration" -> {
+                                archiveDays = readNullableScalar(reader)?.toIntOrNull() ?: 0
+                            }
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+
+                    val validStreamId = streamId ?: continue
+                    val fallbackIndex = if (rawName == null) index else null
+                    val name = rawName ?: "Channel $index"
+                    val logoUrl = rawIcon?.takeIf(::isFastHttpLogoUrl)
+                    val groupTitle = categoryId?.let { categoryNames[it] }?.takeIf { it.isNotBlank() }
+                        ?: M3uParser.DEFAULT_GROUP
+                    val streamUrl = if (isSimplePathSegment(validStreamId)) {
+                        "$urlPrefix$validStreamId.$extension"
+                    } else {
+                        buildLiveStreamUrl(baseUrl, credentials, validStreamId, extension)
+                    }
+
+                    channels.add(
+                        Channel(
+                            id = "xtream_$validStreamId",
+                            name = name,
+                            streamUrl = streamUrl,
+                            logoUrl = logoUrl,
+                            groupTitle = groupTitle,
+                            streamType = streamType,
+                            fallbackIndex = fallbackIndex,
+                            tvgId = epgChannelId,
+                            tvArchiveDurationDays = if (hasArchive) archiveDays.coerceAtLeast(0) else 0,
+                        )
+                    )
+                }
+                reader.endArray()
+            }
+            channels
+        } catch (_: Exception) {
+            emptyList()
         }
-        return channels
+    }
+
+    private fun readNullableScalar(reader: JsonReader): String? = when (reader.peek()) {
+        JsonToken.NULL -> {
+            reader.nextNull()
+            null
+        }
+        JsonToken.STRING -> {
+            val raw = reader.nextString().trim()
+            if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) null else raw
+        }
+        JsonToken.NUMBER -> {
+            val raw = reader.nextString().trim()
+            if (raw.isEmpty()) null else raw
+        }
+        JsonToken.BOOLEAN -> if (reader.nextBoolean()) "1" else "0"
+        else -> {
+            reader.skipValue()
+            null
+        }
+    }
+
+    private fun isSimplePathSegment(value: String): Boolean {
+        if (value.isEmpty()) return false
+        for (i in value.indices) {
+            val c = value[i]
+            val ok = (c in '0'..'9') || (c in 'A'..'Z') || (c in 'a'..'z') || c == '_' || c == '-'
+            if (!ok) return false
+        }
+        return true
+    }
+
+    private fun isFastHttpLogoUrl(url: String): Boolean {
+        val schemeLen = when {
+            url.startsWith("https://", ignoreCase = true) -> 8
+            url.startsWith("http://", ignoreCase = true) -> 7
+            else -> return false
+        }
+        if (url.length <= schemeLen) return false
+        var hasHostChar = false
+        for (i in schemeLen until url.length) {
+            val c = url[i]
+            if (c.isWhitespace()) return false
+            if (!hasHostChar) {
+                if (c == '/' || c == '?' || c == '#') return false
+                hasHostChar = true
+            }
+        }
+        return hasHostChar
     }
 
     internal sealed interface AuthParseResult {

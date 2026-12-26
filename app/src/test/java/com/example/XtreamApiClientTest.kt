@@ -177,4 +177,72 @@ class XtreamApiClientTest {
         assertEquals(M3uParser.DEFAULT_GROUP, channels[1].groupTitle)
         assertNull(channels[1].logoUrl)
     }
+
+    @Test
+    fun `parseLiveStreams handles nulls archive metadata invalid logos and special ids`() {
+        val baseUrl = "https://panel.example.com".toHttpUrl()
+        val creds = XtreamCredentials(
+            serverUrl = "https://panel.example.com",
+            username = "u1",
+            password = "p1",
+        )
+        val body = """
+            [
+              {
+                "stream_id": 100,
+                "name": null,
+                "stream_icon": "https://",
+                "category_id": "10",
+                "epg_channel_id": "epg.100",
+                "tv_archive": 1,
+                "tv_archive_duration": "7",
+                "extra_nested": {"a": [1, 2, 3]}
+              },
+              {
+                "stream_id": "a b",
+                "name": "Special",
+                "stream_icon": "https:///missing-host.png",
+                "category_id": "10",
+                "tv_archive": 0,
+                "tv_archive_duration": 5
+              },
+              {
+                "stream_id": 102,
+                "name": "Whitespace Logo",
+                "stream_icon": "http://bad host/logo.png",
+                "category_id": "10"
+              },
+              {
+                "stream_id": null,
+                "name": "Skip Me"
+              }
+            ]
+        """.trimIndent()
+
+        val channels = client.parseLiveStreams(
+            body = body,
+            baseUrl = baseUrl,
+            credentials = creds,
+            categoryNames = mapOf("10" to "Sports"),
+            extension = "ts",
+        )
+
+        assertEquals(3, channels.size)
+        assertEquals("xtream_100", channels[0].id)
+        assertEquals("Channel 1", channels[0].name)
+        assertEquals(1, channels[0].fallbackIndex)
+        assertNull(channels[0].logoUrl)
+        assertEquals("epg.100", channels[0].tvgId)
+        assertEquals(7, channels[0].tvArchiveDurationDays)
+        assertEquals(StreamType.MPEG_TS, channels[0].streamType)
+        assertEquals("https://panel.example.com/live/u1/p1/100.ts", channels[0].streamUrl)
+
+        assertEquals("xtream_a b", channels[1].id)
+        assertNull(channels[1].logoUrl)
+        assertEquals(0, channels[1].tvArchiveDurationDays)
+        assertTrue(channels[1].streamUrl.contains("/live/u1/p1/a%20b.ts"))
+
+        assertNull(channels[2].logoUrl)
+        assertTrue(client.parseLiveStreams("not json", baseUrl, creds, emptyMap(), "m3u8").isEmpty())
+    }
 }

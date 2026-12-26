@@ -200,11 +200,7 @@ class PlaylistPreferences(private val context: Context) {
     }
 
     /** Stream URLs can contain credentials, so only a SHA-256 hash is ever stored. */
-    fun favoriteKey(streamUrl: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(streamUrl.trim().toByteArray(Charsets.UTF_8))
-        return KEY_PREFIX + digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }
+    fun favoriteKey(streamUrl: String): String = sha256FavoriteKey(streamUrl)
 
     data class RawPlaylistPrefsSnapshot(
         val encryptedLastPlaylistUrl: String?,
@@ -215,7 +211,26 @@ class PlaylistPreferences(private val context: Context) {
         val channelMergeMode: String?,
     )
 
-    private companion object {
+    internal companion object {
         const val KEY_PREFIX = "sha256:"
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
+        private val SHA256_DIGEST: ThreadLocal<MessageDigest> = ThreadLocal.withInitial {
+            MessageDigest.getInstance("SHA-256")
+        }
+
+        fun sha256FavoriteKey(streamUrl: String): String {
+            val digest = SHA256_DIGEST.get() ?: MessageDigest.getInstance("SHA-256")
+            digest.reset()
+            val bytes = digest.digest(streamUrl.trim().toByteArray(Charsets.UTF_8))
+            val out = CharArray(KEY_PREFIX.length + bytes.size * 2)
+            KEY_PREFIX.toCharArray(out, 0)
+            var outIdx = KEY_PREFIX.length
+            for (b in bytes) {
+                val v = b.toInt() and 0xFF
+                out[outIdx++] = HEX_CHARS[v ushr 4]
+                out[outIdx++] = HEX_CHARS[v and 0x0F]
+            }
+            return String(out)
+        }
     }
 }
