@@ -21,6 +21,8 @@ class PlaylistLayoutStore(
 ) {
     constructor(context: Context) : this(File(context.filesDir, DIR_NAME))
 
+    private val fileLock = Any()
+
     fun computePlaylistKey(sourceMode: LoginSourceMode, playlistUrl: String): String {
         val normalized = "${sourceMode.storageValue}:${playlistUrl.trim()}"
         val digest = MessageDigest.getInstance("SHA-256")
@@ -28,7 +30,7 @@ class PlaylistLayoutStore(
         return digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    fun load(playlistKey: String): PlaylistLayout {
+    fun load(playlistKey: String): PlaylistLayout = synchronized(fileLock) {
         val file = layoutFileFor(playlistKey) ?: return PlaylistLayout()
         if (!file.exists()) return PlaylistLayout()
         return try {
@@ -95,10 +97,10 @@ class PlaylistLayoutStore(
         }
     }
 
-    fun save(playlistKey: String, layout: PlaylistLayout): Boolean {
+    fun save(playlistKey: String, layout: PlaylistLayout): Boolean = synchronized(fileLock) {
         val file = layoutFileFor(playlistKey) ?: return false
         if (!layout.isCustomized) {
-            return clear(playlistKey)
+            return clearLocked(file)
         }
         val tempFile = File(baseDir, "${file.name}.tmp")
         return try {
@@ -147,23 +149,39 @@ class PlaylistLayoutStore(
                 put(KEY_REMOVE_PREFIXES, layout.removeNamePrefixes)
             }
             tempFile.writeText(json.toString(), Charsets.UTF_8)
-            if (file.exists()) file.delete()
-            tempFile.renameTo(file)
+            replaceFileSafely(tempFile, file)
         } catch (_: Exception) {
             runCatching { tempFile.delete() }
             false
         }
     }
 
-    fun clear(playlistKey: String): Boolean {
+    fun clear(playlistKey: String): Boolean = synchronized(fileLock) {
         val file = layoutFileFor(playlistKey) ?: return false
+        return clearLocked(file)
+    }
+
+    private fun clearLocked(file: File): Boolean {
         val tempFile = File(baseDir, "${file.name}.tmp")
         runCatching { tempFile.delete() }
         return !file.exists() || runCatching { file.delete() }.getOrDefault(false)
     }
 
+    private fun replaceFileSafely(tempFile: File, targetFile: File): Boolean {
+        if (targetFile.exists()) targetFile.delete()
+        if (tempFile.renameTo(targetFile)) return true
+        return try {
+            tempFile.copyTo(targetFile, overwrite = true)
+            runCatching { tempFile.delete() }
+            true
+        } catch (_: Exception) {
+            runCatching { tempFile.delete() }
+            false
+        }
+    }
+
     /** Lists all stored layout files keyed by validated SHA-256 playlist key. */
-    fun listAllRaw(): Map<String, String> {
+    fun listAllRaw(): Map<String, String> = synchronized(fileLock) {
         if (!baseDir.exists() || !baseDir.isDirectory) return emptyMap()
         val files = baseDir.listFiles() ?: return emptyMap()
         return buildMap {
@@ -178,7 +196,7 @@ class PlaylistLayoutStore(
     }
 
     /** Atomically writes a validated JSON layout file for [playlistKey]. */
-    fun writeRaw(playlistKey: String, jsonText: String): Boolean {
+    fun writeRaw(playlistKey: String, jsonText: String): Boolean = synchronized(fileLock) {
         val file = layoutFileFor(playlistKey) ?: return false
         // Validate JSON syntax before touching disk
         if (runCatching { JSONObject(jsonText) }.isFailure) return false
@@ -186,8 +204,7 @@ class PlaylistLayoutStore(
         return try {
             if (!baseDir.exists()) baseDir.mkdirs()
             tempFile.writeText(jsonText, Charsets.UTF_8)
-            if (file.exists()) file.delete()
-            tempFile.renameTo(file)
+            replaceFileSafely(tempFile, file)
         } catch (_: Exception) {
             runCatching { tempFile.delete() }
             false
@@ -195,10 +212,12 @@ class PlaylistLayoutStore(
     }
 
     fun clearAll() {
-        if (!baseDir.exists() || !baseDir.isDirectory) return
-        baseDir.listFiles()?.forEach { file ->
-            if (file.isFile && (file.name.endsWith(".json") || file.name.endsWith(".tmp"))) {
-                runCatching { file.delete() }
+        synchronized(fileLock) {
+            if (!baseDir.exists() || !baseDir.isDirectory) return
+            baseDir.listFiles()?.forEach { file ->
+                if (file.isFile && (file.name.endsWith(".json") || file.name.endsWith(".tmp"))) {
+                    runCatching { file.delete() }
+                }
             }
         }
     }

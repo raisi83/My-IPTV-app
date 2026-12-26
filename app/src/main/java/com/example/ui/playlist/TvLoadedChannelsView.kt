@@ -603,6 +603,16 @@ internal fun TvLoadedChannelsView(
                                 modifier = Modifier.weight(1f),
                             )
                         } else {
+                            val visibleChannelKeys = remember(visibleChannels) {
+                                val seen = HashMap<String, Int>(visibleChannels.size)
+                                ArrayList<String>(visibleChannels.size).apply {
+                                    for (ch in visibleChannels) {
+                                        val count = seen.getOrDefault(ch.id, 0)
+                                        seen[ch.id] = count + 1
+                                        add(if (count == 0) ch.id else "${ch.id}__dup_$count")
+                                    }
+                                }
+                            }
                             LazyColumn(
                                 state = channelListState,
                                 modifier = Modifier
@@ -614,7 +624,7 @@ internal fun TvLoadedChannelsView(
                             ) {
                                 itemsIndexed(
                                     items = visibleChannels,
-                                    key = { _, ch -> ch.id },
+                                    key = { index, ch -> visibleChannelKeys.getOrNull(index) ?: "${ch.id}__$index" },
                                 ) { index, channel ->
                                     val isTarget = channel.id == lastFocusedChannelId
                                     val isMovingChannel = (activeMoveTarget as? MoveTarget.ChannelMove)?.channelId == channel.id

@@ -86,6 +86,7 @@ data class PlaylistLayout(
         val hiddenCategoryCounts = if (needHiddenCategories) LinkedHashMap<String, Int>() else null
         val hiddenChannelItems = if (needHidden) mutableListOf<HiddenChannelItem>() else emptyList()
         val hiddenChannelItemsMutable = hiddenChannelItems as? MutableList<HiddenChannelItem>
+        val seenHiddenChannelHashes = if (needHidden) HashSet<String>(hiddenChannels.size) else null
 
         // Ensure custom user-created categories exist even when empty
         for (custom in customCategories) {
@@ -127,14 +128,16 @@ data class PlaylistLayout(
 
             if (needHidden && hash in hiddenChannels) {
                 rawGrouped.getOrPut(targetGroup) { ArrayList() }
-                hiddenChannelItemsMutable?.add(
-                    HiddenChannelItem(
-                        channelHash = hash,
-                        name = effectiveChannel.name,
-                        fallbackIndex = effectiveChannel.fallbackIndex,
-                        groupTitle = effectiveChannel.groupTitle,
+                if (seenHiddenChannelHashes?.add(hash) == true) {
+                    hiddenChannelItemsMutable?.add(
+                        HiddenChannelItem(
+                            channelHash = hash,
+                            name = effectiveChannel.name,
+                            fallbackIndex = effectiveChannel.fallbackIndex,
+                            groupTitle = effectiveChannel.groupTitle,
+                        )
                     )
-                )
+                }
                 continue
             }
 

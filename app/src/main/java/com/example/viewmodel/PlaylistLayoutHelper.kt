@@ -24,10 +24,7 @@ internal object PlaylistLayoutHelper {
             removeAt(currentIdx)
             add(targetIdx, groupTitle)
         }
-        val mergedOrder = buildList {
-            addAll(reorderedVisible)
-            layout.categoryOrder.forEach { if (it !in this) add(it) }
-        }
+        val mergedOrder = mergeUnique(reorderedVisible, layout.categoryOrder)
         return layout.copy(
             categoryOrder = mergedOrder,
             groupSortMode = GroupSortMode.DEFAULT,
@@ -44,6 +41,17 @@ internal object PlaylistLayoutHelper {
     ): PlaylistLayout {
         if (delta == 0 || visibleChannelsInGroup.size < 2) return layout
         val currentHashes = visibleChannelsInGroup.map { hashOf(it.streamUrl) }
+        return moveChannelWithHashes(layout, currentHashes, channelHash, groupTitle, delta)
+    }
+
+    fun moveChannelWithHashes(
+        layout: PlaylistLayout,
+        currentHashes: List<String>,
+        channelHash: String,
+        groupTitle: String,
+        delta: Int,
+    ): PlaylistLayout {
+        if (delta == 0 || currentHashes.size < 2) return layout
         val currentIdx = currentHashes.indexOf(channelHash)
         if (currentIdx == -1) return layout
         val targetIdx = (currentIdx + delta).coerceIn(0, currentHashes.lastIndex)
@@ -54,10 +62,7 @@ internal object PlaylistLayoutHelper {
             add(targetIdx, channelHash)
         }
         val existingSaved = layout.channelOrderByCategory[groupTitle].orEmpty()
-        val mergedHashes = buildList {
-            addAll(reorderedHashes)
-            existingSaved.forEach { if (it !in this) add(it) }
-        }
+        val mergedHashes = mergeUnique(reorderedHashes, existingSaved)
         val updatedMap = layout.channelOrderByCategory.toMutableMap().apply {
             put(groupTitle, mergedHashes)
         }
@@ -88,12 +93,35 @@ internal object PlaylistLayoutHelper {
         groupTitle: String,
         toTop: Boolean,
     ): PlaylistLayout {
+        if (visibleChannelsInGroup.size < 2) return layout
         val currentHashes = visibleChannelsInGroup.map { hashOf(it.streamUrl) }
+        return moveChannelToEdgeWithHashes(layout, currentHashes, channelHash, groupTitle, toTop)
+    }
+
+    fun moveChannelToEdgeWithHashes(
+        layout: PlaylistLayout,
+        currentHashes: List<String>,
+        channelHash: String,
+        groupTitle: String,
+        toTop: Boolean,
+    ): PlaylistLayout {
         val currentIdx = currentHashes.indexOf(channelHash)
         if (currentIdx == -1 || currentHashes.size < 2) return layout
         val targetIdx = if (toTop) 0 else currentHashes.lastIndex
         val delta = targetIdx - currentIdx
-        return moveChannel(layout, visibleChannelsInGroup, hashOf, channelHash, groupTitle, delta)
+        return moveChannelWithHashes(layout, currentHashes, channelHash, groupTitle, delta)
+    }
+
+    private fun mergeUnique(primary: List<String>, secondary: List<String>): List<String> {
+        val seen = HashSet<String>(primary.size + secondary.size)
+        val result = ArrayList<String>(primary.size + secondary.size)
+        for (item in primary) {
+            if (seen.add(item)) result.add(item)
+        }
+        for (item in secondary) {
+            if (seen.add(item)) result.add(item)
+        }
+        return result
     }
 
     fun hideCategory(layout: PlaylistLayout, groupTitle: String): PlaylistLayout {

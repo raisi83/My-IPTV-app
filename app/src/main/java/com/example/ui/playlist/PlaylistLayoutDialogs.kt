@@ -339,7 +339,7 @@ fun MoveToCategoryDialog(
     onDismiss: () -> Unit,
 ) {
     val targetCategories = remember(categories, channel.groupTitle) {
-        categories.filter { it != FAVORITES_GROUP_KEY && it != channel.groupTitle }
+        categories.filter { it != FAVORITES_GROUP_KEY && it != channel.groupTitle }.distinct()
     }
     var creatingNew by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }

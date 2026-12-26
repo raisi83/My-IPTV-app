@@ -114,4 +114,100 @@ class ChannelManagementTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun moveChannelInLargeGroupIsFastAndPreservesOrderWithoutDuplicates() {
+        val channels = (1..3_000).map { i ->
+            ch("$i", "Channel $i", "Sports", "http://example.com/ch/$i")
+        }
+        val targetHash = hashOf(channels[500].streamUrl)
+        val initialOrder = channels.map { hashOf(it.streamUrl) } + hashOf(channels[500].streamUrl)
+        val layout = PlaylistLayout(
+            channelOrderByCategory = mapOf("Sports" to initialOrder),
+        )
+
+        val startNs = System.nanoTime()
+        val updated = PlaylistLayoutHelper.moveChannel(
+            layout = layout,
+            visibleChannelsInGroup = channels,
+            hashOf = ::hashOf,
+            channelHash = targetHash,
+            groupTitle = "Sports",
+            delta = 1,
+        )
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+
+        val resultOrder = updated.channelOrderByCategory["Sports"].orEmpty()
+        assertEquals(3_000, resultOrder.size)
+        assertEquals(3_000, resultOrder.toSet().size)
+        assertEquals(targetHash, resultOrder[501])
+        assertTrue("Expected fast O(N) move but took ${elapsedMs}ms", elapsedMs < 1_000L)
+    }
+
+    @Test
+    fun moveChannelToEdgeHashesEachChannelOnlyOnce() {
+        val channels = (1..50).map { i ->
+            ch("$i", "Channel $i", "News", "http://example.com/news/$i")
+        }
+        var hashCalls = 0
+        val countingHash: (String) -> String = { url ->
+            hashCalls++
+            hashOf(url)
+        }
+        val targetHash = hashOf(channels[25].streamUrl)
+
+        val updated = PlaylistLayoutHelper.moveChannelToEdge(
+            layout = PlaylistLayout(),
+            visibleChannelsInGroup = channels,
+            hashOf = countingHash,
+            channelHash = targetHash,
+            groupTitle = "News",
+            toTop = true,
+        )
+
+        assertEquals(channels.size, hashCalls)
+        assertEquals(targetHash, updated.channelOrderByCategory["News"]?.first())
+    }
+
+    @Test
+    fun applyToDeduplicatesHiddenChannelsWithSameStreamUrl() {
+        val dup1 = ch("1", "Mirror A", "Movies", "http://example.com/same")
+        val dup2 = ch("2", "Mirror B", "Movies", "http://example.com/same")
+        val hash = hashOf(dup1.streamUrl)
+        val layout = PlaylistLayout(hiddenChannels = setOf(hash))
+
+        val applied = layout.applyTo(listOf(dup1, dup2), ::hashOf)
+
+        assertEquals(1, applied.hiddenChannels.size)
+        assertEquals(hash, applied.hiddenChannels.single().channelHash)
+    }
+
+    @Test
+    fun concurrentLayoutStoreSavesRemainValid() {
+        val dir = Files.createTempDirectory("layout_store_concurrent_test").toFile()
+        try {
+            val store = PlaylistLayoutStore(dir)
+            val key = store.computePlaylistKey(LoginSourceMode.XTREAM, "https://example.com/xtream")
+            val threads = (1..8).map { threadIdx ->
+                Thread {
+                    repeat(15) { step ->
+                        val layout = PlaylistLayout(
+                            customCategories = listOf("Group-$threadIdx-$step"),
+                            categoryRenames = mapOf("Sports" to "Sports-$threadIdx-$step"),
+                        )
+                        assertTrue(store.save(key, layout))
+                        val loaded = store.load(key)
+                        assertTrue(loaded.customCategories.isNotEmpty())
+                    }
+                }
+            }
+            threads.forEach { it.start() }
+            threads.forEach { it.join() }
+
+            val finalLoaded = store.load(key)
+            assertTrue(finalLoaded.isCustomized)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

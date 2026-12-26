@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -404,6 +405,23 @@ internal fun PhoneLoadedChannelsView(
                 modifier = Modifier.weight(1f),
             )
         } else {
+            val groupChannelKeysByTitle = remember(visibleGroups) {
+                buildMap<String, List<String>>(visibleGroups.size) {
+                    val globalSeen = HashMap<String, Int>()
+                    for (group in visibleGroups) {
+                        val isFav = group.title == FAVORITES_GROUP_KEY
+                        val prefix = if (isFav) "fav_" else "g_${group.title}_"
+                        val keys = ArrayList<String>(group.channels.size)
+                        for (ch in group.channels) {
+                            val baseKey = "$prefix${ch.id}"
+                            val count = globalSeen.getOrDefault(baseKey, 0)
+                            globalSeen[baseKey] = count + 1
+                            keys.add(if (count == 0) baseKey else "${baseKey}__dup_$count")
+                        }
+                        put(group.title, keys)
+                    }
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -448,10 +466,11 @@ internal fun PhoneLoadedChannelsView(
                                 g.title in collapsedGroups
                             !collapsed && g.channels.any { it.id == lastFocusedChannelId }
                         }?.title
-                        items(
+                        val groupChannelKeys = groupChannelKeysByTitle[group.title].orEmpty()
+                        itemsIndexed(
                             items = group.channels,
-                            key = { if (isFavGroup) "fav_${it.id}" else it.id },
-                        ) { channel ->
+                            key = { index, ch -> groupChannelKeys.getOrNull(index) ?: "${group.title}_${ch.id}_$index" },
+                        ) { _, channel ->
                             val isTarget = channel.id == lastFocusedChannelId
                             val attachFocusRequester = isTarget && group.title == firstMatchingGroupTitle
                             val isMovingChannel = !isFavGroup &&
