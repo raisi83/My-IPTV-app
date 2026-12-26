@@ -451,6 +451,8 @@ fun MpvPlayerScreen(
                     onSwitchEngine = onUseExoPlayer,
                     showPipButton = showPipButton,
                     onEnterPip = { enterPlayerPip(activity) },
+                    brightness = controller.brightness,
+                    onBrightnessChange = controller::setBrightness,
                     onDismiss = {
                         showOptionsDialog = false
                         showControls()
