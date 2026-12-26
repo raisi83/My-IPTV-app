@@ -352,4 +352,16 @@
     <string name="startup_timing_copy">Copy</string>
     <string name="startup_timing_copied">Copied</string>
     <string name="startup_timing_close">Close</string>
+
+    <string name="mpv_decoder_label">MPV video decoder</string>
+    <string name="mpv_decoder_auto">Auto</string>
+    <string name="mpv_decoder_mediacodec">Hardware</string>
+    <string name="mpv_decoder_copy">Hardware copy</string>
+    <string name="mpv_decoder_software">Software</string>
+    <string name="mpv_decoder_restart_hint">Decoder changes apply when the player is reopened. Software decoding can increase CPU and heat.</string>
+    <string name="mpv_image_profile_label">MPV image scaling</string>
+    <string name="mpv_image_balanced">Balanced</string>
+    <string name="mpv_image_sharp">Sharper</string>
+    <string name="mpv_image_high">High quality</string>
+    <string name="mpv_image_profile_hint">Higher scaling quality may use more GPU. Extra sharpening and debanding remain off.</string>
 </resources>
