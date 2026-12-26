@@ -367,6 +367,8 @@ fun VodMpvPlayerScreen(
                     controller.release()
                     onUseExoPlayer(pos)
                 },
+                brightness = controller.brightness,
+                onBrightnessChange = controller::setBrightness,
                 onNextEpisode = if (request.nextEpisode != null && onPlayNextEpisode != null) {
                     {
                         saveNow(completed = true)
