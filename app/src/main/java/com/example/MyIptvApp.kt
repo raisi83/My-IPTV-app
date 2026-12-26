@@ -88,6 +88,7 @@ fun MyIptvApp(
         mutableStateOf(enginePrefs.getBoolean("live_preview_enabled", true))
     }
     var useMpv by remember { mutableStateOf(playbackSettings.useMpv) }
+    var channelEngineRevision by remember { mutableStateOf(0) }
     var bufferMode by remember { mutableStateOf(playbackSettings.bufferMode) }
     val appearancePrefs = remember { AppearancePreferences(context) }
     var appearanceSettings by remember { mutableStateOf(appearancePrefs.load()) }
@@ -117,6 +118,15 @@ fun MyIptvApp(
     }
     fun selectMpv(value: Boolean) {
         updatePlayback(playbackSettings.copy(useMpv = value))
+    }
+    fun channelEngineKey(channel: Channel): String =
+        "channel_engine_${sha256Hex(channel.id)}"
+
+    fun selectChannelMpv(channel: Channel, value: Boolean) {
+        enginePrefs.edit()
+            .putString(channelEngineKey(channel), if (value) "mpv" else "exo")
+            .apply()
+        channelEngineRevision++
     }
     fun selectBufferMode(mode: BufferMode) {
         updatePlayback(playbackSettings.copy(bufferMode = mode))
@@ -296,15 +306,26 @@ fun MyIptvApp(
         } else {
             null
         }
-        key(bufferMode) {
-            if (useMpv) {
+        val activeChannelUseMpv = remember(
+            activeChannel.id,
+            playbackSettings.useMpv,
+            channelEngineRevision,
+        ) {
+            when (enginePrefs.getString(channelEngineKey(activeChannel), null)) {
+                "mpv" -> true
+                "exo" -> false
+                else -> playbackSettings.useMpv
+            }
+        }
+        key(bufferMode, activeChannel.id, activeChannelUseMpv) {
+            if (activeChannelUseMpv) {
                 MpvPlayerScreen(
                     channel = activeChannel,
                     canZapChannels = canZap,
                     onPreviousChannel = viewModel::playPreviousChannel,
                     onNextChannel = viewModel::playNextChannel,
                     onBack = viewModel::closePlayer,
-                    onUseExoPlayer = { selectMpv(false) },
+                    onUseExoPlayer = { selectChannelMpv(activeChannel, false) },
                     bufferMode = bufferMode,
                     decoderMode = playbackSettings.mpvDecoderMode,
                     imageProfile = playbackSettings.mpvImageProfile,
@@ -323,7 +344,7 @@ fun MyIptvApp(
                 )
             } else PlayerScreen(
                 channel = activeChannel,
-                onUseMpv = { selectMpv(true) },
+                onUseMpv = { selectChannelMpv(activeChannel, true) },
                 canZapChannels = canZap,
                 onPreviousChannel = viewModel::playPreviousChannel,
                 onNextChannel = viewModel::playNextChannel,
