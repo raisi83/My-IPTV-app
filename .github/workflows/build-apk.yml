@@ -27,11 +27,22 @@ jobs:
           keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
       - name: Build
-        run: bash gradlew assembleDebug
+        run: bash gradlew assembleTv
 
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete test-apk --yes --cleanup-tag || true
-          gh release create test-apk app/build/outputs/apk/debug/*.apk --target "$GITHUB_SHA" --title "Test APK" --notes "Latest test build"
+          gh release create test-apk app/build/outputs/apk/tv/*.apk --target "$GITHUB_SHA" --title "Test APK" --notes "Latest test build"
+
+      # Runs after publishing, so a failing test never blocks the APK.
+      - name: Run unit tests
+        run: bash gradlew testDebugUnitTest
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: app/build/reports/tests/
