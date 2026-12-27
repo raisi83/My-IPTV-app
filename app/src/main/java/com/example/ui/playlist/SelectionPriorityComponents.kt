@@ -2,6 +2,9 @@ package com.example.ui.playlist
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -9,13 +12,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.SortByAlpha
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -23,10 +34,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +47,77 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.ChannelPlayerEngine
+
+/**
+ * TV-friendly square checkbox displaying checked state and optional 1-based selection priority.
+ * Uses a minimum 48dp touch target whenever [onClick] is supplied.
+ */
+@Composable
+fun SelectionCheckbox(
+    checked: Boolean,
+    priority: Int? = null,
+    onClick: (() -> Unit)? = null,
+    invertedOnLightSurface: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val boxShape = RoundedCornerShape(5.dp)
+    val bgColor = when {
+        checked -> MaterialTheme.colorScheme.primary
+        invertedOnLightSurface -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.25f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.7f)
+    }
+    val borderColor = when {
+        checked -> MaterialTheme.colorScheme.primary
+        invertedOnLightSurface -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.75f)
+        else -> MaterialTheme.colorScheme.outline
+    }
+    val checkTint = MaterialTheme.colorScheme.onPrimary
+
+    val containerModifier = if (onClick != null) {
+        modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+    } else {
+        modifier
+    }
+
+    Box(
+        modifier = containerModifier.testTag(if (checked) "selection_checkbox_checked" else "selection_checkbox_unchecked"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(boxShape)
+                .background(bgColor)
+                .border(width = 1.75.dp, color = borderColor, shape = boxShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                if (priority != null && priority in 1..99) {
+                    Text(
+                        text = priority.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            textDirection = TextDirection.Ltr,
+                        ),
+                        color = checkTint,
+                        maxLines = 1,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = checkTint,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * Compact turquoise priority badge displaying check icon + 1-based selection order.
@@ -71,20 +155,87 @@ fun SelectionPriorityBadge(
 }
 
 /**
- * Compact action bar displayed when one or more categories/channels are checked,
- * keeping full 48dp D-pad focusable touch targets and preserving selection order.
+ * Subtle pill indicating an active per-channel or per-category playback engine override (MPV or EXO).
+ */
+@Composable
+fun EngineOverrideBadge(
+    engine: ChannelPlayerEngine?,
+    onLightBackground: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (engine == null || engine == ChannelPlayerEngine.DEFAULT) return
+    val label = stringResource(
+        if (engine == ChannelPlayerEngine.MPV) R.string.engine_badge_mpv else R.string.engine_badge_exo
+    )
+    val bgColor = if (onLightBackground) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    } else if (engine == ChannelPlayerEngine.MPV) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f)
+    }
+    val fgColor = if (onLightBackground) {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    } else if (engine == ChannelPlayerEngine.MPV) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.secondary
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(bgColor)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .testTag("engine_badge_${engine.storageValue}"),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                textDirection = TextDirection.Ltr,
+            ),
+            color = fgColor,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Dark Navy & Turquoise management action bar shown ONLY when management mode is active
+ * or one or more categories/channels are selected. All buttons preserve 48dp touch targets
+ * and D-pad focus rings.
  */
 @Composable
 fun SelectionPriorityActionBar(
     selectedCount: Int,
+    selectedCategoryCount: Int = 0,
+    selectedChannelCount: Int = 0,
+    isManagementMode: Boolean = false,
+    onSelectAll: () -> Unit = {},
+    onInvertSelection: () -> Unit = {},
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onMoveToTop: () -> Unit,
     onMoveToCategory: () -> Unit,
+    onChangeEngine: () -> Unit = {},
+    onToggleFavorites: () -> Unit = {},
     onHideSelected: () -> Unit,
+    onDeleteSelected: () -> Unit = {},
+    onOpenSort: () -> Unit = {},
     onClearSelection: () -> Unit,
+    onExitManagement: () -> Unit = onClearSelection,
     modifier: Modifier = Modifier,
 ) {
+    val hasSelection = selectedCount > 0
+    val countText = when {
+        selectedCategoryCount > 0 && selectedChannelCount > 0 ->
+            stringResource(R.string.management_counts_format, selectedCategoryCount, selectedChannelCount)
+        hasSelection ->
+            stringResource(R.string.selection_priority_count_format, selectedCount)
+        else ->
+            stringResource(R.string.management_none_selected)
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -96,7 +247,8 @@ fun SelectionPriorityActionBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -107,7 +259,7 @@ fun SelectionPriorityActionBar(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.selection_priority_count_format, selectedCount),
+                    text = countText,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         textDirection = TextDirection.Content,
@@ -118,96 +270,125 @@ fun SelectionPriorityActionBar(
                 )
             }
 
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = onMoveUp,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .dpadIconFocusRing()
-                        .testTag("selection_move_up"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowUpward,
-                        contentDescription = stringResource(R.string.selection_move_up_cd),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onMoveDown,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .dpadIconFocusRing()
-                        .testTag("selection_move_down"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDownward,
-                        contentDescription = stringResource(R.string.selection_move_down_cd),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onMoveToTop,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .dpadIconFocusRing()
-                        .testTag("selection_move_top"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VerticalAlignTop,
-                        contentDescription = stringResource(R.string.selection_move_top_cd),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onMoveToCategory,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .dpadIconFocusRing()
-                        .testTag("selection_move_to_category"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DriveFileMove,
-                        contentDescription = stringResource(R.string.selection_move_selected_action),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onHideSelected,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .dpadIconFocusRing()
-                        .testTag("selection_hide_selected"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VisibilityOff,
-                        contentDescription = stringResource(R.string.selection_hide_selected_action),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
+            ActionBarIconButton(
+                icon = Icons.Rounded.SelectAll,
+                contentDescription = stringResource(R.string.management_select_all_cd),
+                tint = MaterialTheme.colorScheme.primary,
+                onClick = onSelectAll,
+                testTag = "selection_select_all",
+            )
+            ActionBarIconButton(
+                icon = Icons.Rounded.Flip,
+                contentDescription = stringResource(R.string.management_invert_selection_cd),
+                tint = MaterialTheme.colorScheme.onSurface,
+                onClick = onInvertSelection,
+                testTag = "selection_invert",
+            )
+            if (hasSelection) {
+                ActionBarIconButton(
+                    icon = Icons.Rounded.Deselect,
+                    contentDescription = stringResource(R.string.selection_clear_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     onClick = onClearSelection,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .dpadIconFocusRing()
-                        .testTag("selection_clear"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.selection_clear_cd),
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                    testTag = "selection_clear",
+                )
+                ActionBarIconButton(
+                    icon = Icons.Rounded.ArrowUpward,
+                    contentDescription = stringResource(R.string.selection_move_up_cd),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = onMoveUp,
+                    testTag = "selection_move_up",
+                )
+                ActionBarIconButton(
+                    icon = Icons.Rounded.ArrowDownward,
+                    contentDescription = stringResource(R.string.selection_move_down_cd),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = onMoveDown,
+                    testTag = "selection_move_down",
+                )
+                ActionBarIconButton(
+                    icon = Icons.Rounded.VerticalAlignTop,
+                    contentDescription = stringResource(R.string.selection_move_top_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = onMoveToTop,
+                    testTag = "selection_move_top",
+                )
+                ActionBarIconButton(
+                    icon = Icons.Rounded.DriveFileMove,
+                    contentDescription = stringResource(R.string.selection_move_selected_action),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = onMoveToCategory,
+                    testTag = "selection_move_to_category",
+                )
+                ActionBarIconButton(
+                    icon = Icons.Rounded.PlayCircleOutline,
+                    contentDescription = stringResource(R.string.management_engine_selected_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = onChangeEngine,
+                    testTag = "selection_change_engine",
+                )
+                ActionBarIconButton(
+                    icon = Icons.Rounded.StarOutline,
+                    contentDescription = stringResource(R.string.management_favorite_selected_cd),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    onClick = onToggleFavorites,
+                    testTag = "selection_toggle_favorite",
+                )
+                ActionBarIconButton(
+                    icon = Icons.Rounded.VisibilityOff,
+                    contentDescription = stringResource(R.string.selection_hide_selected_action),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = onHideSelected,
+                    testTag = "selection_hide_selected",
+                )
+                ActionBarIconButton(
+                    icon = Icons.Rounded.DeleteForever,
+                    contentDescription = stringResource(R.string.management_delete_selected_cd),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = onDeleteSelected,
+                    testTag = "selection_delete_permanent",
+                )
+            }
+            ActionBarIconButton(
+                icon = Icons.Rounded.SortByAlpha,
+                contentDescription = stringResource(R.string.management_sort_selected_cd),
+                tint = MaterialTheme.colorScheme.onSurface,
+                onClick = onOpenSort,
+                testTag = "selection_sort",
+            )
+            if (isManagementMode || hasSelection) {
+                ActionBarIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.management_mode_exit_cd),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = onExitManagement,
+                    testTag = "selection_exit_management",
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun ActionBarIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .dpadIconFocusRing()
+            .testTag(testTag),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

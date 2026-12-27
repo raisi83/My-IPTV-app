@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ChannelGroup
+import com.example.model.ChannelPlayerEngine
 import com.example.model.FAVORITES_GROUP_KEY
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -459,6 +460,10 @@ fun GroupHeaderRow(
     onConfirmMove: (() -> Unit)? = null,
     onCancelMove: (() -> Unit)? = null,
     selectionPriority: Int? = null,
+    showCheckbox: Boolean = false,
+    isChecked: Boolean = false,
+    onCheckboxToggle: (() -> Unit)? = null,
+    engineOverride: ChannelPlayerEngine? = null,
 ) {
     val rotation by animateFloatAsState(
         targetValue = if (isCollapsed) -90f else 0f,
@@ -586,6 +591,13 @@ fun GroupHeaderRow(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
+            } else if (showCheckbox && title != FAVORITES_GROUP_KEY) {
+                SelectionCheckbox(
+                    checked = isChecked,
+                    priority = selectionPriority,
+                    onClick = onCheckboxToggle,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
             } else {
                 Box(
                     modifier = Modifier
@@ -620,7 +632,13 @@ fun GroupHeaderRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (selectionPriority != null && !isMoving) {
+            if (!isMoving && engineOverride != null && engineOverride != ChannelPlayerEngine.DEFAULT) {
+                EngineOverrideBadge(
+                    engine = engineOverride,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
+            }
+            if (selectionPriority != null && !isMoving && !showCheckbox) {
                 SelectionPriorityBadge(
                     priority = selectionPriority,
                     modifier = Modifier.padding(end = 6.dp),

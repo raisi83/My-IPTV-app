@@ -3,6 +3,7 @@ package com.example.viewmodel
 import com.example.model.Channel
 import com.example.model.ChannelGroup
 import com.example.model.ChannelMergeMode
+import com.example.model.ChannelPlayerEngine
 import com.example.model.ChannelSortMode
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.GroupSortMode
@@ -10,9 +11,11 @@ import com.example.model.HiddenCategoryItem
 import com.example.model.HiddenChannelItem
 import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
+import com.example.model.MovePlacement
 import com.example.model.MoveTarget
 import com.example.model.PlaylistLayout
 import com.example.model.PlaylistUiState
+import com.example.model.SelectionEntry
 import com.example.model.SelectionPriorityResolver
 import com.example.model.SelectionPriorityState
 import com.example.parser.ChannelMerger
@@ -49,6 +52,10 @@ data class AppliedPlaylistLayout(
     val selectedChannelPriorities: Map<String, Int> = emptyMap(),
     val selectedCategoryPriorities: Map<String, Int> = emptyMap(),
     val selectedItemCount: Int = 0,
+    val selectedChannelCount: Int = 0,
+    val selectedCategoryCount: Int = 0,
+    val channelPlayerEngineById: Map<String, ChannelPlayerEngine> = emptyMap(),
+    val categoryPlayerEngines: Map<String, ChannelPlayerEngine> = emptyMap(),
 )
 
 /**
@@ -134,10 +141,14 @@ class ChannelLayoutController(
             Triple(layoutApplied, groups, merged)
         }
         val restoredSelection = SelectionPriorityState(loadedLayout.selectionOrderEntries)
-        val restoredChannelPriorities = withContext(Dispatchers.Default) {
-            restoredSelection.toChannelPriorityMap(mergedGroups, cachedHasher)
+        val (restoredChannelPriorities, restoredEngineById) = withContext(Dispatchers.Default) {
+            val priorities = restoredSelection.toChannelPriorityMap(mergedGroups, cachedHasher)
+            val engines = computeChannelPlayerEngineById(loadedLayout, mergedGroups, cachedHasher)
+            priorities to engines
         }
         val restoredCategoryPriorities = restoredSelection.toCategoryPriorityMap()
+        val restoredChannelCount = restoredSelection.selectedChannelsInOrder.size
+        val restoredCategoryCount = restoredSelection.selectedCategoriesInOrder.size
         synchronized(stateLock) {
             applyJob?.cancel()
             applyJob = null
@@ -166,6 +177,10 @@ class ChannelLayoutController(
             selectedChannelPriorities = restoredChannelPriorities,
             selectedCategoryPriorities = restoredCategoryPriorities,
             selectedItemCount = restoredSelection.entries.size,
+            selectedChannelCount = restoredChannelCount,
+            selectedCategoryCount = restoredCategoryCount,
+            channelPlayerEngineById = restoredEngineById,
+            categoryPlayerEngines = loadedLayout.categoryPlayerEngines,
         )
     }
 
@@ -516,16 +531,19 @@ class ChannelLayoutController(
         }
     }
 
-    fun moveChannelToCategory(channel: Channel, targetGroup: String) {
+    fun moveChannelToCategory(
+        channel: Channel,
+        targetGroup: String,
+        placement: MovePlacement = MovePlacement.Bottom,
+    ) {
         updateState {
             it.copy(
                 channelMenuTarget = null,
                 moveToCategoryTarget = null,
             )
         }
-        if (targetGroup == FAVORITES_GROUP_KEY || targetGroup.isBlank() || targetGroup == channel.groupTitle) {
-            return
-        }
+        if (targetGroup == FAVORITES_GROUP_KEY || targetGroup.isBlank()) return
+        if (targetGroup == channel.groupTitle && placement == MovePlacement.Bottom) return
         scope.launch(Dispatchers.Default) {
             val layoutToSave = mutationMutex.withLock {
                 val (generation, cache, layoutBefore) = synchronized(stateLock) {
@@ -544,6 +562,7 @@ class ChannelLayoutController(
                     fromGroup = channel.groupTitle,
                     toGroup = targetGroup,
                     currentTargetHashes = currentTargetHashes,
+                    placement = placement,
                 )
                 synchronized(stateLock) {
                     if (playlistGeneration != generation) return@launch
@@ -577,7 +596,11 @@ class ChannelLayoutController(
         }
     }
 
-    fun createCategoryAndMoveChannel(channel: Channel, rawName: String) {
+    fun createCategoryAndMoveChannel(
+        channel: Channel,
+        rawName: String,
+        placement: MovePlacement = MovePlacement.Bottom,
+    ) {
         updateState {
             it.copy(
                 channelMenuTarget = null,
@@ -610,6 +633,7 @@ class ChannelLayoutController(
                     fromGroup = channel.groupTitle,
                     toGroup = trimmed,
                     currentTargetHashes = targetHashes,
+                    placement = placement,
                 )
                 synchronized(stateLock) {
                     if (playlistGeneration != generation) return@launch
@@ -740,21 +764,134 @@ class ChannelLayoutController(
         updateState { it.copy(hasSelectedChannelsInCurrentGroup = hasExplicit) }
     }
 
-    fun toggleChannelSelection(channel: Channel) {
+    fun toggleManagementMode() {
+        if (readState().isManagementMode) exitManagementMode() else enterManagementMode()
+    }
+
+    fun enterManagementMode() {
+        updateState {
+            it.copy(
+                isManagementMode = true,
+                channelMenuTarget = null,
+                categoryMenuTarget = null,
+            )
+        }
+    }
+
+    fun exitManagementMode() {
+        updateState {
+            it.copy(
+                isManagementMode = false,
+                isBatchMoveToCategoryOpen = false,
+                showBatchEngineDialog = false,
+                showConfirmDeleteDialog = false,
+                showBatchSortDialog = false,
+            )
+        }
+        clearSelection()
+    }
+
+    fun selectAllForCurrentScope() {
+        val state = readState()
+        val realGroup = state.selectedGroup?.takeIf { it != FAVORITES_GROUP_KEY }
+        if (realGroup != null) {
+            selectAllChannelsInCurrentGroup()
+        } else {
+            selectAllCategories()
+        }
+    }
+
+    fun invertSelectionForCurrentScope() {
+        val state = readState()
+        val realGroup = state.selectedGroup?.takeIf { it != FAVORITES_GROUP_KEY }
+        if (realGroup != null) {
+            invertChannelSelectionInCurrentGroup()
+        } else {
+            invertCategorySelection()
+        }
+    }
+
+    fun selectAllCategories() {
+        val visibleCats = readState().visibleCategories.filter { it != FAVORITES_GROUP_KEY && it.isNotBlank() }
+        if (visibleCats.isEmpty()) return
+        applySelectionMutation { selBefore, _, _ ->
+            val existing = selBefore.selectedCategoriesInOrder.toHashSet()
+            val added = visibleCats.filter { it !in existing }.map { SelectionEntry.CategoryItem(it) }
+            SelectionPriorityState(selBefore.entries + added)
+        }
+    }
+
+    fun invertCategorySelection() {
+        val visibleCats = readState().visibleCategories.filter { it != FAVORITES_GROUP_KEY && it.isNotBlank() }
+        if (visibleCats.isEmpty()) return
+        val visibleSet = visibleCats.toHashSet()
+        applySelectionMutation { selBefore, _, _ ->
+            val checkedCats = selBefore.selectedCategoriesInOrder.toHashSet()
+            val kept = selBefore.entries.filterNot { entry ->
+                entry is SelectionEntry.CategoryItem && entry.groupTitle in visibleSet && entry.groupTitle in checkedCats
+            }
+            val added = visibleCats.filter { it !in checkedCats }.map { SelectionEntry.CategoryItem(it) }
+            SelectionPriorityState(kept + added)
+        }
+    }
+
+    fun selectAllChannelsInCurrentGroup() {
+        val state = readState()
+        val realGroup = state.selectedGroup?.takeIf { it != FAVORITES_GROUP_KEY } ?: return
+        val group = (state.playlistState as? PlaylistUiState.Loaded)?.groups
+            ?.firstOrNull { it.title == realGroup } ?: return
+        if (group.channels.isEmpty()) return
+        applySelectionMutation { selBefore, _, cache ->
+            val existingHashes = selBefore.selectedChannelsInOrder.map { it.channelHash }.toHashSet()
+            val added = ArrayList<SelectionEntry>(group.channels.size)
+            for (channel in group.channels) {
+                val hash = cachedHashOf(cache, channel.streamUrl)
+                if (existingHashes.add(hash)) {
+                    added.add(SelectionEntry.ChannelItem(channelHash = hash, channelId = channel.id, groupTitle = realGroup))
+                }
+            }
+            SelectionPriorityState(selBefore.entries + added)
+        }
+    }
+
+    fun invertChannelSelectionInCurrentGroup() {
+        val state = readState()
+        val realGroup = state.selectedGroup?.takeIf { it != FAVORITES_GROUP_KEY } ?: return
+        val group = (state.playlistState as? PlaylistUiState.Loaded)?.groups
+            ?.firstOrNull { it.title == realGroup } ?: return
+        if (group.channels.isEmpty()) return
+        applySelectionMutation { selBefore, _, cache ->
+            val groupHashes = group.channels.associate { cachedHashOf(cache, it.streamUrl) to it }
+            val checkedHashes = selBefore.selectedChannelsInOrder
+                .filter { it.channelHash in groupHashes }
+                .map { it.channelHash }
+                .toHashSet()
+            val kept = selBefore.entries.filterNot { entry ->
+                entry is SelectionEntry.ChannelItem && entry.channelHash in checkedHashes
+            }
+            val added = ArrayList<SelectionEntry>()
+            for (channel in group.channels) {
+                val hash = cachedHashOf(cache, channel.streamUrl)
+                if (hash !in checkedHashes) {
+                    added.add(SelectionEntry.ChannelItem(channelHash = hash, channelId = channel.id, groupTitle = realGroup))
+                }
+            }
+            SelectionPriorityState(kept + added)
+        }
+    }
+
+    private fun applySelectionMutation(
+        transform: (SelectionPriorityState, List<ChannelGroup>, ConcurrentHashMap<String, String>) -> SelectionPriorityState,
+    ) {
         updateState { it.copy(channelMenuTarget = null, categoryMenuTarget = null) }
         scope.launch(Dispatchers.Default) {
             val (nextSelection, layoutToSave, chPriorities, catPriorities) = mutationMutex.withLock {
                 val (generation, layoutBefore, cache, selBefore) = synchronized(stateLock) {
                     SelectionMutationSnapshot(playlistGeneration, currentLayout, hashCache, selectionState)
                 }
-                val hash = cachedHashOf(cache, channel.streamUrl)
-                val nextSel = selBefore.toggleChannel(
-                    channelHash = hash,
-                    channelId = channel.id,
-                    groupTitle = channel.groupTitle,
-                )
-                val nextLayout = PlaylistLayoutHelper.setSelectionOrderEntries(layoutBefore, nextSel.entries)
                 val groups = (readState().playlistState as? PlaylistUiState.Loaded)?.groups.orEmpty()
+                val nextSel = transform(selBefore, groups, cache)
+                val nextLayout = PlaylistLayoutHelper.setSelectionOrderEntries(layoutBefore, nextSel.entries)
                 val chMap = nextSel.toChannelPriorityMap(groups) { url -> cachedHashOf(cache, url) }
                 val catMap = nextSel.toCategoryPriorityMap()
                 synchronized(stateLock) {
@@ -770,6 +907,8 @@ class ChannelLayoutController(
                     selectedChannelPriorities = chPriorities,
                     selectedCategoryPriorities = catPriorities,
                     selectedItemCount = nextSelection.entries.size,
+                    selectedChannelCount = nextSelection.selectedChannelsInOrder.size,
+                    selectedCategoryCount = nextSelection.selectedCategoriesInOrder.size,
                     hasSelectedChannelsInCurrentGroup = SelectionPriorityResolver.hasExplicitChannelSelectionInGroup(
                         nextSelection,
                         state.selectedGroup,
@@ -780,39 +919,21 @@ class ChannelLayoutController(
         }
     }
 
+    fun toggleChannelSelection(channel: Channel) {
+        applySelectionMutation { selBefore, _, cache ->
+            val hash = cachedHashOf(cache, channel.streamUrl)
+            selBefore.toggleChannel(
+                channelHash = hash,
+                channelId = channel.id,
+                groupTitle = channel.groupTitle,
+            )
+        }
+    }
+
     fun toggleCategorySelection(groupTitle: String) {
         if (groupTitle == FAVORITES_GROUP_KEY || groupTitle.isBlank()) return
-        updateState { it.copy(channelMenuTarget = null, categoryMenuTarget = null) }
-        scope.launch(Dispatchers.Default) {
-            val (nextSelection, layoutToSave, chPriorities, catPriorities) = mutationMutex.withLock {
-                val (generation, layoutBefore, cache, selBefore) = synchronized(stateLock) {
-                    SelectionMutationSnapshot(playlistGeneration, currentLayout, hashCache, selectionState)
-                }
-                val nextSel = selBefore.toggleCategory(groupTitle)
-                val nextLayout = PlaylistLayoutHelper.setSelectionOrderEntries(layoutBefore, nextSel.entries)
-                val groups = (readState().playlistState as? PlaylistUiState.Loaded)?.groups.orEmpty()
-                val chMap = nextSel.toChannelPriorityMap(groups) { url -> cachedHashOf(cache, url) }
-                val catMap = nextSel.toCategoryPriorityMap()
-                synchronized(stateLock) {
-                    if (playlistGeneration != generation) return@launch
-                    selectionState = nextSel
-                    currentLayout = nextLayout
-                    layoutRevision++
-                }
-                SelectionPublishResult(nextSel, nextLayout, chMap, catMap)
-            }
-            updateState { state ->
-                state.copy(
-                    selectedChannelPriorities = chPriorities,
-                    selectedCategoryPriorities = catPriorities,
-                    selectedItemCount = nextSelection.entries.size,
-                    hasSelectedChannelsInCurrentGroup = SelectionPriorityResolver.hasExplicitChannelSelectionInGroup(
-                        nextSelection,
-                        state.selectedGroup,
-                    ),
-                )
-            }
-            persistLayout(layoutToSave)
+        applySelectionMutation { selBefore, _, _ ->
+            selBefore.toggleCategory(groupTitle)
         }
     }
 
@@ -820,9 +941,14 @@ class ChannelLayoutController(
         updateState {
             it.copy(
                 isBatchMoveToCategoryOpen = false,
+                showBatchEngineDialog = false,
+                showConfirmDeleteDialog = false,
+                pendingDeleteCount = 0,
                 selectedChannelPriorities = emptyMap(),
                 selectedCategoryPriorities = emptyMap(),
                 selectedItemCount = 0,
+                selectedChannelCount = 0,
+                selectedCategoryCount = 0,
                 hasSelectedChannelsInCurrentGroup = false,
             )
         }
@@ -868,7 +994,10 @@ class ChannelLayoutController(
         updateState { it.copy(isBatchMoveToCategoryOpen = false) }
     }
 
-    fun moveSelectedToCategory(targetGroup: String, placeAtTop: Boolean = false) {
+    fun moveSelectedToCategory(
+        targetGroup: String,
+        placement: MovePlacement = MovePlacement.Bottom,
+    ) {
         updateState { it.copy(isBatchMoveToCategoryOpen = false) }
         val trimmed = targetGroup.trim()
         if (trimmed == FAVORITES_GROUP_KEY || trimmed.isBlank()) return
@@ -896,7 +1025,7 @@ class ChannelLayoutController(
                     selectedChannels = resolved,
                     toGroup = trimmed,
                     currentTargetHashes = currentTargetHashes,
-                    placeAtTop = placeAtTop,
+                    placement = placement,
                 )
                 val finalLayout = PlaylistLayoutHelper.setSelectionOrderEntries(movedLayout, emptyList())
                 synchronized(stateLock) {
@@ -912,6 +1041,8 @@ class ChannelLayoutController(
                     selectedChannelPriorities = emptyMap(),
                     selectedCategoryPriorities = emptyMap(),
                     selectedItemCount = 0,
+                    selectedChannelCount = 0,
+                    selectedCategoryCount = 0,
                     hasSelectedChannelsInCurrentGroup = false,
                 )
             }
@@ -922,7 +1053,13 @@ class ChannelLayoutController(
         }
     }
 
-    fun createCategoryAndMoveSelected(rawName: String, placeAtTop: Boolean = false) {
+    fun moveSelectedToCategory(targetGroup: String, placeAtTop: Boolean) =
+        moveSelectedToCategory(targetGroup, if (placeAtTop) MovePlacement.Top else MovePlacement.Bottom)
+
+    fun createCategoryAndMoveSelected(
+        rawName: String,
+        placement: MovePlacement = MovePlacement.Bottom,
+    ) {
         updateState { it.copy(isBatchMoveToCategoryOpen = false) }
         val trimmed = rawName.trim()
         if (trimmed.isEmpty() || trimmed == FAVORITES_GROUP_KEY) return
@@ -955,7 +1092,7 @@ class ChannelLayoutController(
                     selectedChannels = resolved,
                     toGroup = trimmed,
                     currentTargetHashes = targetHashes,
-                    placeAtTop = placeAtTop,
+                    placement = placement,
                 )
                 val finalLayout = PlaylistLayoutHelper.setSelectionOrderEntries(movedLayout, emptyList())
                 synchronized(stateLock) {
@@ -971,6 +1108,8 @@ class ChannelLayoutController(
                     selectedChannelPriorities = emptyMap(),
                     selectedCategoryPriorities = emptyMap(),
                     selectedItemCount = 0,
+                    selectedChannelCount = 0,
+                    selectedCategoryCount = 0,
                     hasSelectedChannelsInCurrentGroup = false,
                 )
             }
@@ -980,6 +1119,9 @@ class ChannelLayoutController(
             }
         }
     }
+
+    fun createCategoryAndMoveSelected(rawName: String, placeAtTop: Boolean) =
+        createCategoryAndMoveSelected(rawName, if (placeAtTop) MovePlacement.Top else MovePlacement.Bottom)
 
     fun moveSelectedItems(delta: Int) {
         if (delta == 0) return
@@ -1138,6 +1280,8 @@ class ChannelLayoutController(
                     selectedChannelPriorities = emptyMap(),
                     selectedCategoryPriorities = emptyMap(),
                     selectedItemCount = 0,
+                    selectedChannelCount = 0,
+                    selectedCategoryCount = 0,
                     hasSelectedChannelsInCurrentGroup = false,
                 )
             }
@@ -1145,6 +1289,337 @@ class ChannelLayoutController(
                 persistLayout(layoutToSave)
                 scheduleApplyCurrentLayout()
             }
+        }
+    }
+
+    fun resolveUseMpv(channel: Channel, globalUseMpv: Boolean): Boolean {
+        val (layout, cache) = synchronized(stateLock) { currentLayout to hashCache }
+        if (layout.channelPlayerEngines.isEmpty() && layout.categoryPlayerEngines.isEmpty()) {
+            return globalUseMpv
+        }
+        val hash = cachedHashOf(cache, channel.streamUrl)
+        return layout.resolvePlayerEngine(hash, channel.groupTitle).resolveUseMpv(globalUseMpv)
+    }
+
+    fun channelHashFor(streamUrl: String): String {
+        val cache = synchronized(stateLock) { hashCache }
+        return cachedHashOf(cache, streamUrl)
+    }
+
+    fun openBatchEngineDialog() {
+        if (!synchronized(stateLock) { selectionState.hasSelection }) return
+        updateState {
+            it.copy(
+                channelMenuTarget = null,
+                categoryMenuTarget = null,
+                engineDialogTargetChannel = null,
+                engineDialogTargetCategory = null,
+                showBatchEngineDialog = true,
+            )
+        }
+    }
+
+    fun openChannelEngineDialog(channel: Channel) {
+        updateState {
+            it.copy(
+                channelMenuTarget = null,
+                categoryMenuTarget = null,
+                showBatchEngineDialog = false,
+                engineDialogTargetCategory = null,
+                engineDialogTargetChannel = channel,
+            )
+        }
+    }
+
+    fun openCategoryEngineDialog(groupTitle: String) {
+        if (groupTitle == FAVORITES_GROUP_KEY || groupTitle.isBlank()) return
+        updateState {
+            it.copy(
+                channelMenuTarget = null,
+                categoryMenuTarget = null,
+                showBatchEngineDialog = false,
+                engineDialogTargetChannel = null,
+                engineDialogTargetCategory = groupTitle,
+            )
+        }
+    }
+
+    fun dismissEngineDialogs() {
+        updateState {
+            it.copy(
+                showBatchEngineDialog = false,
+                engineDialogTargetChannel = null,
+                engineDialogTargetCategory = null,
+            )
+        }
+    }
+
+    fun applyEngineToChannel(channel: Channel, engine: ChannelPlayerEngine) {
+        dismissEngineDialogs()
+        scope.launch(Dispatchers.Default) {
+            val (layoutToSave, engineById) = mutationMutex.withLock {
+                val (generation, layoutBefore, cache) = synchronized(stateLock) {
+                    Triple(playlistGeneration, currentLayout, hashCache)
+                }
+                val hash = cachedHashOf(cache, channel.streamUrl)
+                val nextLayout = PlaylistLayoutHelper.setChannelPlayerEngine(layoutBefore, hash, engine)
+                val groups = (readState().playlistState as? PlaylistUiState.Loaded)?.groups.orEmpty()
+                val map = computeChannelPlayerEngineById(nextLayout, groups) { url -> cachedHashOf(cache, url) }
+                synchronized(stateLock) {
+                    if (playlistGeneration != generation) return@launch
+                    currentLayout = nextLayout
+                    layoutRevision++
+                }
+                nextLayout to map
+            }
+            updateState {
+                it.copy(
+                    channelPlayerEngineById = engineById,
+                    categoryPlayerEngines = layoutToSave.categoryPlayerEngines,
+                    hasCustomLayout = layoutToSave.isCustomized,
+                )
+            }
+            persistLayout(layoutToSave)
+        }
+    }
+
+    fun applyEngineToCategory(
+        groupTitle: String,
+        engine: ChannelPlayerEngine,
+        overrideChannelSettings: Boolean,
+    ) {
+        dismissEngineDialogs()
+        if (groupTitle == FAVORITES_GROUP_KEY || groupTitle.isBlank()) return
+        scope.launch(Dispatchers.Default) {
+            val (layoutToSave, engineById) = mutationMutex.withLock {
+                val (generation, layoutBefore, cache) = synchronized(stateLock) {
+                    Triple(playlistGeneration, currentLayout, hashCache)
+                }
+                val groups = (readState().playlistState as? PlaylistUiState.Loaded)?.groups.orEmpty()
+                val groupHashes = if (overrideChannelSettings) {
+                    groups.firstOrNull { it.title == groupTitle }
+                        ?.channels
+                        ?.map { cachedHashOf(cache, it.streamUrl) }
+                        .orEmpty()
+                } else {
+                    emptyList()
+                }
+                val nextLayout = PlaylistLayoutHelper.setCategoryPlayerEngine(
+                    layout = layoutBefore,
+                    groupTitle = groupTitle,
+                    engine = engine,
+                    channelHashesInGroup = groupHashes,
+                    overrideChannelSettings = overrideChannelSettings,
+                )
+                val map = computeChannelPlayerEngineById(nextLayout, groups) { url -> cachedHashOf(cache, url) }
+                synchronized(stateLock) {
+                    if (playlistGeneration != generation) return@launch
+                    currentLayout = nextLayout
+                    layoutRevision++
+                }
+                nextLayout to map
+            }
+            updateState {
+                it.copy(
+                    channelPlayerEngineById = engineById,
+                    categoryPlayerEngines = layoutToSave.categoryPlayerEngines,
+                    hasCustomLayout = layoutToSave.isCustomized,
+                )
+            }
+            persistLayout(layoutToSave)
+        }
+    }
+
+    fun applyEngineToSelected(
+        engine: ChannelPlayerEngine,
+        overrideChannelSettings: Boolean,
+    ) {
+        dismissEngineDialogs()
+        scope.launch(Dispatchers.Default) {
+            val (layoutToSave, engineById) = mutationMutex.withLock {
+                val state = readState()
+                val groups = (state.playlistState as? PlaylistUiState.Loaded)?.groups.orEmpty()
+                val (generation, layoutBefore, cache, selBefore) = synchronized(stateLock) {
+                    SelectionMutationSnapshot(playlistGeneration, currentLayout, hashCache, selectionState)
+                }
+                if (!selBefore.hasSelection) return@withLock null
+                val realGroup = state.selectedGroup?.takeIf { it != FAVORITES_GROUP_KEY }
+                val explicitInGroup = SelectionPriorityResolver.hasExplicitChannelSelectionInGroup(selBefore, realGroup)
+
+                var nextLayout = layoutBefore
+                if (realGroup != null && explicitInGroup) {
+                    val channelHashes = SelectionPriorityResolver.resolveOrderedChannels(
+                        state = selBefore,
+                        visibleGroups = groups,
+                        hashOf = { url -> cachedHashOf(cache, url) },
+                        currentGroupScope = realGroup,
+                    ).map { it.channelHash }
+                    nextLayout = PlaylistLayoutHelper.setChannelsPlayerEngine(nextLayout, channelHashes, engine)
+                } else {
+                    val selectedCategories = SelectionPriorityResolver.resolveOrderedCategories(selBefore)
+                    val hashesByGroup = if (overrideChannelSettings && selectedCategories.isNotEmpty()) {
+                        selectedCategories.associateWith { cat ->
+                            groups.firstOrNull { it.title == cat }
+                                ?.channels
+                                ?.map { cachedHashOf(cache, it.streamUrl) }
+                                .orEmpty()
+                        }
+                    } else {
+                        emptyMap()
+                    }
+                    if (selectedCategories.isNotEmpty()) {
+                        nextLayout = PlaylistLayoutHelper.setCategoriesPlayerEngine(
+                            layout = nextLayout,
+                            groupTitles = selectedCategories,
+                            engine = engine,
+                            channelHashesByGroup = hashesByGroup,
+                            overrideChannelSettings = overrideChannelSettings,
+                        )
+                    }
+                    val selectedCatSet = selectedCategories.toHashSet()
+                    val standaloneChannelHashes = selBefore.selectedChannelsInOrder
+                        .filter { overrideChannelSettings || it.groupTitle !in selectedCatSet }
+                        .map { it.channelHash }
+                    if (standaloneChannelHashes.isNotEmpty()) {
+                        nextLayout = PlaylistLayoutHelper.setChannelsPlayerEngine(
+                            nextLayout,
+                            standaloneChannelHashes,
+                            engine,
+                        )
+                    }
+                }
+                val map = computeChannelPlayerEngineById(nextLayout, groups) { url -> cachedHashOf(cache, url) }
+                synchronized(stateLock) {
+                    if (playlistGeneration != generation) return@launch
+                    currentLayout = nextLayout
+                    layoutRevision++
+                }
+                nextLayout to map
+            } ?: return@launch
+            updateState {
+                it.copy(
+                    channelPlayerEngineById = engineById,
+                    categoryPlayerEngines = layoutToSave.categoryPlayerEngines,
+                    hasCustomLayout = layoutToSave.isCustomized,
+                )
+            }
+            persistLayout(layoutToSave)
+        }
+    }
+
+    fun openConfirmDeleteDialog() {
+        val state = readState()
+        val sel = synchronized(stateLock) { selectionState }
+        if (!sel.hasSelection) return
+        val realGroup = state.selectedGroup?.takeIf { it != FAVORITES_GROUP_KEY }
+        val count = if (realGroup != null && SelectionPriorityResolver.hasExplicitChannelSelectionInGroup(sel, realGroup)) {
+            sel.selectedChannelsInOrder.count { it.groupTitle == realGroup }
+        } else {
+            sel.entries.size
+        }
+        updateState {
+            it.copy(
+                channelMenuTarget = null,
+                categoryMenuTarget = null,
+                pendingDeleteCount = count,
+                showConfirmDeleteDialog = true,
+            )
+        }
+    }
+
+    fun dismissConfirmDeleteDialog() {
+        updateState {
+            it.copy(
+                showConfirmDeleteDialog = false,
+                pendingDeleteCount = 0,
+            )
+        }
+    }
+
+    fun confirmPermanentDeleteSelected() {
+        updateState {
+            it.copy(
+                showConfirmDeleteDialog = false,
+                pendingDeleteCount = 0,
+                isBatchMoveToCategoryOpen = false,
+            )
+        }
+        scope.launch(Dispatchers.Default) {
+            val layoutToSave = mutationMutex.withLock {
+                val state = readState()
+                val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return@withLock null
+                val (generation, layoutBefore, cache, selBefore) = synchronized(stateLock) {
+                    SelectionMutationSnapshot(playlistGeneration, currentLayout, hashCache, selectionState)
+                }
+                if (!selBefore.hasSelection) return@withLock null
+                val realGroup = state.selectedGroup?.takeIf { it != FAVORITES_GROUP_KEY }
+                val explicitInGroup = SelectionPriorityResolver.hasExplicitChannelSelectionInGroup(selBefore, realGroup)
+
+                var nextLayout = layoutBefore
+                if (realGroup != null && explicitInGroup) {
+                    val channelHashes = SelectionPriorityResolver.resolveOrderedChannels(
+                        state = selBefore,
+                        visibleGroups = loaded.groups,
+                        hashOf = { url -> cachedHashOf(cache, url) },
+                        currentGroupScope = realGroup,
+                    ).map { it.channelHash }
+                    nextLayout = PlaylistLayoutHelper.deleteChannelsPermanently(nextLayout, channelHashes)
+                } else {
+                    val selectedCategories = SelectionPriorityResolver.resolveOrderedCategories(selBefore)
+                    val explicitChannels = selBefore.selectedChannelsInOrder.map { it.channelHash }
+                    nextLayout = PlaylistLayoutHelper.deleteCategoriesPermanently(nextLayout, selectedCategories)
+                    nextLayout = PlaylistLayoutHelper.deleteChannelsPermanently(nextLayout, explicitChannels)
+                }
+                nextLayout = PlaylistLayoutHelper.setSelectionOrderEntries(nextLayout, emptyList())
+                synchronized(stateLock) {
+                    if (playlistGeneration != generation) return@launch
+                    selectionState = SelectionPriorityState.EMPTY
+                    currentLayout = nextLayout
+                    layoutRevision++
+                }
+                nextLayout
+            }
+            updateState {
+                it.copy(
+                    selectedChannelPriorities = emptyMap(),
+                    selectedCategoryPriorities = emptyMap(),
+                    selectedItemCount = 0,
+                    selectedChannelCount = 0,
+                    selectedCategoryCount = 0,
+                    hasSelectedChannelsInCurrentGroup = false,
+                )
+            }
+            if (layoutToSave != null) {
+                persistLayout(layoutToSave)
+                scheduleApplyCurrentLayout()
+            }
+        }
+    }
+
+    fun openBatchSortDialog() {
+        updateState { it.copy(showBatchSortDialog = true) }
+    }
+
+    fun dismissBatchSortDialog() {
+        updateState { it.copy(showBatchSortDialog = false) }
+    }
+
+    suspend fun resolveSelectedChannelsForFavorites(): List<Channel> = withContext(Dispatchers.Default) {
+        val state = readState()
+        val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return@withContext emptyList()
+        val (sel, cache) = synchronized(stateLock) { selectionState to hashCache }
+        if (!sel.hasSelection) return@withContext emptyList()
+        val targetHashes = SelectionPriorityResolver.resolveOrderedChannels(
+            state = sel,
+            visibleGroups = loaded.groups,
+            hashOf = { url -> cachedHashOf(cache, url) },
+            currentGroupScope = state.selectedGroup,
+        ).map { it.channelHash }.toHashSet()
+        if (targetHashes.isEmpty()) return@withContext emptyList()
+        val seen = HashSet<String>(targetHashes.size)
+        loaded.channels.filter { ch ->
+            val h = cachedHashOf(cache, ch.streamUrl)
+            h in targetHashes && seen.add(h)
         }
     }
 
@@ -1157,9 +1632,19 @@ class ChannelLayoutController(
                 categoryMenuTarget = null,
                 moveToCategoryTarget = null,
                 isBatchMoveToCategoryOpen = false,
+                showBatchEngineDialog = false,
+                engineDialogTargetChannel = null,
+                engineDialogTargetCategory = null,
+                showConfirmDeleteDialog = false,
+                pendingDeleteCount = 0,
+                showBatchSortDialog = false,
+                channelPlayerEngineById = emptyMap(),
+                categoryPlayerEngines = emptyMap(),
                 selectedChannelPriorities = emptyMap(),
                 selectedCategoryPriorities = emptyMap(),
                 selectedItemCount = 0,
+                selectedChannelCount = 0,
+                selectedCategoryCount = 0,
                 hasSelectedChannelsInCurrentGroup = false,
             )
         }
@@ -1226,6 +1711,8 @@ class ChannelLayoutController(
                     if (!isActive) return@launch
                     val mergedChannels = mergedGroups.flatMap { it.channels }
                     if (!isActive) return@launch
+                    val engineById = computeChannelPlayerEngineById(snapshot.layout, mergedGroups, cachedHasher)
+                    if (!isActive) return@launch
 
                     updateState { state ->
                         val stillLatest = synchronized(stateLock) {
@@ -1250,6 +1737,8 @@ class ChannelLayoutController(
                             channelSortMode = snapshot.layout.channelSortMode,
                             groupSortMode = snapshot.layout.groupSortMode,
                             removeNamePrefixes = snapshot.layout.removeNamePrefixes,
+                            channelPlayerEngineById = engineById,
+                            categoryPlayerEngines = snapshot.layout.categoryPlayerEngines,
                             playlistState = loaded.copy(
                                 channels = mergedChannels,
                                 groups = mergedGroups,
@@ -1261,6 +1750,24 @@ class ChannelLayoutController(
                 }
             }
         }
+    }
+
+    private fun computeChannelPlayerEngineById(
+        layout: PlaylistLayout,
+        groups: List<ChannelGroup>,
+        hashOf: (String) -> String,
+    ): Map<String, ChannelPlayerEngine> {
+        if (layout.channelPlayerEngines.isEmpty()) return emptyMap()
+        val result = HashMap<String, ChannelPlayerEngine>(layout.channelPlayerEngines.size)
+        for (group in groups) {
+            for (channel in group.channels) {
+                val engine = layout.channelPlayerEngines[hashOf(channel.streamUrl)]
+                if (engine != null && engine != ChannelPlayerEngine.DEFAULT) {
+                    result[channel.id] = engine
+                }
+            }
+        }
+        return result
     }
 
     private fun persistLayout(layout: PlaylistLayout) {

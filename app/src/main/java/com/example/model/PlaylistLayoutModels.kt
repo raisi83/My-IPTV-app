@@ -25,6 +25,38 @@ enum class GroupSortMode(val storageValue: String) {
 }
 
 /**
+ * Per-channel or per-category playback engine override using only the real engines
+ * implemented in My IPTV (ExoPlayer and MPV).
+ */
+enum class ChannelPlayerEngine(val storageValue: String) {
+    DEFAULT("default"),
+    EXOPLAYER("exoplayer"),
+    MPV("mpv"),
+    ;
+
+    fun resolveUseMpv(globalUseMpv: Boolean): Boolean = when (this) {
+        DEFAULT -> globalUseMpv
+        EXOPLAYER -> false
+        MPV -> true
+    }
+
+    companion object {
+        fun fromStorage(value: String?): ChannelPlayerEngine =
+            entries.firstOrNull { it.storageValue == value } ?: DEFAULT
+    }
+}
+
+/**
+ * Exact destination placement when moving one or more channels to a category.
+ */
+sealed interface MovePlacement {
+    data object Top : MovePlacement
+    data object Bottom : MovePlacement
+    data class BeforeChannel(val anchorChannelHash: String) : MovePlacement
+    data class AfterChannel(val anchorChannelHash: String) : MovePlacement
+}
+
+/**
  * Per-playlist customization state. Channels are identified solely by their
  * SHA-256 hash ("sha256:...") so stream URLs are never stored in plain text.
  */
@@ -41,6 +73,10 @@ data class PlaylistLayout(
     val groupSortMode: GroupSortMode = GroupSortMode.DEFAULT,
     val removeNamePrefixes: Boolean = false,
     val selectionOrderEntries: List<SelectionEntry> = emptyList(),
+    val channelPlayerEngines: Map<String, ChannelPlayerEngine> = emptyMap(),
+    val categoryPlayerEngines: Map<String, ChannelPlayerEngine> = emptyMap(),
+    val deletedChannels: Set<String> = emptySet(),
+    val deletedCategories: Set<String> = emptySet(),
 ) {
     val isCustomized: Boolean
         get() = categoryOrder.isNotEmpty() ||
@@ -54,7 +90,11 @@ data class PlaylistLayout(
             channelSortMode != ChannelSortMode.DEFAULT ||
             groupSortMode != GroupSortMode.DEFAULT ||
             removeNamePrefixes ||
-            selectionOrderEntries.isNotEmpty()
+            selectionOrderEntries.isNotEmpty() ||
+            channelPlayerEngines.isNotEmpty() ||
+            categoryPlayerEngines.isNotEmpty() ||
+            deletedChannels.isNotEmpty() ||
+            deletedCategories.isNotEmpty()
 
     /**
      * True only when at least one customization requires per-channel SHA-256 hashing.
@@ -62,9 +102,24 @@ data class PlaylistLayout(
      */
     val needsChannelHash: Boolean
         get() = hiddenChannels.isNotEmpty() ||
+            deletedChannels.isNotEmpty() ||
             channelCategoryOverrides.isNotEmpty() ||
             channelRenames.isNotEmpty() ||
             channelOrderByCategory.isNotEmpty()
+
+    /**
+     * Resolves the effective playback engine for a channel:
+     * 1. Channel-specific override
+     * 2. Category-specific override
+     * 3. Global app default
+     */
+    fun resolvePlayerEngine(channelHash: String, groupTitle: String): ChannelPlayerEngine {
+        val chOverride = channelPlayerEngines[channelHash]
+        if (chOverride != null && chOverride != ChannelPlayerEngine.DEFAULT) return chOverride
+        val catOverride = categoryPlayerEngines[groupTitle]
+        if (catOverride != null && catOverride != ChannelPlayerEngine.DEFAULT) return catOverride
+        return ChannelPlayerEngine.DEFAULT
+    }
 
     /**
      * Applies saved category order, custom categories, category overrides, renames,
@@ -77,11 +132,13 @@ data class PlaylistLayout(
         hashOf: (String) -> String,
     ): AppliedPlaylistLayout {
         val needHidden = hiddenChannels.isNotEmpty()
+        val needDeletedChannels = deletedChannels.isNotEmpty()
+        val needDeletedCategories = deletedCategories.isNotEmpty()
         val needOverrides = channelCategoryOverrides.isNotEmpty()
         val needRenames = channelRenames.isNotEmpty()
         val needChannelOrder = channelOrderByCategory.isNotEmpty() && channelSortMode == ChannelSortMode.DEFAULT
         val needHiddenCategories = hiddenCategories.isNotEmpty()
-        val computeHashes = needHidden || needOverrides || needRenames || needChannelOrder
+        val computeHashes = needHidden || needDeletedChannels || needOverrides || needRenames || needChannelOrder
 
         val rawGrouped = LinkedHashMap<String, MutableList<Channel>>(64)
         val hashesByGroup = if (needChannelOrder) LinkedHashMap<String, MutableList<String>>(64) else null
@@ -93,7 +150,7 @@ data class PlaylistLayout(
         // Ensure custom user-created categories exist even when empty
         for (custom in customCategories) {
             val trimmed = custom.trim()
-            if (trimmed.isNotEmpty() && trimmed != FAVORITES_GROUP_KEY) {
+            if (trimmed.isNotEmpty() && trimmed != FAVORITES_GROUP_KEY && (!needDeletedCategories || trimmed !in deletedCategories)) {
                 rawGrouped.getOrPut(trimmed) { ArrayList() }
                 hashesByGroup?.getOrPut(trimmed) { ArrayList() }
                 hiddenCategoryCounts?.putIfAbsent(trimmed, 0)
@@ -103,11 +160,13 @@ data class PlaylistLayout(
         val stripPrefixes = removeNamePrefixes
         for (channel in rawChannels) {
             val hash = if (computeHashes) hashOf(channel.streamUrl) else ""
+            if (needDeletedChannels && hash in deletedChannels) continue
             val targetGroup = if (needOverrides) {
                 channelCategoryOverrides[hash]?.takeIf { it.isNotBlank() } ?: channel.groupTitle
             } else {
                 channel.groupTitle
             }
+            if (needDeletedCategories && targetGroup in deletedCategories) continue
             val customName = if (needRenames) {
                 channelRenames[hash]?.takeIf { it.isNotBlank() }
             } else {

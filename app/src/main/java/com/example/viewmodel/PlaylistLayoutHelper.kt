@@ -1,9 +1,11 @@
 package com.example.viewmodel
 
 import com.example.model.Channel
+import com.example.model.ChannelPlayerEngine
 import com.example.model.ChannelSortMode
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.GroupSortMode
+import com.example.model.MovePlacement
 import com.example.model.PlaylistLayout
 import com.example.model.ResolvedChannelSelection
 import com.example.model.SelectionEntry
@@ -225,7 +227,22 @@ internal object PlaylistLayoutHelper {
         selectedChannels = listOf(ResolvedChannelSelection(channelHash = channelHash, fromGroup = fromGroup)),
         toGroup = toGroup,
         currentTargetHashes = currentTargetHashes,
-        placeAtTop = placeAtTop,
+        placement = if (placeAtTop) MovePlacement.Top else MovePlacement.Bottom,
+    )
+
+    fun moveChannelToCategory(
+        layout: PlaylistLayout,
+        channelHash: String,
+        fromGroup: String,
+        toGroup: String,
+        currentTargetHashes: List<String>,
+        placement: MovePlacement,
+    ): PlaylistLayout = moveChannelsToCategory(
+        layout = layout,
+        selectedChannels = listOf(ResolvedChannelSelection(channelHash = channelHash, fromGroup = fromGroup)),
+        toGroup = toGroup,
+        currentTargetHashes = currentTargetHashes,
+        placement = placement,
     )
 
     /**
@@ -238,6 +255,20 @@ internal object PlaylistLayoutHelper {
         toGroup: String,
         currentTargetHashes: List<String>,
         placeAtTop: Boolean = false,
+    ): PlaylistLayout = moveChannelsToCategory(
+        layout = layout,
+        selectedChannels = selectedChannels,
+        toGroup = toGroup,
+        currentTargetHashes = currentTargetHashes,
+        placement = if (placeAtTop) MovePlacement.Top else MovePlacement.Bottom,
+    )
+
+    fun moveChannelsToCategory(
+        layout: PlaylistLayout,
+        selectedChannels: List<ResolvedChannelSelection>,
+        toGroup: String,
+        currentTargetHashes: List<String>,
+        placement: MovePlacement,
     ): PlaylistLayout {
         val target = toGroup.trim()
         if (target == FAVORITES_GROUP_KEY || target.isBlank() || selectedChannels.isEmpty()) return layout
@@ -274,17 +305,42 @@ internal object PlaylistLayoutHelper {
             }
         }
 
-        val existingTarget = (updatedOrder[target] ?: currentTargetHashes)
-            .filterNot { it in movedHashSet }
-        val finalTargetOrder = if (placeAtTop) {
-            mergeUnique(movedHashes, existingTarget)
-        } else {
-            mergeUnique(existingTarget, movedHashes)
+        val baseTargetOrder = mergeUnique(updatedOrder[target].orEmpty(), currentTargetHashes)
+        val existingTarget = baseTargetOrder.filterNot { it in movedHashSet }
+        val finalTargetOrder = when (placement) {
+            MovePlacement.Top -> mergeUnique(movedHashes, existingTarget)
+            MovePlacement.Bottom -> mergeUnique(existingTarget, movedHashes)
+            is MovePlacement.BeforeChannel -> {
+                val anchorIdx = existingTarget.indexOf(placement.anchorChannelHash)
+                if (anchorIdx < 0) {
+                    mergeUnique(existingTarget, movedHashes)
+                } else {
+                    buildList(existingTarget.size + movedHashes.size) {
+                        addAll(existingTarget.subList(0, anchorIdx))
+                        addAll(movedHashes)
+                        addAll(existingTarget.subList(anchorIdx, existingTarget.size))
+                    }.let { mergeUnique(it, emptyList()) }
+                }
+            }
+            is MovePlacement.AfterChannel -> {
+                val anchorIdx = existingTarget.indexOf(placement.anchorChannelHash)
+                if (anchorIdx < 0) {
+                    mergeUnique(existingTarget, movedHashes)
+                } else {
+                    val insertIdx = anchorIdx + 1
+                    buildList(existingTarget.size + movedHashes.size) {
+                        addAll(existingTarget.subList(0, insertIdx))
+                        addAll(movedHashes)
+                        addAll(existingTarget.subList(insertIdx, existingTarget.size))
+                    }.let { mergeUnique(it, emptyList()) }
+                }
+            }
         }
         updatedOrder[target] = finalTargetOrder
 
         return layout.copy(
             hiddenCategories = layout.hiddenCategories - target,
+            deletedCategories = layout.deletedCategories - target,
             channelCategoryOverrides = updatedOverrides,
             channelOrderByCategory = updatedOrder,
             channelSortMode = ChannelSortMode.DEFAULT,
@@ -380,6 +436,145 @@ internal object PlaylistLayoutHelper {
 
     fun setSelectionOrderEntries(layout: PlaylistLayout, entries: List<SelectionEntry>): PlaylistLayout =
         layout.copy(selectionOrderEntries = entries)
+
+    fun setChannelPlayerEngine(
+        layout: PlaylistLayout,
+        channelHash: String,
+        engine: ChannelPlayerEngine,
+    ): PlaylistLayout {
+        if (channelHash.isBlank()) return layout
+        val next = layout.channelPlayerEngines.toMutableMap().apply {
+            if (engine == ChannelPlayerEngine.DEFAULT) remove(channelHash) else put(channelHash, engine)
+        }
+        return layout.copy(channelPlayerEngines = next)
+    }
+
+    fun setChannelsPlayerEngine(
+        layout: PlaylistLayout,
+        channelHashes: Collection<String>,
+        engine: ChannelPlayerEngine,
+    ): PlaylistLayout {
+        if (channelHashes.isEmpty()) return layout
+        val next = layout.channelPlayerEngines.toMutableMap()
+        for (hash in channelHashes) {
+            if (hash.isBlank()) continue
+            if (engine == ChannelPlayerEngine.DEFAULT) next.remove(hash) else next[hash] = engine
+        }
+        return layout.copy(channelPlayerEngines = next)
+    }
+
+    /**
+     * Updates a category's playback engine override.
+     * By default ([overrideChannelSettings] = false), existing per-channel overrides inside
+     * the category are preserved. When [overrideChannelSettings] is true, all channels in
+     * [channelHashesInGroup] are updated (or cleared when [engine] is DEFAULT).
+     */
+    fun setCategoryPlayerEngine(
+        layout: PlaylistLayout,
+        groupTitle: String,
+        engine: ChannelPlayerEngine,
+        channelHashesInGroup: Collection<String> = emptyList(),
+        overrideChannelSettings: Boolean = false,
+    ): PlaylistLayout = setCategoriesPlayerEngine(
+        layout = layout,
+        groupTitles = listOf(groupTitle),
+        engine = engine,
+        channelHashesByGroup = mapOf(groupTitle to channelHashesInGroup),
+        overrideChannelSettings = overrideChannelSettings,
+    )
+
+    fun setCategoriesPlayerEngine(
+        layout: PlaylistLayout,
+        groupTitles: Collection<String>,
+        engine: ChannelPlayerEngine,
+        channelHashesByGroup: Map<String, Collection<String>> = emptyMap(),
+        overrideChannelSettings: Boolean = false,
+    ): PlaylistLayout {
+        val validGroups = groupTitles.filter { it != FAVORITES_GROUP_KEY && it.isNotBlank() }
+        if (validGroups.isEmpty()) return layout
+        val nextCategoryEngines = layout.categoryPlayerEngines.toMutableMap()
+        val nextChannelEngines = if (overrideChannelSettings) {
+            layout.channelPlayerEngines.toMutableMap()
+        } else {
+            null
+        }
+        for (group in validGroups) {
+            if (engine == ChannelPlayerEngine.DEFAULT) {
+                nextCategoryEngines.remove(group)
+            } else {
+                nextCategoryEngines[group] = engine
+            }
+            if (nextChannelEngines != null) {
+                val hashes = channelHashesByGroup[group].orEmpty()
+                for (hash in hashes) {
+                    if (hash.isBlank()) continue
+                    if (engine == ChannelPlayerEngine.DEFAULT) {
+                        nextChannelEngines.remove(hash)
+                    } else {
+                        nextChannelEngines[hash] = engine
+                    }
+                }
+            }
+        }
+        return layout.copy(
+            categoryPlayerEngines = nextCategoryEngines,
+            channelPlayerEngines = nextChannelEngines ?: layout.channelPlayerEngines,
+        )
+    }
+
+    /**
+     * Permanently removes channels from the current playlist layout (distinct from hiding).
+     */
+    fun deleteChannelsPermanently(
+        layout: PlaylistLayout,
+        channelHashes: Collection<String>,
+    ): PlaylistLayout {
+        val valid = channelHashes.filter { it.isNotBlank() }.toHashSet()
+        if (valid.isEmpty()) return layout
+        val nextOrders = LinkedHashMap<String, List<String>>(layout.channelOrderByCategory.size)
+        for ((group, list) in layout.channelOrderByCategory) {
+            val filtered = list.filterNot { it in valid }
+            if (filtered.isNotEmpty()) nextOrders[group] = filtered
+        }
+        val nextSelection = layout.selectionOrderEntries.filterNot {
+            it is SelectionEntry.ChannelItem && it.channelHash in valid
+        }
+        return layout.copy(
+            deletedChannels = layout.deletedChannels + valid,
+            hiddenChannels = layout.hiddenChannels - valid,
+            channelCategoryOverrides = layout.channelCategoryOverrides.filterKeys { it !in valid },
+            channelRenames = layout.channelRenames.filterKeys { it !in valid },
+            channelPlayerEngines = layout.channelPlayerEngines.filterKeys { it !in valid },
+            channelOrderByCategory = nextOrders,
+            selectionOrderEntries = nextSelection,
+        )
+    }
+
+    /**
+     * Permanently removes categories from the current playlist layout (distinct from hiding).
+     */
+    fun deleteCategoriesPermanently(
+        layout: PlaylistLayout,
+        groupTitles: Collection<String>,
+    ): PlaylistLayout {
+        val valid = groupTitles.filter { it != FAVORITES_GROUP_KEY && it.isNotBlank() }.toHashSet()
+        if (valid.isEmpty()) return layout
+        val nextSelection = layout.selectionOrderEntries.filterNot { entry ->
+            (entry is SelectionEntry.CategoryItem && entry.groupTitle in valid) ||
+                (entry is SelectionEntry.ChannelItem && entry.groupTitle in valid)
+        }
+        return layout.copy(
+            deletedCategories = layout.deletedCategories + valid,
+            hiddenCategories = layout.hiddenCategories - valid,
+            customCategories = layout.customCategories.filterNot { it in valid },
+            categoryOrder = layout.categoryOrder.filterNot { it in valid },
+            categoryRenames = layout.categoryRenames.filterKeys { it !in valid },
+            categoryPlayerEngines = layout.categoryPlayerEngines.filterKeys { it !in valid },
+            channelOrderByCategory = layout.channelOrderByCategory.filterKeys { it !in valid },
+            channelCategoryOverrides = layout.channelCategoryOverrides.filterValues { it !in valid },
+            selectionOrderEntries = nextSelection,
+        )
+    }
 
     private fun reorderSelectedBlock(
         currentItems: List<String>,

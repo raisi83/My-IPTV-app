@@ -70,6 +70,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.model.Channel
+import com.example.model.ChannelPlayerEngine
 import com.example.model.EpgNowNext
 import com.example.model.StreamType
 import kotlinx.coroutines.Job
@@ -100,6 +101,9 @@ fun ChannelRowCard(
     onCancelMove: (() -> Unit)? = null,
     epgNowNext: EpgNowNext? = null,
     selectionPriority: Int? = null,
+    showCheckbox: Boolean = false,
+    isChecked: Boolean = false,
+    engineOverride: ChannelPlayerEngine? = null,
 ) {
     val channelDisplayName = displayChannelName(channel)
     val groupDisplayTitle = displayGroupTitle(channel.groupTitle)
@@ -318,6 +322,13 @@ fun ChannelRowCard(
                     )
                 }
             }
+            if (showCheckbox && !isMoving) {
+                SelectionCheckbox(
+                    checked = isChecked,
+                    priority = selectionPriority,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
+            }
             ChannelLogoBox(
                 channelName = channelDisplayName,
                 logoUrl = channel.logoUrl,
@@ -354,8 +365,11 @@ fun ChannelRowCard(
                             isPulsing = true,
                         )
                     }
-                    if (selectionPriority != null) {
+                    if (selectionPriority != null && !showCheckbox) {
                         SelectionPriorityBadge(priority = selectionPriority)
+                    }
+                    if (!isMoving && engineOverride != null && engineOverride != ChannelPlayerEngine.DEFAULT) {
+                        EngineOverrideBadge(engine = engineOverride)
                     }
                     StreamTypeBadge(streamType = channel.streamType)
                     if (channel.qualityVariants.size >= 2) {

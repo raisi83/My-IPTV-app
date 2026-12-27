@@ -53,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.ChannelPlayerEngine
+import com.example.ui.playlist.EngineOverrideBadge
+import com.example.ui.playlist.SelectionCheckbox
 import com.example.ui.playlist.SelectionPriorityBadge
 import com.example.ui.theme.LocalAppearanceSettings
 import kotlinx.coroutines.Job
@@ -73,6 +76,9 @@ fun TvLiveGroupRow(
     isCustom: Boolean = false,
     isMoving: Boolean = false,
     selectionPriority: Int? = null,
+    showCheckbox: Boolean = false,
+    isChecked: Boolean = false,
+    engineOverride: ChannelPlayerEngine? = null,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
     onLongPressMenu: (() -> Unit)? = null,
@@ -260,7 +266,13 @@ fun TvLiveGroupRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (isFavorites) {
+        if (showCheckbox && !isFavorites && !isMoving) {
+            SelectionCheckbox(
+                checked = isChecked,
+                priority = selectionPriority,
+                invertedOnLightSurface = isFocused,
+            )
+        } else if (isFavorites) {
             Icon(
                 imageVector = Icons.Rounded.Star,
                 contentDescription = null,
@@ -294,7 +306,13 @@ fun TvLiveGroupRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (selectionPriority != null && !isMoving) {
+        if (!isMoving && engineOverride != null && engineOverride != ChannelPlayerEngine.DEFAULT) {
+            EngineOverrideBadge(
+                engine = engineOverride,
+                onLightBackground = isFocused,
+            )
+        }
+        if (selectionPriority != null && !isMoving && !showCheckbox) {
             SelectionPriorityBadge(priority = selectionPriority)
         }
         if (isMoving) {

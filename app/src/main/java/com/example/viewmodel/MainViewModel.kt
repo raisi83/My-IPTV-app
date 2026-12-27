@@ -8,12 +8,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.model.AppLanguage
 import com.example.model.Channel
 import com.example.model.ChannelMergeMode
+import com.example.model.ChannelPlayerEngine
 import com.example.model.ChannelQualityVariant
 import com.example.model.ChannelSortMode
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.GroupSortMode
 import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
+import com.example.model.MovePlacement
 import com.example.model.PlaylistErrorKind
 import com.example.model.PlaylistLoadResult
 import com.example.model.PlaylistUiState
@@ -356,8 +358,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             selectedChannelPriorities = applied.selectedChannelPriorities,
                             selectedCategoryPriorities = applied.selectedCategoryPriorities,
                             selectedItemCount = applied.selectedItemCount,
+                            selectedChannelCount = applied.selectedChannelCount,
+                            selectedCategoryCount = applied.selectedCategoryCount,
+                            channelPlayerEngineById = applied.channelPlayerEngineById,
+                            categoryPlayerEngines = applied.categoryPlayerEngines,
                             hasSelectedChannelsInCurrentGroup = false,
                             isBatchMoveToCategoryOpen = false,
+                            showBatchEngineDialog = false,
+                            engineDialogTargetChannel = null,
+                            engineDialogTargetCategory = null,
+                            showConfirmDeleteDialog = false,
+                            pendingDeleteCount = 0,
+                            showBatchSortDialog = false,
+                            isManagementMode = false,
                             playlistState = PlaylistUiState.Loaded(
                                 playlistUrl = result.playlistUrl,
                                 channels = applied.mergedChannels,
@@ -494,8 +507,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             selectedChannelPriorities = applied.selectedChannelPriorities,
                             selectedCategoryPriorities = applied.selectedCategoryPriorities,
                             selectedItemCount = applied.selectedItemCount,
+                            selectedChannelCount = applied.selectedChannelCount,
+                            selectedCategoryCount = applied.selectedCategoryCount,
+                            channelPlayerEngineById = applied.channelPlayerEngineById,
+                            categoryPlayerEngines = applied.categoryPlayerEngines,
                             hasSelectedChannelsInCurrentGroup = false,
                             isBatchMoveToCategoryOpen = false,
+                            showBatchEngineDialog = false,
+                            engineDialogTargetChannel = null,
+                            engineDialogTargetCategory = null,
+                            showConfirmDeleteDialog = false,
+                            pendingDeleteCount = 0,
+                            showBatchSortDialog = false,
+                            isManagementMode = false,
                             playlistState = PlaylistUiState.Loaded(
                                 playlistUrl = result.playlistUrl,
                                 channels = applied.mergedChannels,
@@ -649,11 +673,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun unhideChannel(channelHash: String) = layoutController.unhideChannel(channelHash)
     fun hideCategory(groupTitle: String) = layoutController.hideCategory(groupTitle)
     fun unhideCategory(groupTitle: String) = layoutController.unhideCategory(groupTitle)
-    fun moveChannelToCategory(channel: Channel, targetGroup: String) = layoutController.moveChannelToCategory(channel, targetGroup)
+    fun moveChannelToCategory(
+        channel: Channel,
+        targetGroup: String,
+        placement: MovePlacement = MovePlacement.Bottom,
+    ) = layoutController.moveChannelToCategory(channel, targetGroup, placement)
     fun openCreateCategoryDialog() = layoutController.openCreateCategoryDialog()
     fun dismissCreateCategoryDialog() = layoutController.dismissCreateCategoryDialog()
     fun createCategory(rawName: String) = layoutController.createCategory(rawName)
-    fun createCategoryAndMoveChannel(channel: Channel, rawName: String) = layoutController.createCategoryAndMoveChannel(channel, rawName)
+    fun createCategoryAndMoveChannel(
+        channel: Channel,
+        rawName: String,
+        placement: MovePlacement = MovePlacement.Bottom,
+    ) = layoutController.createCategoryAndMoveChannel(channel, rawName, placement)
     fun deleteCustomCategory(groupTitle: String) = layoutController.deleteCustomCategory(groupTitle)
     fun openRenameCategoryDialog(groupTitle: String) = layoutController.openRenameCategoryDialog(groupTitle)
     fun dismissRenameCategoryDialog() = layoutController.dismissRenameCategoryDialog()
@@ -668,18 +700,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissLayoutSettingsDialog() = layoutController.dismissLayoutSettingsDialog()
     fun setChannelMergeMode(mode: ChannelMergeMode) = layoutController.setChannelMergeMode(mode)
     fun resetPlaylistLayout() = layoutController.resetPlaylistLayout()
+    fun toggleManagementMode() = layoutController.toggleManagementMode()
+    fun enterManagementMode() = layoutController.enterManagementMode()
+    fun exitManagementMode() = layoutController.exitManagementMode()
+    fun selectAllForCurrentScope() = layoutController.selectAllForCurrentScope()
+    fun invertSelectionForCurrentScope() = layoutController.invertSelectionForCurrentScope()
     fun toggleChannelSelection(channel: Channel) = layoutController.toggleChannelSelection(channel)
     fun toggleCategorySelection(groupTitle: String) = layoutController.toggleCategorySelection(groupTitle)
     fun clearSelection() = layoutController.clearSelection()
     fun openBatchMoveToCategoryDialog() = layoutController.openBatchMoveToCategoryDialog()
     fun dismissBatchMoveToCategoryDialog() = layoutController.dismissBatchMoveToCategoryDialog()
-    fun moveSelectedToCategory(targetGroup: String, placeAtTop: Boolean = false) =
-        layoutController.moveSelectedToCategory(targetGroup, placeAtTop)
-    fun createCategoryAndMoveSelected(rawName: String, placeAtTop: Boolean = false) =
-        layoutController.createCategoryAndMoveSelected(rawName, placeAtTop)
+    fun moveSelectedToCategory(targetGroup: String, placement: MovePlacement = MovePlacement.Bottom) =
+        layoutController.moveSelectedToCategory(targetGroup, placement)
+    fun createCategoryAndMoveSelected(rawName: String, placement: MovePlacement = MovePlacement.Bottom) =
+        layoutController.createCategoryAndMoveSelected(rawName, placement)
     fun moveSelectedItems(delta: Int) = layoutController.moveSelectedItems(delta)
     fun moveSelectedItemsToEdge(toTop: Boolean) = layoutController.moveSelectedItemsToEdge(toTop)
     fun hideSelectedItems() = layoutController.hideSelectedItems()
+    fun resolveUseMpv(channel: Channel, globalUseMpv: Boolean): Boolean =
+        layoutController.resolveUseMpv(channel, globalUseMpv)
+    fun channelHashFor(streamUrl: String): String = layoutController.channelHashFor(streamUrl)
+    fun openBatchEngineDialog() = layoutController.openBatchEngineDialog()
+    fun openChannelEngineDialog(channel: Channel) = layoutController.openChannelEngineDialog(channel)
+    fun openCategoryEngineDialog(groupTitle: String) = layoutController.openCategoryEngineDialog(groupTitle)
+    fun dismissEngineDialogs() = layoutController.dismissEngineDialogs()
+    fun applyEngineToChannel(channel: Channel, engine: ChannelPlayerEngine) =
+        layoutController.applyEngineToChannel(channel, engine)
+    fun applyEngineToCategory(
+        groupTitle: String,
+        engine: ChannelPlayerEngine,
+        overrideChannelSettings: Boolean,
+    ) = layoutController.applyEngineToCategory(groupTitle, engine, overrideChannelSettings)
+    fun applyEngineToSelected(engine: ChannelPlayerEngine, overrideChannelSettings: Boolean) =
+        layoutController.applyEngineToSelected(engine, overrideChannelSettings)
+    fun openConfirmDeleteDialog() = layoutController.openConfirmDeleteDialog()
+    fun dismissConfirmDeleteDialog() = layoutController.dismissConfirmDeleteDialog()
+    fun confirmPermanentDeleteSelected() = layoutController.confirmPermanentDeleteSelected()
+    fun openBatchSortDialog() = layoutController.openBatchSortDialog()
+    fun dismissBatchSortDialog() = layoutController.dismissBatchSortDialog()
+
+    fun toggleFavoritesForSelected() {
+        viewModelScope.launch {
+            val selectedChannels = layoutController.resolveSelectedChannelsForFavorites()
+            if (selectedChannels.isEmpty()) return@launch
+            val currentFavs = _uiState.value.favoriteStreamUrls
+            val allAlreadyFavorite = selectedChannels.all { it.matchesFavorite(currentFavs) }
+            if (allAlreadyFavorite) {
+                selectedChannels.forEach { channel ->
+                    val matchedUrls = buildList {
+                        if (channel.streamUrl in currentFavs) add(channel.streamUrl)
+                        channel.qualityVariants.forEach { variant ->
+                            if (variant.channel.streamUrl in currentFavs && variant.channel.streamUrl !in this) {
+                                add(variant.channel.streamUrl)
+                            }
+                        }
+                    }
+                    matchedUrls.forEach { preferences.toggleFavorite(it) }
+                }
+            } else {
+                selectedChannels.forEach { channel ->
+                    if (!channel.matchesFavorite(currentFavs)) {
+                        preferences.toggleFavorite(channel.streamUrl)
+                    }
+                }
+            }
+        }
+    }
 
     fun openChannel(channel: Channel) {
         val mergeMode = _uiState.value.channelMergeMode

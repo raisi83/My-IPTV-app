@@ -58,8 +58,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
+import com.example.model.ChannelPlayerEngine
 import com.example.model.EpgNowNext
 import com.example.ui.playlist.ChannelLogoBox
+import com.example.ui.playlist.EngineOverrideBadge
+import com.example.ui.playlist.SelectionCheckbox
 import com.example.ui.playlist.SelectionPriorityBadge
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.theme.LocalAppearanceSettings
@@ -83,6 +86,9 @@ fun TvLiveChannelRow(
     isLastWatched: Boolean,
     isMoving: Boolean,
     selectionPriority: Int? = null,
+    showCheckbox: Boolean = false,
+    isChecked: Boolean = false,
+    engineOverride: ChannelPlayerEngine? = null,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
     onFocusChannel: () -> Unit,
@@ -291,6 +297,12 @@ fun TvLiveChannelRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (showCheckbox && !isMoving) {
+                SelectionCheckbox(
+                    checked = isChecked,
+                    priority = selectionPriority,
+                )
+            }
             if (appearance.showChannelNumbers) {
                 Text(
                     text = channelNumber.toString(),
@@ -320,7 +332,7 @@ fun TvLiveChannelRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (selectionPriority != null) {
+                    if (selectionPriority != null && !showCheckbox) {
                         SelectionPriorityBadge(priority = selectionPriority)
                     }
                     Text(
@@ -334,6 +346,9 @@ fun TvLiveChannelRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (!isMoving && engineOverride != null && engineOverride != ChannelPlayerEngine.DEFAULT) {
+                        EngineOverrideBadge(engine = engineOverride)
+                    }
                     if (isFavorite) {
                         Icon(
                             imageVector = Icons.Rounded.Star,

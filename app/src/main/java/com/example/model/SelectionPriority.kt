@@ -199,31 +199,33 @@ object SelectionPriorityResolver {
 
         val seen = HashSet<String>()
         val result = ArrayList<ResolvedChannelSelection>()
+        // Globally, when both a category and channels inside it are checked, category takes priority
+        // while keeping exact check-time order among categories and among standalone channels.
         for (entry in state.entries) {
-            when (entry) {
-                is SelectionEntry.ChannelItem -> {
-                    if (seen.add(entry.channelHash)) {
+            if (entry is SelectionEntry.CategoryItem) {
+                val group = groupByTitle[entry.groupTitle] ?: continue
+                for (channel in group.channels) {
+                    val hash = hashOf(channel.streamUrl)
+                    if (seen.add(hash)) {
                         result.add(
                             ResolvedChannelSelection(
-                                channelHash = entry.channelHash,
+                                channelHash = hash,
                                 fromGroup = entry.groupTitle,
                             )
                         )
                     }
                 }
-                is SelectionEntry.CategoryItem -> {
-                    val group = groupByTitle[entry.groupTitle] ?: continue
-                    for (channel in group.channels) {
-                        val hash = hashOf(channel.streamUrl)
-                        if (seen.add(hash)) {
-                            result.add(
-                                ResolvedChannelSelection(
-                                    channelHash = hash,
-                                    fromGroup = entry.groupTitle,
-                                )
-                            )
-                        }
-                    }
+            }
+        }
+        for (entry in state.entries) {
+            if (entry is SelectionEntry.ChannelItem) {
+                if (seen.add(entry.channelHash)) {
+                    result.add(
+                        ResolvedChannelSelection(
+                            channelHash = entry.channelHash,
+                            fromGroup = entry.groupTitle,
+                        )
+                    )
                 }
             }
         }

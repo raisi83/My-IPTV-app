@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
 import com.example.model.ChannelGroup
+import com.example.model.ChannelPlayerEngine
 import com.example.model.EpgNowNext
 import com.example.model.EpgProgramme
 import com.example.model.FAVORITES_GROUP_KEY
@@ -110,20 +112,35 @@ internal fun PhoneLoadedChannelsView(
     selectedChannelPriorities: Map<String, Int> = emptyMap(),
     selectedCategoryPriorities: Map<String, Int> = emptyMap(),
     selectedItemCount: Int = 0,
+    selectedChannelCount: Int = 0,
+    selectedCategoryCount: Int = 0,
+    isManagementMode: Boolean = false,
+    channelPlayerEngineById: Map<String, ChannelPlayerEngine> = emptyMap(),
+    categoryPlayerEngines: Map<String, ChannelPlayerEngine> = emptyMap(),
     hasSelectedChannelsInCurrentGroup: Boolean = false,
+    onToggleManagementMode: () -> Unit = {},
+    onExitManagementMode: () -> Unit = {},
     onToggleChannelSelection: (Channel) -> Unit = {},
+    onToggleCategorySelection: (String) -> Unit = {},
+    onSelectAllForCurrentScope: () -> Unit = {},
+    onInvertSelectionForCurrentScope: () -> Unit = {},
     onMoveSelectedUp: () -> Unit = {},
     onMoveSelectedDown: () -> Unit = {},
     onMoveSelectedToTop: () -> Unit = {},
     onOpenBatchMoveToCategory: () -> Unit = {},
+    onOpenBatchEngineDialog: () -> Unit = {},
+    onToggleFavoritesForSelected: () -> Unit = {},
     onHideSelected: () -> Unit = {},
+    onOpenConfirmDeleteDialog: () -> Unit = {},
+    onOpenBatchSortDialog: () -> Unit = {},
     onClearSelection: () -> Unit = {},
 ) {
+    val showCheckboxes = isManagementMode || selectedItemCount > 0
     BackHandler(enabled = activeMoveTarget != null) {
         onCancelMove()
     }
-    BackHandler(enabled = activeMoveTarget == null && selectedItemCount > 0) {
-        onClearSelection()
+    BackHandler(enabled = activeMoveTarget == null && (selectedItemCount > 0 || isManagementMode)) {
+        if (isManagementMode) onExitManagementMode() else onClearSelection()
     }
     val favoriteChannels = remember(loaded.channels, favoriteStreamUrls) {
         loaded.channels.filter { it.matchesFavorite(favoriteStreamUrls) }
@@ -243,6 +260,20 @@ internal fun PhoneLoadedChannelsView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(
+                onClick = onToggleManagementMode,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("management_mode_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Checklist,
+                    contentDescription = stringResource(
+                        if (isManagementMode) R.string.management_mode_exit_cd else R.string.management_mode_toggle_cd
+                    ),
+                    tint = if (showCheckboxes) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
             }
             IconButton(
@@ -386,15 +417,25 @@ internal fun PhoneLoadedChannelsView(
                 onCancel = onCancelMove,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
-        } else if (selectedItemCount > 0) {
+        } else if (showCheckboxes) {
             SelectionPriorityActionBar(
                 selectedCount = selectedItemCount,
+                selectedCategoryCount = selectedCategoryCount,
+                selectedChannelCount = selectedChannelCount,
+                isManagementMode = isManagementMode,
+                onSelectAll = onSelectAllForCurrentScope,
+                onInvertSelection = onInvertSelectionForCurrentScope,
                 onMoveUp = onMoveSelectedUp,
                 onMoveDown = onMoveSelectedDown,
                 onMoveToTop = onMoveSelectedToTop,
                 onMoveToCategory = onOpenBatchMoveToCategory,
+                onChangeEngine = onOpenBatchEngineDialog,
+                onToggleFavorites = onToggleFavoritesForSelected,
                 onHideSelected = onHideSelected,
+                onDeleteSelected = onOpenConfirmDeleteDialog,
+                onOpenSort = onOpenBatchSortDialog,
                 onClearSelection = onClearSelection,
+                onExitManagement = onExitManagementMode,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
@@ -482,6 +523,14 @@ internal fun PhoneLoadedChannelsView(
                             onConfirmMove = onConfirmMove,
                             onCancelMove = onCancelMove,
                             selectionPriority = if (isFavGroup) null else selectedCategoryPriorities[group.title],
+                            showCheckbox = !isFavGroup && showCheckboxes,
+                            isChecked = !isFavGroup && selectedCategoryPriorities.containsKey(group.title),
+                            onCheckboxToggle = if (!isFavGroup) {
+                                { onToggleCategorySelection(group.title) }
+                            } else {
+                                null
+                            },
+                            engineOverride = if (isFavGroup) null else categoryPlayerEngines[group.title],
                         )
                     }
 
@@ -502,7 +551,7 @@ internal fun PhoneLoadedChannelsView(
                             val isMovingChannel = !isFavGroup &&
                                 (activeMoveTarget as? MoveTarget.ChannelMove)?.channelId == channel.id
                             val toggleMode = !isFavGroup &&
-                                (hasSelectedChannelsInCurrentGroup || selectedChannelPriorities.isNotEmpty())
+                                (showCheckboxes || hasSelectedChannelsInCurrentGroup || selectedChannelPriorities.isNotEmpty())
                             ChannelRowCard(
                                 channel = channel,
                                 onClick = {
@@ -536,6 +585,9 @@ internal fun PhoneLoadedChannelsView(
                                     EpgNowNext.compute(epgByChannelId[channel.id], nowEpochMs)
                                 },
                                 selectionPriority = if (isFavGroup) null else selectedChannelPriorities[channel.id],
+                                showCheckbox = !isFavGroup && showCheckboxes,
+                                isChecked = !isFavGroup && selectedChannelPriorities.containsKey(channel.id),
+                                engineOverride = channelPlayerEngineById[channel.id],
                             )
                         }
                     }

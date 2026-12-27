@@ -329,8 +329,18 @@ fun MyIptvApp(
         } else {
             null
         }
-        key(bufferMode) {
-            if (useMpv) {
+        val activeChannelUseMpv = remember(
+            activeChannel.id,
+            activeChannel.groupTitle,
+            activeChannel.streamUrl,
+            state.channelPlayerEngineById,
+            state.categoryPlayerEngines,
+            useMpv,
+        ) {
+            viewModel.resolveUseMpv(activeChannel, useMpv)
+        }
+        key(bufferMode, activeChannel.id, activeChannelUseMpv) {
+            if (activeChannelUseMpv) {
                 MpvPlayerScreen(
                     channel = activeChannel,
                     canZapChannels = canZap,
@@ -633,6 +643,24 @@ fun MyIptvApp(
             onMoveSelectedItems = viewModel::moveSelectedItems,
             onMoveSelectedItemsToEdge = viewModel::moveSelectedItemsToEdge,
             onHideSelectedItems = viewModel::hideSelectedItems,
+            onToggleManagementMode = viewModel::toggleManagementMode,
+            onExitManagementMode = viewModel::exitManagementMode,
+            onSelectAllForCurrentScope = viewModel::selectAllForCurrentScope,
+            onInvertSelectionForCurrentScope = viewModel::invertSelectionForCurrentScope,
+            onToggleFavoritesForSelected = viewModel::toggleFavoritesForSelected,
+            onOpenBatchEngineDialog = viewModel::openBatchEngineDialog,
+            onOpenChannelEngineDialog = viewModel::openChannelEngineDialog,
+            onOpenCategoryEngineDialog = viewModel::openCategoryEngineDialog,
+            onDismissEngineDialogs = viewModel::dismissEngineDialogs,
+            onApplyEngineToChannel = viewModel::applyEngineToChannel,
+            onApplyEngineToCategory = viewModel::applyEngineToCategory,
+            onApplyEngineToSelected = viewModel::applyEngineToSelected,
+            onOpenConfirmDeleteDialog = viewModel::openConfirmDeleteDialog,
+            onDismissConfirmDeleteDialog = viewModel::dismissConfirmDeleteDialog,
+            onConfirmPermanentDeleteSelected = viewModel::confirmPermanentDeleteSelected,
+            onOpenBatchSortDialog = viewModel::openBatchSortDialog,
+            onDismissBatchSortDialog = viewModel::dismissBatchSortDialog,
+            channelHashFor = viewModel::channelHashFor,
         )
         if (showTvBufferDialog) {
             BufferSettingsDialog(

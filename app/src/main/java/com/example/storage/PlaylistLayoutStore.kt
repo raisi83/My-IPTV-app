@@ -1,6 +1,7 @@
 package com.example.storage
 
 import android.content.Context
+import com.example.model.ChannelPlayerEngine
 import com.example.model.ChannelSortMode
 import com.example.model.GroupSortMode
 import com.example.model.LoginSourceMode
@@ -80,6 +81,13 @@ class PlaylistLayoutStore(
             val channelRenames = readStringMap(json, KEY_CHANNEL_RENAMES)
                 .filterKeys { it.startsWith(HASH_PREFIX) }
             val selectionOrderEntries = readSelectionOrderEntries(json, KEY_SELECTION_ORDER)
+            val channelPlayerEngines = readEngineMap(json, KEY_CHANNEL_ENGINES)
+                .filterKeys { it.startsWith(HASH_PREFIX) }
+            val categoryPlayerEngines = readEngineMap(json, KEY_CATEGORY_ENGINES)
+            val deletedChannels = readStringList(json, KEY_DELETED_CHANNELS)
+                .filter { it.startsWith(HASH_PREFIX) }
+                .toSet()
+            val deletedCategories = readStringList(json, KEY_DELETED_CATEGORIES).toSet()
 
             PlaylistLayout(
                 categoryOrder = categoryOrder,
@@ -94,6 +102,10 @@ class PlaylistLayoutStore(
                 groupSortMode = GroupSortMode.fromStorage(json.optString(KEY_GROUP_SORT_MODE, null)),
                 removeNamePrefixes = json.optBoolean(KEY_REMOVE_PREFIXES, false),
                 selectionOrderEntries = selectionOrderEntries,
+                channelPlayerEngines = channelPlayerEngines,
+                categoryPlayerEngines = categoryPlayerEngines,
+                deletedChannels = deletedChannels,
+                deletedCategories = deletedCategories,
             )
         } catch (_: Exception) {
             PlaylistLayout()
@@ -152,6 +164,36 @@ class PlaylistLayoutStore(
                 put(KEY_REMOVE_PREFIXES, layout.removeNamePrefixes)
                 if (layout.selectionOrderEntries.isNotEmpty()) {
                     put(KEY_SELECTION_ORDER, writeSelectionOrderEntries(layout.selectionOrderEntries))
+                }
+                if (layout.channelPlayerEngines.isNotEmpty()) {
+                    put(
+                        KEY_CHANNEL_ENGINES,
+                        JSONObject().apply {
+                            for ((hash, engine) in layout.channelPlayerEngines) {
+                                if (hash.startsWith(HASH_PREFIX) && engine != ChannelPlayerEngine.DEFAULT) {
+                                    put(hash, engine.storageValue)
+                                }
+                            }
+                        },
+                    )
+                }
+                if (layout.categoryPlayerEngines.isNotEmpty()) {
+                    put(
+                        KEY_CATEGORY_ENGINES,
+                        JSONObject().apply {
+                            for ((group, engine) in layout.categoryPlayerEngines) {
+                                if (group.isNotBlank() && engine != ChannelPlayerEngine.DEFAULT) {
+                                    put(group, engine.storageValue)
+                                }
+                            }
+                        },
+                    )
+                }
+                if (layout.deletedChannels.isNotEmpty()) {
+                    put(KEY_DELETED_CHANNELS, JSONArray(layout.deletedChannels.filter { it.startsWith(HASH_PREFIX) }))
+                }
+                if (layout.deletedCategories.isNotEmpty()) {
+                    put(KEY_DELETED_CATEGORIES, JSONArray(layout.deletedCategories.toList()))
                 }
             }
             tempFile.writeText(json.toString(), Charsets.UTF_8)
@@ -310,6 +352,18 @@ class PlaylistLayoutStore(
         }
     }
 
+    private fun readEngineMap(json: JSONObject, key: String): Map<String, ChannelPlayerEngine> = buildMap {
+        val obj = json.optJSONObject(key) ?: return@buildMap
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val engine = ChannelPlayerEngine.fromStorage(obj.optString(k, null))
+            if (k.isNotBlank() && engine != ChannelPlayerEngine.DEFAULT) {
+                put(k, engine)
+            }
+        }
+    }
+
     companion object {
         private const val DIR_NAME = "playlist_layout"
         private const val HASH_PREFIX = "sha256:"
@@ -325,6 +379,10 @@ class PlaylistLayoutStore(
         private const val KEY_GROUP_SORT_MODE = "group_sort_mode"
         private const val KEY_REMOVE_PREFIXES = "remove_name_prefixes"
         private const val KEY_SELECTION_ORDER = "selection_order_entries"
+        private const val KEY_CHANNEL_ENGINES = "channel_player_engines"
+        private const val KEY_CATEGORY_ENGINES = "category_player_engines"
+        private const val KEY_DELETED_CHANNELS = "deleted_channels"
+        private const val KEY_DELETED_CATEGORIES = "deleted_categories"
         private const val KEY_ENTRY_TYPE = "t"
         private const val KEY_ENTRY_HASH = "h"
         private const val KEY_ENTRY_GROUP = "g"

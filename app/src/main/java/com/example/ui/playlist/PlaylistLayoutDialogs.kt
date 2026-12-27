@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Star
@@ -74,12 +75,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.Channel
+import com.example.model.ChannelGroup
 import com.example.model.ChannelMergeMode
 import com.example.model.ChannelSortMode
 import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.GroupSortMode
 import com.example.model.HiddenCategoryItem
 import com.example.model.HiddenChannelItem
+import com.example.model.MovePlacement
 import com.example.model.MoveTarget
 import com.example.model.resolveGroupDisplayName
 import kotlinx.coroutines.delay
@@ -98,6 +101,7 @@ fun ChannelActionsDialog(
     categoryRenames: Map<String, String> = emptyMap(),
     selectionPriority: Int? = null,
     onToggleSelect: (() -> Unit)? = null,
+    onSelectEngine: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val firstRequester = remember { FocusRequester() }
@@ -194,6 +198,15 @@ fun ChannelActionsDialog(
                     )
                 }
 
+                if (onSelectEngine != null) {
+                    ActionMenuRow(
+                        icon = Icons.Rounded.PlayCircleOutline,
+                        label = stringResource(R.string.menu_playback_engine),
+                        onClick = onSelectEngine,
+                        modifier = Modifier.testTag("menu_channel_engine"),
+                    )
+                }
+
                 if (onToggleSelect != null) {
                     ActionMenuRow(
                         icon = Icons.Rounded.Check,
@@ -240,6 +253,7 @@ fun CategoryActionsDialog(
     onHide: () -> Unit,
     selectionPriority: Int? = null,
     onToggleSelect: (() -> Unit)? = null,
+    onSelectEngine: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val firstRequester = remember { FocusRequester() }
@@ -315,6 +329,15 @@ fun CategoryActionsDialog(
                     modifier = Modifier.testTag("menu_category_hide"),
                 )
 
+                if (onSelectEngine != null) {
+                    ActionMenuRow(
+                        icon = Icons.Rounded.PlayCircleOutline,
+                        label = stringResource(R.string.menu_playback_engine),
+                        onClick = onSelectEngine,
+                        modifier = Modifier.testTag("menu_category_engine"),
+                    )
+                }
+
                 if (onToggleSelect != null) {
                     ActionMenuRow(
                         icon = Icons.Rounded.Check,
@@ -362,14 +385,21 @@ fun CategoryActionsDialog(
 fun MoveToCategoryDialog(
     channel: Channel,
     categories: List<String>,
+    groups: List<ChannelGroup> = emptyList(),
+    channelHashFor: (String) -> String = { "" },
     customCategories: Set<String> = emptySet(),
     categoryRenames: Map<String, String> = emptyMap(),
-    onSelectCategory: (String) -> Unit,
-    onCreateAndMoveCategory: ((String) -> Unit)? = null,
+    onSelectCategory: (String, MovePlacement) -> Unit,
+    onCreateAndMoveCategory: ((String, MovePlacement) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    val targetCategories = remember(categories, channel.groupTitle) {
-        categories.filter { it != FAVORITES_GROUP_KEY && it != channel.groupTitle }.distinct()
+    var placementMode by remember { mutableStateOf(MovePlacementMode.BOTTOM) }
+    var pendingAnchorCategory by remember { mutableStateOf<String?>(null) }
+    val targetCategories = remember(categories, channel.groupTitle, placementMode) {
+        categories.filter {
+            it != FAVORITES_GROUP_KEY &&
+                (it != channel.groupTitle || placementMode != MovePlacementMode.BOTTOM)
+        }.distinct()
     }
     var creatingNew by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
@@ -404,95 +434,151 @@ fun MoveToCategoryDialog(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                if (onCreateAndMoveCategory != null) {
-                    if (creatingNew) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = newCategoryName,
-                                onValueChange = { newCategoryName = it },
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.create_category_name_hint)) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("move_new_category_input"),
+                val anchorCat = pendingAnchorCategory
+                if (anchorCat != null) {
+                    val destChannels = remember(groups, anchorCat, channel.id) {
+                        groups.firstOrNull { it.title == anchorCat }
+                            ?.channels
+                            ?.filterNot { it.id == channel.id }
+                            .orEmpty()
+                    }
+                    AnchorChannelPickerList(
+                        channels = destChannels,
+                        selectedAnchorId = null,
+                        onSelectChannel = { anchor ->
+                            onSelectCategory(
+                                anchorCat,
+                                buildMovePlacement(placementMode, channelHashFor(anchor.streamUrl)),
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        TextButton(
+                            onClick = { pendingAnchorCategory = null },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(text = stringResource(R.string.cancel))
+                        }
+                        if (destChannels.isEmpty()) {
+                            Button(
+                                onClick = { onSelectCategory(anchorCat, MovePlacement.Bottom) },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                TextButton(
-                                    onClick = { creatingNew = false },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) {
-                                    Text(stringResource(R.string.cancel))
-                                }
-                                Button(
-                                    onClick = {
-                                        val trimmed = newCategoryName.trim()
-                                        if (trimmed.isNotEmpty()) {
-                                            onCreateAndMoveCategory(trimmed)
-                                        }
-                                    },
-                                    enabled = newCategoryName.trim().isNotEmpty(),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("move_new_category_confirm"),
-                                ) {
-                                    Text(stringResource(R.string.create_and_move_action))
-                                }
+                                Text(text = stringResource(R.string.move_done))
                             }
                         }
-                    } else {
-                        ActionMenuRow(
-                            icon = Icons.Rounded.CreateNewFolder,
-                            label = stringResource(R.string.create_category_and_move_title),
-                            onClick = { creatingNew = true },
-                            modifier = Modifier.testTag("move_to_new_category_button"),
-                        )
-                    }
-                }
-
-                if (targetCategories.isEmpty()) {
-                    if (!creatingNew) {
-                        Text(
-                            text = stringResource(R.string.move_to_category_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 8.dp),
-                        )
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 280.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(targetCategories, key = { it }) { group ->
-                            val label = displayGroupTitle(resolveGroupDisplayName(group, categoryRenames))
+                    MovePlacementSelector(
+                        mode = placementMode,
+                        onModeChange = { placementMode = it },
+                    )
+
+                    if (onCreateAndMoveCategory != null) {
+                        if (creatingNew) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = newCategoryName,
+                                    onValueChange = { newCategoryName = it },
+                                    singleLine = true,
+                                    label = { Text(stringResource(R.string.create_category_name_hint)) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("move_new_category_input"),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                ) {
+                                    TextButton(
+                                        onClick = { creatingNew = false },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(stringResource(R.string.cancel))
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val trimmed = newCategoryName.trim()
+                                            if (trimmed.isNotEmpty()) {
+                                                val pl = if (placementMode == MovePlacementMode.TOP) MovePlacement.Top else MovePlacement.Bottom
+                                                onCreateAndMoveCategory(trimmed, pl)
+                                            }
+                                        },
+                                        enabled = newCategoryName.trim().isNotEmpty(),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("move_new_category_confirm"),
+                                    ) {
+                                        Text(stringResource(R.string.create_and_move_action))
+                                    }
+                                }
+                            }
+                        } else {
                             ActionMenuRow(
-                                icon = if (group in customCategories) Icons.Rounded.Folder else Icons.Rounded.DriveFileMove,
-                                label = label,
-                                onClick = { onSelectCategory(group) },
-                                useContentDirection = true,
-                                modifier = Modifier.testTag("target_category_${group.lowercase().replace(' ', '_')}"),
+                                icon = Icons.Rounded.CreateNewFolder,
+                                label = stringResource(R.string.create_category_and_move_title),
+                                onClick = { creatingNew = true },
+                                modifier = Modifier.testTag("move_to_new_category_button"),
                             )
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.02f)
-                            .testTag("move_to_category_cancel"),
+                    if (targetCategories.isEmpty()) {
+                        if (!creatingNew) {
+                            Text(
+                                text = stringResource(R.string.move_to_category_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(targetCategories, key = { it }) { group ->
+                                val baseLabel = displayGroupTitle(resolveGroupDisplayName(group, categoryRenames))
+                                val label = if (group == channel.groupTitle) {
+                                    "${stringResource(R.string.move_same_category_option)} ($baseLabel)"
+                                } else {
+                                    baseLabel
+                                }
+                                ActionMenuRow(
+                                    icon = if (group in customCategories) Icons.Rounded.Folder else Icons.Rounded.DriveFileMove,
+                                    label = label,
+                                    onClick = {
+                                        if (placementMode == MovePlacementMode.BEFORE || placementMode == MovePlacementMode.AFTER) {
+                                            pendingAnchorCategory = group
+                                        } else {
+                                            onSelectCategory(group, buildMovePlacement(placementMode, null))
+                                        }
+                                    },
+                                    useContentDirection = true,
+                                    modifier = Modifier.testTag("target_category_${group.lowercase().replace(' ', '_')}"),
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
                     ) {
-                        Text(text = stringResource(R.string.cancel))
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.02f)
+                                .testTag("move_to_category_cancel"),
+                        ) {
+                            Text(text = stringResource(R.string.cancel))
+                        }
                     }
                 }
             }
@@ -504,16 +590,19 @@ fun MoveToCategoryDialog(
 fun BatchMoveToCategoryDialog(
     selectedCount: Int,
     categories: List<String>,
+    groups: List<ChannelGroup> = emptyList(),
+    channelHashFor: (String) -> String = { "" },
     customCategories: Set<String> = emptySet(),
     categoryRenames: Map<String, String> = emptyMap(),
-    onSelectCategory: (targetGroup: String, placeAtTop: Boolean) -> Unit,
-    onCreateAndMoveCategory: (newGroup: String, placeAtTop: Boolean) -> Unit,
+    onSelectCategory: (targetGroup: String, placement: MovePlacement) -> Unit,
+    onCreateAndMoveCategory: (newGroup: String, placement: MovePlacement) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val targetCategories = remember(categories) {
         categories.filter { it != FAVORITES_GROUP_KEY }.distinct()
     }
-    var placeAtTop by remember { mutableStateOf(false) }
+    var placementMode by remember { mutableStateOf(MovePlacementMode.BOTTOM) }
+    var pendingAnchorCategory by remember { mutableStateOf<String?>(null) }
     var creatingNew by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
 
@@ -540,107 +629,132 @@ fun BatchMoveToCategoryDialog(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { placeAtTop = !placeAtTop }
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.selection_place_at_top_toggle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
+                val anchorCat = pendingAnchorCategory
+                if (anchorCat != null) {
+                    val destChannels = remember(groups, anchorCat) {
+                        groups.firstOrNull { it.title == anchorCat }?.channels.orEmpty()
+                    }
+                    AnchorChannelPickerList(
+                        channels = destChannels,
+                        selectedAnchorId = null,
+                        onSelectChannel = { anchor ->
+                            onSelectCategory(
+                                anchorCat,
+                                buildMovePlacement(placementMode, channelHashFor(anchor.streamUrl)),
+                            )
+                        },
                     )
-                    Switch(
-                        checked = placeAtTop,
-                        onCheckedChange = { placeAtTop = it },
-                        modifier = Modifier.testTag("batch_move_place_at_top_switch"),
-                    )
-                }
-
-                if (creatingNew) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = newCategoryName,
-                            onValueChange = { newCategoryName = it },
-                            singleLine = true,
-                            label = { Text(stringResource(R.string.create_category_name_hint)) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("batch_move_new_category_input"),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        TextButton(
+                            onClick = { pendingAnchorCategory = null },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            TextButton(
-                                onClick = { creatingNew = false },
+                            Text(text = stringResource(R.string.cancel))
+                        }
+                        if (destChannels.isEmpty()) {
+                            Button(
+                                onClick = { onSelectCategory(anchorCat, MovePlacement.Bottom) },
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                            Button(
-                                onClick = {
-                                    val trimmed = newCategoryName.trim()
-                                    if (trimmed.isNotEmpty()) {
-                                        onCreateAndMoveCategory(trimmed, placeAtTop)
-                                    }
-                                },
-                                enabled = newCategoryName.trim().isNotEmpty(),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("batch_move_new_category_confirm"),
-                            ) {
-                                Text(stringResource(R.string.create_and_move_action))
+                                Text(text = stringResource(R.string.move_done))
                             }
                         }
                     }
                 } else {
-                    ActionMenuRow(
-                        icon = Icons.Rounded.CreateNewFolder,
-                        label = stringResource(R.string.create_category_and_move_title),
-                        onClick = { creatingNew = true },
-                        modifier = Modifier.testTag("batch_move_to_new_category_button"),
+                    MovePlacementSelector(
+                        mode = placementMode,
+                        onModeChange = { placementMode = it },
                     )
-                }
 
-                if (targetCategories.isNotEmpty()) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 260.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(targetCategories, key = { it }) { group ->
-                            val label = displayGroupTitle(resolveGroupDisplayName(group, categoryRenames))
-                            ActionMenuRow(
-                                icon = if (group in customCategories) Icons.Rounded.Folder else Icons.Rounded.DriveFileMove,
-                                label = label,
-                                onClick = { onSelectCategory(group, placeAtTop) },
-                                useContentDirection = true,
-                                modifier = Modifier.testTag("batch_target_category_${group.lowercase().replace(' ', '_')}"),
+                    if (creatingNew) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = newCategoryName,
+                                onValueChange = { newCategoryName = it },
+                                singleLine = true,
+                                label = { Text(stringResource(R.string.create_category_name_hint)) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("batch_move_new_category_input"),
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            ) {
+                                TextButton(
+                                    onClick = { creatingNew = false },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.cancel))
+                                }
+                                Button(
+                                    onClick = {
+                                        val trimmed = newCategoryName.trim()
+                                        if (trimmed.isNotEmpty()) {
+                                            val pl = if (placementMode == MovePlacementMode.TOP) MovePlacement.Top else MovePlacement.Bottom
+                                            onCreateAndMoveCategory(trimmed, pl)
+                                        }
+                                    },
+                                    enabled = newCategoryName.trim().isNotEmpty(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("batch_move_new_category_confirm"),
+                                ) {
+                                    Text(stringResource(R.string.create_and_move_action))
+                                }
+                            }
+                        }
+                    } else {
+                        ActionMenuRow(
+                            icon = Icons.Rounded.CreateNewFolder,
+                            label = stringResource(R.string.create_category_and_move_title),
+                            onClick = { creatingNew = true },
+                            modifier = Modifier.testTag("batch_move_to_new_category_button"),
+                        )
+                    }
+
+                    if (targetCategories.isNotEmpty()) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(targetCategories, key = { it }) { group ->
+                                val label = displayGroupTitle(resolveGroupDisplayName(group, categoryRenames))
+                                ActionMenuRow(
+                                    icon = if (group in customCategories) Icons.Rounded.Folder else Icons.Rounded.DriveFileMove,
+                                    label = label,
+                                    onClick = {
+                                        if (placementMode == MovePlacementMode.BEFORE || placementMode == MovePlacementMode.AFTER) {
+                                            pendingAnchorCategory = group
+                                        } else {
+                                            onSelectCategory(group, buildMovePlacement(placementMode, null))
+                                        }
+                                    },
+                                    useContentDirection = true,
+                                    modifier = Modifier.testTag("batch_target_category_${group.lowercase().replace(' ', '_')}"),
+                                )
+                            }
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.02f)
-                            .testTag("batch_move_to_category_cancel"),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
                     ) {
-                        Text(text = stringResource(R.string.cancel))
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.02f)
+                                .testTag("batch_move_to_category_cancel"),
+                        ) {
+                            Text(text = stringResource(R.string.cancel))
+                        }
                     }
                 }
             }

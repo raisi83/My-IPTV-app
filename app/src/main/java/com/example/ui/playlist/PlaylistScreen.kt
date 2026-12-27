@@ -39,15 +39,18 @@ import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.Channel
 import com.example.model.ChannelMergeMode
+import com.example.model.ChannelPlayerEngine
 import com.example.model.ChannelQualityVariant
 import com.example.model.ChannelSortMode
 import com.example.model.GroupSortMode
 import com.example.model.HomeSection
 import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
+import com.example.model.MovePlacement
 import com.example.model.PlaylistUiState
 import com.example.model.matchesFavorite
 import com.example.model.resolveGroupDisplayName
+import com.example.storage.PlaybackPreferences
 import com.example.viewmodel.EpgScreenState
 import kotlinx.coroutines.launch
 
@@ -94,7 +97,7 @@ fun PlaylistScreen(
     onDismissCategoryMenu: () -> Unit,
     onOpenMoveToCategoryDialog: (Channel) -> Unit,
     onDismissMoveToCategoryDialog: () -> Unit,
-    onMoveChannelToCategory: (Channel, String) -> Unit,
+    onMoveChannelToCategory: (Channel, String, MovePlacement) -> Unit,
     onStartMoveChannel: (Channel) -> Unit,
     onStartMoveCategory: (String) -> Unit,
     onMoveActiveItem: (Int) -> Unit,
@@ -122,7 +125,7 @@ fun PlaylistScreen(
     onOpenCreateCategoryDialog: () -> Unit = {},
     onDismissCreateCategoryDialog: () -> Unit = {},
     onCreateCategory: (String) -> Unit = {},
-    onCreateCategoryAndMoveChannel: (Channel, String) -> Unit = { _, _ -> },
+    onCreateCategoryAndMoveChannel: (Channel, String, MovePlacement) -> Unit = { _, _, _ -> },
     onDeleteCustomCategory: (String) -> Unit = {},
     onOpenRenameCategoryDialog: (String) -> Unit = {},
     onDismissRenameCategoryDialog: () -> Unit = {},
@@ -140,11 +143,29 @@ fun PlaylistScreen(
     onClearSelection: () -> Unit = {},
     onOpenBatchMoveToCategoryDialog: () -> Unit = {},
     onDismissBatchMoveToCategoryDialog: () -> Unit = {},
-    onMoveSelectedToCategory: (String, Boolean) -> Unit = { _, _ -> },
-    onCreateCategoryAndMoveSelected: (String, Boolean) -> Unit = { _, _ -> },
+    onMoveSelectedToCategory: (String, MovePlacement) -> Unit = { _, _ -> },
+    onCreateCategoryAndMoveSelected: (String, MovePlacement) -> Unit = { _, _ -> },
     onMoveSelectedItems: (Int) -> Unit = {},
     onMoveSelectedItemsToEdge: (Boolean) -> Unit = {},
     onHideSelectedItems: () -> Unit = {},
+    onToggleManagementMode: () -> Unit = {},
+    onExitManagementMode: () -> Unit = {},
+    onSelectAllForCurrentScope: () -> Unit = {},
+    onInvertSelectionForCurrentScope: () -> Unit = {},
+    onToggleFavoritesForSelected: () -> Unit = {},
+    onOpenBatchEngineDialog: () -> Unit = {},
+    onOpenChannelEngineDialog: (Channel) -> Unit = {},
+    onOpenCategoryEngineDialog: (String) -> Unit = {},
+    onDismissEngineDialogs: () -> Unit = {},
+    onApplyEngineToChannel: (Channel, ChannelPlayerEngine) -> Unit = { _, _ -> },
+    onApplyEngineToCategory: (String, ChannelPlayerEngine, Boolean) -> Unit = { _, _, _ -> },
+    onApplyEngineToSelected: (ChannelPlayerEngine, Boolean) -> Unit = { _, _ -> },
+    onOpenConfirmDeleteDialog: () -> Unit = {},
+    onDismissConfirmDeleteDialog: () -> Unit = {},
+    onConfirmPermanentDeleteSelected: () -> Unit = {},
+    onOpenBatchSortDialog: () -> Unit = {},
+    onDismissBatchSortDialog: () -> Unit = {},
+    channelHashFor: (String) -> String = { "" },
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -324,6 +345,7 @@ fun PlaylistScreen(
                     onToggleSelect = if (!channelMenuFromFavorites) {
                         { onToggleChannelSelection(channel) }
                     } else null,
+                    onSelectEngine = { onOpenChannelEngineDialog(channel) },
                     onDismiss = onDismissChannelMenu,
                 )
             }
@@ -353,18 +375,22 @@ fun PlaylistScreen(
                     },
                     selectionPriority = state.selectedCategoryPriorities[groupTitle],
                     onToggleSelect = { onToggleCategorySelection(groupTitle) },
+                    onSelectEngine = { onOpenCategoryEngineDialog(groupTitle) },
                     onDismiss = onDismissCategoryMenu,
                 )
             }
 
             if (state.isBatchMoveToCategoryOpen) {
+                val loadedGroups = (state.playlistState as? PlaylistUiState.Loaded)?.groups.orEmpty()
                 BatchMoveToCategoryDialog(
                     selectedCount = state.selectedItemCount,
                     categories = state.visibleCategories,
+                    groups = loadedGroups,
+                    channelHashFor = channelHashFor,
                     customCategories = state.customCategories,
                     categoryRenames = state.categoryRenames,
-                    onSelectCategory = { targetGroup, placeAtTop ->
-                        onMoveSelectedToCategory(targetGroup, placeAtTop)
+                    onSelectCategory = { targetGroup, placement ->
+                        onMoveSelectedToCategory(targetGroup, placement)
                         showMessage(
                             context.getString(
                                 R.string.selection_moved_snackbar,
@@ -372,8 +398,8 @@ fun PlaylistScreen(
                             )
                         )
                     },
-                    onCreateAndMoveCategory = { newGroup, placeAtTop ->
-                        onCreateCategoryAndMoveSelected(newGroup, placeAtTop)
+                    onCreateAndMoveCategory = { newGroup, placement ->
+                        onCreateCategoryAndMoveSelected(newGroup, placement)
                         showMessage(
                             context.getString(
                                 R.string.selection_moved_snackbar,
@@ -386,13 +412,16 @@ fun PlaylistScreen(
             }
 
             state.moveToCategoryTarget?.let { channel ->
+                val loadedGroups = (state.playlistState as? PlaylistUiState.Loaded)?.groups.orEmpty()
                 MoveToCategoryDialog(
                     channel = channel,
                     categories = state.visibleCategories,
+                    groups = loadedGroups,
+                    channelHashFor = channelHashFor,
                     customCategories = state.customCategories,
                     categoryRenames = state.categoryRenames,
-                    onSelectCategory = { targetGroup ->
-                        onMoveChannelToCategory(channel, targetGroup)
+                    onSelectCategory = { targetGroup, placement ->
+                        onMoveChannelToCategory(channel, targetGroup, placement)
                         showMessage(
                             context.getString(
                                 R.string.channel_moved_to_category_snackbar,
@@ -401,8 +430,8 @@ fun PlaylistScreen(
                             )
                         )
                     },
-                    onCreateAndMoveCategory = { newGroup ->
-                        onCreateCategoryAndMoveChannel(channel, newGroup)
+                    onCreateAndMoveCategory = { newGroup, placement ->
+                        onCreateCategoryAndMoveChannel(channel, newGroup, placement)
                         showMessage(
                             context.getString(
                                 R.string.channel_moved_to_category_snackbar,
@@ -452,6 +481,91 @@ fun PlaylistScreen(
                         onSelectManualQuality(channel, variant)
                     },
                     onDismiss = onDismissManualQualityDialog,
+                )
+            }
+
+            val globalUseMpv = remember(
+                context,
+                state.showBatchEngineDialog,
+                state.engineDialogTargetChannel,
+                state.engineDialogTargetCategory,
+            ) {
+                PlaybackPreferences(context).load().useMpv
+            }
+            fun engineLabel(engine: ChannelPlayerEngine): String = context.getString(
+                when (engine) {
+                    ChannelPlayerEngine.DEFAULT -> R.string.engine_default_title
+                    ChannelPlayerEngine.EXOPLAYER -> R.string.engine_exoplayer_title
+                    ChannelPlayerEngine.MPV -> R.string.engine_mpv_title
+                }
+            )
+            state.engineDialogTargetChannel?.let { channel ->
+                PlaybackEnginePickerDialog(
+                    title = context.getString(R.string.engine_picker_title_channel),
+                    subtitle = formatChannelName(channel),
+                    currentEngine = state.channelPlayerEngineById[channel.id] ?: ChannelPlayerEngine.DEFAULT,
+                    globalUseMpv = globalUseMpv,
+                    showOverrideChannelsCheckbox = false,
+                    onApply = { engine, _ ->
+                        onApplyEngineToChannel(channel, engine)
+                        showMessage(context.getString(R.string.engine_updated_snackbar, engineLabel(engine)))
+                    },
+                    onDismiss = onDismissEngineDialogs,
+                )
+            }
+            state.engineDialogTargetCategory?.let { groupTitle ->
+                val shownTitle = resolveGroupDisplayName(groupTitle, state.categoryRenames)
+                PlaybackEnginePickerDialog(
+                    title = context.getString(R.string.engine_picker_title_category),
+                    subtitle = displayGroupTitle(shownTitle),
+                    currentEngine = state.categoryPlayerEngines[groupTitle] ?: ChannelPlayerEngine.DEFAULT,
+                    globalUseMpv = globalUseMpv,
+                    showOverrideChannelsCheckbox = true,
+                    onApply = { engine, overrideChannels ->
+                        onApplyEngineToCategory(groupTitle, engine, overrideChannels)
+                        showMessage(context.getString(R.string.engine_updated_snackbar, engineLabel(engine)))
+                    },
+                    onDismiss = onDismissEngineDialogs,
+                )
+            }
+            if (state.showBatchEngineDialog) {
+                PlaybackEnginePickerDialog(
+                    title = context.getString(R.string.engine_picker_title_batch, state.selectedItemCount),
+                    currentEngine = ChannelPlayerEngine.DEFAULT,
+                    globalUseMpv = globalUseMpv,
+                    showOverrideChannelsCheckbox = state.selectedCategoryCount > 0,
+                    onApply = { engine, overrideChannels ->
+                        onApplyEngineToSelected(engine, overrideChannels)
+                        showMessage(context.getString(R.string.engine_updated_snackbar, engineLabel(engine)))
+                    },
+                    onDismiss = onDismissEngineDialogs,
+                )
+            }
+
+            if (state.showConfirmDeleteDialog) {
+                ConfirmPermanentDeleteDialog(
+                    count = state.pendingDeleteCount.coerceAtLeast(state.selectedItemCount),
+                    onConfirm = {
+                        val deletedCount = state.pendingDeleteCount.coerceAtLeast(state.selectedItemCount)
+                        onConfirmPermanentDeleteSelected()
+                        showMessage(context.getString(R.string.selection_deleted_snackbar, deletedCount))
+                    },
+                    onDismiss = onDismissConfirmDeleteDialog,
+                )
+            }
+
+            if (state.showBatchSortDialog) {
+                BatchSortDialog(
+                    groupSortMode = state.groupSortMode,
+                    channelSortMode = state.channelSortMode,
+                    hasSelection = state.selectedItemCount > 0,
+                    onSelectGroupSortMode = onSelectGroupSortMode,
+                    onSelectChannelSortMode = onSelectChannelSortMode,
+                    onMoveSelectedUp = { onMoveSelectedItems(-1) },
+                    onMoveSelectedDown = { onMoveSelectedItems(1) },
+                    onMoveSelectedToTop = { onMoveSelectedItemsToEdge(true) },
+                    onMoveSelectedToBottom = { onMoveSelectedItemsToEdge(false) },
+                    onDismiss = onDismissBatchSortDialog,
                 )
             }
 
@@ -558,17 +672,34 @@ fun PlaylistScreen(
                             selectedChannelPriorities = state.selectedChannelPriorities,
                             selectedCategoryPriorities = state.selectedCategoryPriorities,
                             selectedItemCount = state.selectedItemCount,
+                            selectedChannelCount = state.selectedChannelCount,
+                            selectedCategoryCount = state.selectedCategoryCount,
+                            isManagementMode = state.isManagementMode,
+                            channelPlayerEngineById = state.channelPlayerEngineById,
+                            categoryPlayerEngines = state.categoryPlayerEngines,
                             hasSelectedChannelsInCurrentGroup = state.hasSelectedChannelsInCurrentGroup,
+                            onToggleManagementMode = onToggleManagementMode,
+                            onExitManagementMode = onExitManagementMode,
                             onToggleChannelSelection = onToggleChannelSelection,
+                            onToggleCategorySelection = onToggleCategorySelection,
+                            onSelectAllForCurrentScope = onSelectAllForCurrentScope,
+                            onInvertSelectionForCurrentScope = onInvertSelectionForCurrentScope,
                             onMoveSelectedUp = { onMoveSelectedItems(-1) },
                             onMoveSelectedDown = { onMoveSelectedItems(1) },
                             onMoveSelectedToTop = { onMoveSelectedItemsToEdge(true) },
                             onOpenBatchMoveToCategory = onOpenBatchMoveToCategoryDialog,
+                            onOpenBatchEngineDialog = onOpenBatchEngineDialog,
+                            onToggleFavoritesForSelected = {
+                                onToggleFavoritesForSelected()
+                                showMessage(context.getString(R.string.management_favorites_updated_snackbar))
+                            },
                             onHideSelected = {
                                 val count = state.selectedItemCount
                                 onHideSelectedItems()
                                 showMessage(context.getString(R.string.selection_hidden_snackbar, count))
                             },
+                            onOpenConfirmDeleteDialog = onOpenConfirmDeleteDialog,
+                            onOpenBatchSortDialog = onOpenBatchSortDialog,
                             onClearSelection = onClearSelection,
                         )
                     } else {
@@ -623,17 +754,34 @@ fun PlaylistScreen(
                                     selectedChannelPriorities = state.selectedChannelPriorities,
                                     selectedCategoryPriorities = state.selectedCategoryPriorities,
                                     selectedItemCount = state.selectedItemCount,
+                                    selectedChannelCount = state.selectedChannelCount,
+                                    selectedCategoryCount = state.selectedCategoryCount,
+                                    isManagementMode = state.isManagementMode,
+                                    channelPlayerEngineById = state.channelPlayerEngineById,
+                                    categoryPlayerEngines = state.categoryPlayerEngines,
                                     hasSelectedChannelsInCurrentGroup = state.hasSelectedChannelsInCurrentGroup,
+                                    onToggleManagementMode = onToggleManagementMode,
+                                    onExitManagementMode = onExitManagementMode,
                                     onToggleChannelSelection = onToggleChannelSelection,
+                                    onToggleCategorySelection = onToggleCategorySelection,
+                                    onSelectAllForCurrentScope = onSelectAllForCurrentScope,
+                                    onInvertSelectionForCurrentScope = onInvertSelectionForCurrentScope,
                                     onMoveSelectedUp = { onMoveSelectedItems(-1) },
                                     onMoveSelectedDown = { onMoveSelectedItems(1) },
                                     onMoveSelectedToTop = { onMoveSelectedItemsToEdge(true) },
                                     onOpenBatchMoveToCategory = onOpenBatchMoveToCategoryDialog,
+                                    onOpenBatchEngineDialog = onOpenBatchEngineDialog,
+                                    onToggleFavoritesForSelected = {
+                                        onToggleFavoritesForSelected()
+                                        showMessage(context.getString(R.string.management_favorites_updated_snackbar))
+                                    },
                                     onHideSelected = {
                                         val count = state.selectedItemCount
                                         onHideSelectedItems()
                                         showMessage(context.getString(R.string.selection_hidden_snackbar, count))
                                     },
+                                    onOpenConfirmDeleteDialog = onOpenConfirmDeleteDialog,
+                                    onOpenBatchSortDialog = onOpenBatchSortDialog,
                                     onClearSelection = onClearSelection,
                                 )
                             }
