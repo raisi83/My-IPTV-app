@@ -77,7 +77,10 @@ import com.example.util.StartupTiming
 import com.example.viewmodel.EpgViewModel
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.VodViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val EPG_STARTUP_DELAY_MS = 4_000L
 
 @Composable
 fun MyIptvApp(
@@ -181,6 +184,8 @@ fun MyIptvApp(
         val loaded = loadedPlaylist ?: return@LaunchedEffect
         val mode = state.loadedSourceMode ?: return@LaunchedEffect
         if (state.playlistLoadVersion > 0L) {
+            // Keep the guide from competing with the first screen for the CPU.
+            if (state.playlistLoadVersion == 1L) delay(EPG_STARTUP_DELAY_MS)
             epgViewModel.onPlaylistReady(
                 channels = loaded.channels,
                 playlistEpgUrl = loaded.epgUrl,

@@ -27,12 +27,14 @@ import com.example.network.PlaylistRepository
 import com.example.network.XtreamApiClient
 import com.example.parser.M3uParser
 import com.example.storage.LocaleHelper
+import com.example.storage.M3uListCache
 import com.example.storage.PlaylistLayoutStore
 import com.example.storage.PlaylistPreferences
 import com.example.storage.XtreamCredentialsStore
 import com.example.util.StartupTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,10 +47,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val CACHE_REFRESH_DELAY_MS = 15_000L
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferences = PlaylistPreferences(application.applicationContext)
-    private val repository = PlaylistRepository(preferences = preferences)
+    private val repository = PlaylistRepository(
+        preferences = preferences,
+        listCache = M3uListCache(File(application.cacheDir, "m3u")),
+    )
     private val xtreamStore = XtreamCredentialsStore(application.applicationContext)
     private val xtreamListCache = XtreamListCache(File(application.cacheDir, "xtream_live"))
     private val xtreamClient = XtreamApiClient(listCache = xtreamListCache)
@@ -122,6 +129,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged()
             combine(preferences.favoriteStreamUrls, loadedChannels) { keys, channels ->
                 buildSet {
+                    if (keys.isEmpty()) return@buildSet
                     channels.orEmpty().forEach { channel ->
                         if (preferences.favoriteKey(channel.streamUrl) in keys) {
                             add(channel.streamUrl)
@@ -157,7 +165,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (mode == LoginSourceMode.XTREAM && hasXtream) {
                 signInXtream(useCache = true)
             } else if (mode == LoginSourceMode.M3U_URL && savedUrl.isNotBlank()) {
-                loadPlaylist(savedUrl)
+                loadPlaylist(savedUrl, useCache = true)
             }
         }
         val job = loadJob
@@ -295,7 +303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showChangeUrlSheet = false) }
     }
 
-    fun loadPlaylist(overrideUrl: String? = null) {
+    fun loadPlaylist(overrideUrl: String? = null, useCache: Boolean = false) {
         val rawUrl = (overrideUrl ?: _uiState.value.urlInput).trim()
         if (!M3uParser.isValidHttpUrl(rawUrl)) {
             _uiState.update {
@@ -321,7 +329,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            when (val result = repository.fetchAndParsePlaylist(rawUrl)) {
+            when (val result = repository.fetchAndParsePlaylist(rawUrl, useCache)) {
                 is PlaylistLoadResult.Success -> {
                     preferences.saveLastSourceMode(LoginSourceMode.M3U_URL)
                     val applied = layoutController.loadAndApplyPlaylist(
@@ -378,6 +386,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 epgUrl = result.epgUrl,
                             ),
                         )
+                    }
+                    if (result.fromCache) {
+                        viewModelScope.launch { repository.refreshCache(result.playlistUrl) }
                     }
                 }
 
@@ -481,6 +492,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         mergeMode = _uiState.value.channelMergeMode,
                     )
                     _activeXtreamCredentials.value = credentials
+                    val publishStartNs = StartupTiming.startMs()
                     _uiState.update {
                         it.copy(
                             sourceMode = LoginSourceMode.XTREAM,
@@ -528,8 +540,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             ),
                         )
                     }
+                    StartupTiming.log(
+                        stage = "state_published",
+                        durationMs = StartupTiming.elapsedMs(publishStartNs),
+                    )
                     if (fromCache) {
-                        viewModelScope.launch { xtreamClient.refreshCache(credentials) }
+                        viewModelScope.launch {
+                            delay(CACHE_REFRESH_DELAY_MS)
+                            xtreamClient.refreshCache(credentials)
+                        }
                     }
                 }
 
