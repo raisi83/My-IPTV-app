@@ -478,4 +478,5 @@
     <string name="selection_deleted_snackbar">Permanently deleted %1$d selected items</string>
     <string name="batch_sort_title">Sort &amp; reorder</string>
     <string name="selection_move_bottom_cd">Move selected to bottom</string>
+    <string name="track_numbered">Track %1$d</string>
 </resources>

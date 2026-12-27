@@ -21,7 +21,7 @@ object XmltvParser {
     const val WINDOW_HOURS = 24L
     const val WINDOW_MS = WINDOW_HOURS * 60L * 60L * 1000L
     private const val MAX_PROGRAMMES_PER_CHANNEL = 120
-    private const val MAX_TOTAL_PROGRAMMES = 25_000
+    private const val MAX_TOTAL_PROGRAMMES = 60_000
     private const val MAX_TITLE_LENGTH = 200
     private const val MAX_XMLTV_CHANNEL_MAPPINGS = 25_000
 

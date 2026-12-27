@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
+import com.example.R
 import com.example.model.BufferMode
 import com.example.model.Channel
 import com.example.model.MediaTrackKind
@@ -33,6 +34,7 @@ import com.example.model.PlaybackStatus
 import com.example.model.StreamType
 import com.example.network.HttpClientProvider
 import com.example.parser.M3uParser
+import com.example.storage.LocaleHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -258,7 +260,7 @@ class PlayerController(
                 val lang = format.language?.takeIf { it.isNotBlank() && it != "und" }
                 val label = format.label?.takeIf { it.isNotBlank() }
                     ?: lang?.uppercase()
-                    ?: "Track $trackNumber"
+                    ?: LocaleHelper.wrapContext(context).getString(R.string.track_numbered, trackNumber)
                 val detail = if (lang != null && !label.contains(lang, ignoreCase = true)) {
                     "$label ($lang)"
                 } else {

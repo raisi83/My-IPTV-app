@@ -9,7 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
@@ -30,33 +32,21 @@ class PlaylistRepository(
         }
 
         val downloadStartNs = StartupTiming.startMs()
-        val bodyResult = withContext(Dispatchers.IO) {
-            downloadPlaylist(url)
+        val downloadResult = withContext(Dispatchers.IO) {
+            downloadAndParsePlaylist(url)
         }
 
-        val bodyText = when (bodyResult) {
-            is DownloadResult.Success -> bodyResult.body
-            is DownloadResult.Failure -> return bodyResult.error
+        val parsed = when (downloadResult) {
+            is DownloadResult.Success -> downloadResult.playlist
+            is DownloadResult.Failure -> return downloadResult.error
         }
+        val channels = parsed.channels
+        val epgUrl = parsed.epgUrl
+        val groups = withContext(Dispatchers.Default) { M3uParser.groupChannels(channels) }
         StartupTiming.setSourceInfo(sourceType = "M3U", usedCache = false)
         StartupTiming.log(
-            stage = "m3u_download",
+            stage = "m3u_download_parse",
             durationMs = StartupTiming.elapsedMs(downloadStartNs),
-            details = "chars=${bodyText.length}",
-        )
-
-        if (bodyText.isBlank()) {
-            return PlaylistLoadResult.EmptyPlaylist
-        }
-
-        val parseStartNs = StartupTiming.startMs()
-        val (channels, groups, epgUrl) = withContext(Dispatchers.Default) {
-            val parsed = M3uParser.parsePlaylist(bodyText, basePlaylistUrl = url)
-            Triple(parsed.channels, M3uParser.groupChannels(parsed.channels), parsed.epgUrl)
-        }
-        StartupTiming.log(
-            stage = "m3u_parse",
-            durationMs = StartupTiming.elapsedMs(parseStartNs),
             details = "channels=${channels.size}, groups=${groups.size}",
         )
 
@@ -73,7 +63,7 @@ class PlaylistRepository(
         )
     }
 
-    private fun downloadPlaylist(url: String): DownloadResult {
+    private fun downloadAndParsePlaylist(url: String): DownloadResult {
         val request = try {
             Request.Builder()
                 .url(url)
@@ -102,26 +92,20 @@ class PlaylistRepository(
                 // Guard against accidentally pointing at a huge binary file
                 val contentLength = body.contentLength()
                 if (contentLength > MAX_PLAYLIST_BYTES) {
-                    return DownloadResult.Failure(
-                        PlaylistLoadResult.NetworkError(
-                            kind = PlaylistNetworkErrorKind.FILE_TOO_LARGE,
-                        )
-                    )
+                    return tooLarge()
                 }
 
-                val bytes = body.source().use { source ->
-                    source.request(MAX_PLAYLIST_BYTES + 1)
-                    if (source.buffer.size > MAX_PLAYLIST_BYTES) {
-                        return DownloadResult.Failure(
-                            PlaylistLoadResult.NetworkError(
-                                kind = PlaylistNetworkErrorKind.FILE_TOO_LARGE,
-                            )
-                        )
-                    }
-                    source.readByteArray()
+                // Servers often omit Content-Length, so the limit is also enforced while reading.
+                val limited = SizeLimitedInputStream(body.byteStream(), MAX_PLAYLIST_BYTES)
+                val playlist = limited.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    M3uParser.parsePlaylist(lines, basePlaylistUrl = url)
                 }
-                DownloadResult.Success(bytes.toString(Charsets.UTF_8))
+                DownloadResult.Success(playlist)
             }
+        } catch (_: PlaylistTooLargeException) {
+            tooLarge()
+        } catch (_: OutOfMemoryError) {
+            tooLarge()
         } catch (_: UnknownHostException) {
             DownloadResult.Failure(
                 PlaylistLoadResult.NetworkError(kind = PlaylistNetworkErrorKind.UNKNOWN_HOST)
@@ -142,12 +126,35 @@ class PlaylistRepository(
         }
     }
 
+    private fun tooLarge() = DownloadResult.Failure(
+        PlaylistLoadResult.NetworkError(kind = PlaylistNetworkErrorKind.FILE_TOO_LARGE)
+    )
+
+    private class PlaylistTooLargeException : IOException()
+
+    private class SizeLimitedInputStream(
+        input: InputStream,
+        private val limit: Long,
+    ) : FilterInputStream(input) {
+        private var total = 0L
+
+        override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            super.read(b, off, len).also { if (it > 0) count(it) }
+
+        private fun count(n: Int) {
+            total += n
+            if (total > limit) throw PlaylistTooLargeException()
+        }
+    }
+
     private sealed interface DownloadResult {
-        data class Success(val body: String) : DownloadResult
+        data class Success(val playlist: M3uParser.ParsedM3uPlaylist) : DownloadResult
         data class Failure(val error: PlaylistLoadResult) : DownloadResult
     }
 
     companion object {
-        private const val MAX_PLAYLIST_BYTES = 25L * 1024L * 1024L
+        private const val MAX_PLAYLIST_BYTES = 80L * 1024L * 1024L
     }
 }

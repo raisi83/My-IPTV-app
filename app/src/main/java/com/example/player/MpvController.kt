@@ -8,10 +8,12 @@ import android.view.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.R
 import com.example.model.BufferMode
 import com.example.model.MediaTrackKind
 import com.example.model.MediaTrackOption
 import com.example.network.HttpClientProvider
+import com.example.storage.LocaleHelper
 import dev.jdtech.mpv.MPVLib
 
 enum class MpvStatus { LOADING, PLAYING, ENDED, ERROR }
@@ -75,6 +77,9 @@ class MpvController internal constructor(
     private var lastPositionMs: Long = 0L
     private var lastDurationMs: Long = 0L
 
+    private var resumeOnFocusGain = false
+    private var trackLabel: (Int) -> String = { "Track $it" }
+
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
 
@@ -94,10 +99,11 @@ class MpvController internal constructor(
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                     .build()
             )
-            .setOnAudioFocusChangeListener { change ->
-                if (change < 0) pause(true)
-            }
+            .setOnAudioFocusChangeListener(::onAudioFocusChange)
             .build()
+        trackLabel = { number ->
+            LocaleHelper.wrapContext(context).getString(R.string.track_numbered, number)
+        }
         audioManager = manager
         focusRequest = request
 
@@ -127,6 +133,20 @@ class MpvController internal constructor(
         status = if (mpv == null) MpvStatus.ERROR else MpvStatus.LOADING
     }
 
+    /** Resumes after a temporary interruption, but never overrides a pause chosen elsewhere. */
+    internal fun onAudioFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnFocusGain) pause(false)
+            AudioManager.AUDIOFOCUS_LOSS -> pause(true)
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
+            -> if (!paused) {
+                pause(true)
+                resumeOnFocusGain = true
+            }
+        }
+    }
+
     private fun acquireAudioFocus() {
         val manager = audioManager
         val request = focusRequest
@@ -154,6 +174,7 @@ class MpvController internal constructor(
         lastPositionMs = 0L
         lastDurationMs = 0L
         paused = false
+        resumeOnFocusGain = false
         url = streamUrl
         acquireAudioFocus()
         if (surfaceAttached) load(preservePause = false) else if (mpv != null) status = MpvStatus.LOADING
@@ -167,6 +188,7 @@ class MpvController internal constructor(
         lastPositionMs = startMs
         lastDurationMs = 0L
         paused = false
+        resumeOnFocusGain = false
         url = streamUrl
         acquireAudioFocus()
         if (surfaceAttached) load(preservePause = false) else if (mpv != null) status = MpvStatus.LOADING
@@ -184,6 +206,7 @@ class MpvController internal constructor(
 
     fun pause(value: Boolean) {
         val player = mpv ?: return
+        resumeOnFocusGain = false
         paused = value
         player.setPropertyBoolean("pause", value)
     }
@@ -275,7 +298,7 @@ class MpvController internal constructor(
             val title = runCatching { player.getPropertyString("track-list/$i/title") }.getOrNull()
                 ?.takeIf { it.isNotBlank() }
             val selected = runCatching { player.getPropertyString("track-list/$i/selected") }.getOrNull() == "yes"
-            val baseLabel = title ?: lang?.uppercase() ?: "Track $indexLabel"
+            val baseLabel = title ?: lang?.uppercase() ?: trackLabel(indexLabel)
             val displayLabel = if (lang != null && !baseLabel.contains(lang, ignoreCase = true)) {
                 "$baseLabel ($lang)"
             } else {

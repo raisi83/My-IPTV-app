@@ -55,9 +55,11 @@ object M3uParser {
         return parsePlaylist(content, basePlaylistUrl).channels
     }
 
-    fun parsePlaylist(content: String, basePlaylistUrl: String? = null): ParsedM3uPlaylist {
-        val sanitized = content.removePrefix("\uFEFF")
-        val lines = sanitized.lineSequence()
+    fun parsePlaylist(content: String, basePlaylistUrl: String? = null): ParsedM3uPlaylist =
+        parsePlaylist(content.lineSequence(), basePlaylistUrl)
+
+    /** Streaming variant, so a large playlist never has to be held in memory as one String. */
+    fun parsePlaylist(lines: Sequence<String>, basePlaylistUrl: String? = null): ParsedM3uPlaylist {
 
         val channels = mutableListOf<Channel>()
         var headerEpgUrl: String? = null
@@ -66,7 +68,7 @@ object M3uParser {
         var index = 0
 
         for (rawLine in lines) {
-            val line = rawLine.trim()
+            val line = rawLine.removePrefix("\uFEFF").trim()
             if (line.isEmpty()) continue
 
             when {

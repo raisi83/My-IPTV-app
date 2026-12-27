@@ -1,6 +1,7 @@
 package com.example
 
 import android.graphics.SurfaceTexture
+import android.media.AudioManager
 import android.view.Surface
 import com.example.player.MpvController
 import com.example.player.MpvEngine
@@ -41,6 +42,24 @@ class MpvControllerTest {
     fun tearDown() {
         surface.release()
         surfaceTexture.release()
+    }
+
+    @Test
+    fun transientFocusLossResumesOnGain() {
+        controller.play("https://example.test/live.ts")
+        controller.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertTrue(controller.paused)
+        controller.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertFalse(controller.paused)
+    }
+
+    @Test
+    fun focusGainKeepsUserPause() {
+        controller.play("https://example.test/live.ts")
+        controller.pause(true)
+        controller.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        controller.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertTrue(controller.paused)
     }
 
     @Test

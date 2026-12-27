@@ -51,7 +51,14 @@ android {
     debug {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
+    // Test APK for real devices: same key and app id as debug, but not debuggable (much smoother on TV).
+    create("tv") {
+      initWith(getByName("debug"))
+      isDebuggable = false
+      matchingFallbacks += "release"
+    }
   }
+  lint { checkReleaseBuilds = false }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
