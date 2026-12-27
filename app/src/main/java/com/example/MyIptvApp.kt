@@ -35,6 +35,7 @@ import com.example.model.BrightnessSettings
 import com.example.model.BufferMode
 import com.example.model.Channel
 import com.example.model.ChannelMergeMode
+import com.example.model.ChannelPlayerEngine
 import com.example.model.DiagnosticSnapshot
 import com.example.model.EpgNowNext
 import com.example.model.HomeSection
@@ -339,6 +340,9 @@ fun MyIptvApp(
         ) {
             viewModel.resolveUseMpv(activeChannel, useMpv)
         }
+        val hasActiveEngineOverride =
+            (state.channelPlayerEngineById[activeChannel.id]?.takeIf { it != ChannelPlayerEngine.DEFAULT } != null) ||
+                (state.categoryPlayerEngines[activeChannel.groupTitle]?.takeIf { it != ChannelPlayerEngine.DEFAULT } != null)
         key(bufferMode, activeChannel.id, activeChannelUseMpv) {
             if (activeChannelUseMpv) {
                 MpvPlayerScreen(
@@ -347,7 +351,13 @@ fun MyIptvApp(
                     onPreviousChannel = viewModel::playPreviousChannel,
                     onNextChannel = viewModel::playNextChannel,
                     onBack = viewModel::closePlayer,
-                    onUseExoPlayer = { selectMpv(false) },
+                    onUseExoPlayer = {
+                        if (hasActiveEngineOverride) {
+                            viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.EXOPLAYER)
+                        } else {
+                            selectMpv(false)
+                        }
+                    },
                     bufferMode = bufferMode,
                     onSelectBufferMode = ::selectBufferMode,
                     epgNowNext = activeEpg,
@@ -364,7 +374,13 @@ fun MyIptvApp(
                 )
             } else PlayerScreen(
                 channel = activeChannel,
-                onUseMpv = { selectMpv(true) },
+                onUseMpv = {
+                    if (hasActiveEngineOverride) {
+                        viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.MPV)
+                    } else {
+                        selectMpv(true)
+                    }
+                },
                 canZapChannels = canZap,
                 onPreviousChannel = viewModel::playPreviousChannel,
                 onNextChannel = viewModel::playNextChannel,

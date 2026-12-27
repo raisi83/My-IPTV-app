@@ -259,4 +259,54 @@ class ChannelEngineAndDeleteTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun deleteCustomCategoryCleansEngineAndSelectionMetadata() {
+        val layout = PlaylistLayout(
+            customCategories = listOf("MyCustom"),
+            categoryOrder = listOf("MyCustom", "News"),
+            categoryPlayerEngines = mapOf("MyCustom" to ChannelPlayerEngine.MPV, "News" to ChannelPlayerEngine.EXOPLAYER),
+            selectionOrderEntries = listOf(
+                SelectionEntry.CategoryItem("MyCustom"),
+                SelectionEntry.ChannelItem("sha256:aaa11111", "a", "MyCustom"),
+                SelectionEntry.CategoryItem("News"),
+            ),
+        )
+        val updated = PlaylistLayoutHelper.deleteCustomCategory(layout, "MyCustom")
+        assertFalse("MyCustom" in updated.customCategories)
+        assertFalse(updated.categoryPlayerEngines.containsKey("MyCustom"))
+        assertEquals(ChannelPlayerEngine.EXOPLAYER, updated.categoryPlayerEngines["News"])
+        assertEquals(listOf(SelectionEntry.CategoryItem("News")), updated.selectionOrderEntries)
+    }
+
+    @Test
+    fun batchTenChannelsSetToMpvAndPlaylistRefreshPreservesPersonalOrder() {
+        val channels = (1..12).map { i -> ch("c$i", "Channel $i", "Mix", "http://example.com/$i") }
+        val selectedHashes = channels.take(10).map { hashOf(it.streamUrl) }
+        var layout = PlaylistLayoutHelper.setChannelsPlayerEngine(
+            layout = PlaylistLayout(),
+            channelHashes = selectedHashes,
+            engine = ChannelPlayerEngine.MPV,
+        )
+        layout = PlaylistLayoutHelper.moveChannelsToCategory(
+            layout = layout,
+            selectedChannels = listOf(
+                ResolvedChannelSelection(hashOf(channels[2].streamUrl), "Mix"),
+                ResolvedChannelSelection(hashOf(channels[0].streamUrl), "Mix"),
+            ),
+            toGroup = "Custom",
+            currentTargetHashes = emptyList(),
+            placement = MovePlacement.Top,
+        )
+        selectedHashes.forEach { hash ->
+            assertEquals(ChannelPlayerEngine.MPV, layout.resolvePlayerEngine(hash, "Mix"))
+        }
+        assertEquals(ChannelPlayerEngine.DEFAULT, layout.resolvePlayerEngine(hashOf(channels[10].streamUrl), "Mix"))
+
+        // Simulate playlist refresh with a new channel appended
+        val refreshed = channels + ch("c13", "Channel 13", "Mix", "http://example.com/13")
+        val applied = layout.applyTo(refreshed, ::hashOf)
+        assertEquals(listOf("c3", "c1"), applied.visibleGroups.first { it.title == "Custom" }.channels.map { it.id })
+        assertTrue(applied.visibleGroups.first { it.title == "Mix" }.channels.last().id == "c13")
+    }
 }

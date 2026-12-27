@@ -179,6 +179,11 @@ internal object PlaylistLayoutHelper {
         val nextRenames = layout.categoryRenames - groupTitle
         val nextOverrides = layout.channelCategoryOverrides.filterValues { it != groupTitle }
         val nextChannelOrder = layout.channelOrderByCategory - groupTitle
+        val nextCategoryEngines = layout.categoryPlayerEngines - groupTitle
+        val nextSelection = layout.selectionOrderEntries.filterNot { entry ->
+            (entry is SelectionEntry.CategoryItem && entry.groupTitle == groupTitle) ||
+                (entry is SelectionEntry.ChannelItem && entry.groupTitle == groupTitle)
+        }
         return layout.copy(
             customCategories = nextCustom,
             categoryOrder = nextOrder,
@@ -186,6 +191,8 @@ internal object PlaylistLayoutHelper {
             categoryRenames = nextRenames,
             channelCategoryOverrides = nextOverrides,
             channelOrderByCategory = nextChannelOrder,
+            categoryPlayerEngines = nextCategoryEngines,
+            selectionOrderEntries = nextSelection,
         )
     }
 

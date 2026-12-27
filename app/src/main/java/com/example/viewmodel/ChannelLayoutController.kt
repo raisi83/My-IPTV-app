@@ -1176,7 +1176,7 @@ class ChannelLayoutController(
                 }
             } else {
                 val selectedCategories = SelectionPriorityResolver.resolveOrderedCategories(selBefore)
-                if (selectedCategories.isNotEmpty() && realGroup == null) {
+                if (selectedCategories.isNotEmpty()) {
                     if (toEdgeTop != null) {
                         PlaylistLayoutHelper.moveSelectedCategoriesToEdge(
                             layout = layoutBefore,
