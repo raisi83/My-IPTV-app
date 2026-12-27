@@ -39,6 +39,7 @@ sealed interface PlaylistLoadResult {
         val channels: List<Channel>,
         val groups: List<ChannelGroup>,
         val epgUrl: String? = null,
+        val fromCache: Boolean = false,
     ) : PlaylistLoadResult
 
     data object InvalidUrl : PlaylistLoadResult

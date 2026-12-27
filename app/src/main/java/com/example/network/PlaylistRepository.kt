@@ -3,6 +3,7 @@ package com.example.network
 import com.example.model.PlaylistLoadResult
 import com.example.model.PlaylistNetworkErrorKind
 import com.example.parser.M3uParser
+import com.example.storage.M3uListCache
 import com.example.storage.PlaylistPreferences
 import com.example.util.StartupTiming
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ import java.net.UnknownHostException
 class PlaylistRepository(
     private val httpClient: OkHttpClient = HttpClientProvider.client,
     private val preferences: PlaylistPreferences,
+    private val listCache: M3uListCache? = null,
 ) {
     val lastPlaylistUrlFlow = preferences.lastPlaylistUrl
 
@@ -25,16 +27,19 @@ class PlaylistRepository(
         preferences.saveLastPlaylistUrl(url)
     }
 
-    suspend fun fetchAndParsePlaylist(rawUrl: String): PlaylistLoadResult {
+    suspend fun fetchAndParsePlaylist(
+        rawUrl: String,
+        useCache: Boolean = false,
+    ): PlaylistLoadResult {
         val url = rawUrl.trim()
         if (!M3uParser.isValidHttpUrl(url)) {
             return PlaylistLoadResult.InvalidUrl
         }
 
         val downloadStartNs = StartupTiming.startMs()
-        val downloadResult = withContext(Dispatchers.IO) {
-            downloadAndParsePlaylist(url)
-        }
+        val cached = if (useCache) withContext(Dispatchers.IO) { readCache(url) } else null
+        val downloadResult = cached?.let { DownloadResult.Success(it) }
+            ?: withContext(Dispatchers.IO) { downloadAndParsePlaylist(url) }
 
         val parsed = when (downloadResult) {
             is DownloadResult.Success -> downloadResult.playlist
@@ -43,9 +48,9 @@ class PlaylistRepository(
         val channels = parsed.channels
         val epgUrl = parsed.epgUrl
         val groups = withContext(Dispatchers.Default) { M3uParser.groupChannels(channels) }
-        StartupTiming.setSourceInfo(sourceType = "M3U", usedCache = false)
+        StartupTiming.setSourceInfo(sourceType = "M3U", usedCache = cached != null)
         StartupTiming.log(
-            stage = "m3u_download_parse",
+            stage = if (cached != null) "m3u_cache_parse" else "m3u_download_parse",
             durationMs = StartupTiming.elapsedMs(downloadStartNs),
             details = "channels=${channels.size}, groups=${groups.size}",
         )
@@ -60,7 +65,29 @@ class PlaylistRepository(
             channels = channels,
             groups = groups,
             epgUrl = epgUrl,
+            fromCache = cached != null,
         )
+    }
+
+    /** Downloads the current list for the next start. The list on screen is left as it is. */
+    suspend fun refreshCache(url: String) {
+        if (listCache == null) return
+        withContext(Dispatchers.IO) {
+            val result = downloadAndParsePlaylist(url.trim())
+            val error = (result as? DownloadResult.Failure)?.error as? PlaylistLoadResult.NetworkError
+            // A rejected account must not keep opening from the cache.
+            if (error?.httpCode == 401 || error?.httpCode == 403) listCache.clear()
+        }
+    }
+
+    private fun readCache(url: String): M3uParser.ParsedM3uPlaylist? = try {
+        listCache?.open(url)?.bufferedReader(Charsets.UTF_8)?.useLines { lines ->
+            M3uParser.parsePlaylist(lines, basePlaylistUrl = url)
+        }?.takeIf { it.channels.isNotEmpty() }
+    } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
     }
 
     private fun downloadAndParsePlaylist(url: String): DownloadResult {
@@ -97,8 +124,14 @@ class PlaylistRepository(
 
                 // Servers often omit Content-Length, so the limit is also enforced while reading.
                 val limited = SizeLimitedInputStream(body.byteStream(), MAX_PLAYLIST_BYTES)
-                val playlist = limited.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                    M3uParser.parsePlaylist(lines, basePlaylistUrl = url)
+                val writer = listCache?.newWriter(url)
+                val playlist = try {
+                    val source = writer?.tee(limited) ?: limited
+                    source.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                        M3uParser.parsePlaylist(lines, basePlaylistUrl = url)
+                    }.also { if (it.channels.isNotEmpty()) writer?.commit() }
+                } finally {
+                    writer?.discard()
                 }
                 DownloadResult.Success(playlist)
             }

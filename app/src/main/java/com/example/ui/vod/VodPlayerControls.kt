@@ -1,5 +1,12 @@
 package com.example.ui.vod
 
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -331,6 +338,7 @@ internal fun VodPlayerControlsOverlay(
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
                     )
+                    val focusManager = LocalFocusManager.current
                     Slider(
                         value = displayFraction,
                         onValueChange = { fraction ->
@@ -346,6 +354,16 @@ internal fun VodPlayerControlsOverlay(
                         enabled = durationMs > 0L,
                         modifier = Modifier
                             .weight(1f)
+                            // Up/Down leave the seek bar instead of seeking (and trapping focus).
+                            .onPreviewKeyEvent { keyEvent ->
+                                val exit = when (keyEvent.key) {
+                                    Key.DirectionUp -> FocusDirection.Up
+                                    Key.DirectionDown -> FocusDirection.Down
+                                    else -> return@onPreviewKeyEvent false
+                                }
+                                if (keyEvent.type == KeyEventType.KeyDown) focusManager.moveFocus(exit)
+                                true
+                            }
                             .testTag("vod_seek_bar"),
                     )
                     Text(

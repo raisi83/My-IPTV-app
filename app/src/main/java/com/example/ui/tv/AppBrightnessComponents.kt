@@ -45,6 +45,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -55,6 +56,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -192,6 +194,8 @@ fun AppBrightnessDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        // Read inside the dialog: it has its own window and focus tree.
+        val focusManager = LocalFocusManager.current
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.84f)
@@ -334,6 +338,19 @@ fun AppBrightnessDialog(
                                     .focusRequester(sliderFocus)
                                     .onFocusChanged { sliderFocused = it.isFocused }
                                     .onPreviewKeyEvent { keyEvent ->
+                                        // Material's Slider also consumes Up/Down, which traps
+                                        // D-pad focus on it. Use those keys to leave the slider.
+                                        val exit = when (keyEvent.key) {
+                                            Key.DirectionUp -> FocusDirection.Up
+                                            Key.DirectionDown -> FocusDirection.Down
+                                            else -> null
+                                        }
+                                        if (exit != null) {
+                                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                                focusManager.moveFocus(exit)
+                                            }
+                                            return@onPreviewKeyEvent true
+                                        }
                                         if (keyEvent.type != KeyEventType.KeyDown) {
                                             return@onPreviewKeyEvent false
                                         }
