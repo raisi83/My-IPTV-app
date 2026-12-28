@@ -345,8 +345,14 @@ fun MyIptvApp(
         ) {
             viewModel.resolveUseMpv(activeChannel, useMpv)
         }
-        key(bufferMode, activeChannel.id, activeChannelUseMpv) {
-            if (activeChannelUseMpv) {
+        // Temporary switch after ExoPlayer failed; never saved, and forgotten on the next channel.
+        var fallbackToMpv by remember(activeChannel.id) { mutableStateOf(false) }
+        val useMpvNow = activeChannelUseMpv || fallbackToMpv
+        val engineChosenForChannel =
+            state.channelPlayerEngineById[activeChannel.id] == ChannelPlayerEngine.EXOPLAYER ||
+                state.categoryPlayerEngines[activeChannel.groupTitle] == ChannelPlayerEngine.EXOPLAYER
+        key(bufferMode, activeChannel.id, useMpvNow) {
+            if (useMpvNow) {
                 MpvPlayerScreen(
                     channel = activeChannel,
                     canZapChannels = canZap,
@@ -355,6 +361,7 @@ fun MyIptvApp(
                     onBack = viewModel::closePlayer,
                     onUseExoPlayer = {
                         // Remember the choice for this channel only; the global default stays in Settings.
+                        fallbackToMpv = false
                         viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.EXOPLAYER)
                     },
                     bufferMode = bufferMode,
@@ -373,6 +380,7 @@ fun MyIptvApp(
                 )
             } else PlayerScreen(
                 channel = activeChannel,
+                onAutoFallback = { if (!engineChosenForChannel) fallbackToMpv = true },
                 onUseMpv = {
                     // Remember the choice for this channel only; the global default stays in Settings.
                     viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.MPV)

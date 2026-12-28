@@ -77,6 +77,7 @@ import com.example.model.Channel
 import com.example.model.ChannelQualityVariant
 import com.example.model.EpgNowNext
 import com.example.model.EpgProgramme
+import com.example.model.PlaybackErrorKind
 import com.example.model.PlaybackStatus
 import com.example.model.VideoResizeMode
 import com.example.model.activeQualityLabel
@@ -106,6 +107,7 @@ fun PlayerScreen(
     onNextChannel: () -> Unit,
     onBack: () -> Unit,
     onUseMpv: () -> Unit,
+    onAutoFallback: () -> Unit = {},
     bufferMode: BufferMode = BufferMode.NORMAL,
     onSelectBufferMode: (BufferMode) -> Unit = {},
     epgNowNext: EpgNowNext? = null,
@@ -253,6 +255,32 @@ fun PlayerScreen(
             lifecycleOwner.lifecycle.removeObserver(observer)
             playerViewRef?.player = null
             controller.release()
+        }
+    }
+
+    // Live stream recovery: reconnect a few times, then let mpv try what ExoPlayer cannot play.
+    var autoRetries by remember(channel.streamUrl) { mutableIntStateOf(0) }
+    LaunchedEffect(controller, playbackStatus) {
+        val status = playbackStatus
+        if (status is PlaybackStatus.Playing) {
+            delay(10_000L)
+            autoRetries = 0
+            return@LaunchedEffect
+        }
+        val error = (status as? PlaybackStatus.Error)?.error
+        // Bad addresses and HTTP refusals would fail the same way in either engine.
+        if (error != null && (error.kind == PlaybackErrorKind.INVALID_URL || error.httpStatusCode != null)) {
+            return@LaunchedEffect
+        }
+        val connectionLost = status is PlaybackStatus.Ended ||
+            error?.kind == PlaybackErrorKind.NETWORK || error?.kind == PlaybackErrorKind.TIMEOUT
+        if (connectionLost && autoRetries < 2) {
+            delay(3_000L)
+            autoRetries++
+            controller.retry()
+        } else if (error != null) {
+            delay(1_000L)
+            onAutoFallback()
         }
     }
 
