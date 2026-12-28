@@ -1,6 +1,6 @@
 {
   "name": "My IPTV",
-  "description": "A native Android IPTV player for M3U and M3U8 playlists powered by AndroidX Media3.",
+  "description": "A native Android and Android TV IPTV player supporting M3U/M3U8, Xtream Codes, ExoPlayer and MPV playback, EPG, VOD, backup/restore, and priority-based category and channel management.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
