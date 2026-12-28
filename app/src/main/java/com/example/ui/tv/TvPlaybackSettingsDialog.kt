@@ -272,6 +272,13 @@ fun TvPlaybackSettingsDialog(
                     testTag = "tv_playback_toggle_preview",
                 )
 
+                TvAppearanceToggleRow(
+                    title = stringResource(R.string.startup_timing_toggle),
+                    enabled = settings.showStartupTiming,
+                    onClick = { onUpdateSettings(settings.copy(showStartupTiming = !settings.showStartupTiming)) },
+                    testTag = "tv_toggle_startup_timing",
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.End,

@@ -21,6 +21,7 @@ class PlaybackPreferences(context: Context) {
         startOnLastChannel = prefs.getBoolean(KEY_START_LAST_CHANNEL, false),
         preferredAudioLanguage = PreferredTrackLanguage.fromStorage(prefs.getString(KEY_AUDIO_LANG, null)),
         preferredSubtitleLanguage = PreferredTrackLanguage.fromStorage(prefs.getString(KEY_SUBTITLE_LANG, null)),
+        showStartupTiming = prefs.getBoolean(KEY_SHOW_STARTUP_TIMING, false),
     )
 
     fun save(settings: PlaybackSettings) {
@@ -31,6 +32,7 @@ class PlaybackPreferences(context: Context) {
             .putBoolean(KEY_START_LAST_CHANNEL, settings.startOnLastChannel)
             .putString(KEY_AUDIO_LANG, settings.preferredAudioLanguage.storageValue)
             .putString(KEY_SUBTITLE_LANG, settings.preferredSubtitleLanguage.storageValue)
+            .putBoolean(KEY_SHOW_STARTUP_TIMING, settings.showStartupTiming)
             .apply()
     }
 
@@ -39,6 +41,7 @@ class PlaybackPreferences(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "player_engine"
+        const val KEY_SHOW_STARTUP_TIMING = "show_startup_timing"
         const val KEY_USE_MPV = "use_mpv"
         const val KEY_BUFFER_MODE = "buffer_mode"
         const val KEY_DEFAULT_RESIZE_MODE = "default_resize_mode"

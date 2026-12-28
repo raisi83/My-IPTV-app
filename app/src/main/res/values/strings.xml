@@ -348,7 +348,8 @@
     <string name="sort_name_desc">Z–A</string>
     <string name="remove_prefixes_title">Remove name prefixes</string>
     <string name="remove_prefixes_desc">Strip tags like IR |, US:, [HD], or ###</string>
-    <string name="startup_timing_title">Startup timing (temp)</string>
+    <string name="startup_timing_title">Startup timing</string>
+    <string name="startup_timing_toggle">Show startup timing report</string>
     <string name="startup_timing_copy">Copy</string>
     <string name="startup_timing_copied">Copied</string>
     <string name="startup_timing_close">Close</string>

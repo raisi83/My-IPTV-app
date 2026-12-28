@@ -348,7 +348,8 @@
     <string name="sort_name_desc">ی تا الف</string>
     <string name="remove_prefixes_title">حذف پیشوندهای نام کانال</string>
     <string name="remove_prefixes_desc">پاک کردن برچسب‌هایی مثل IR |، US:، [HD] یا ###</string>
-    <string name="startup_timing_title">زمان‌بندی شروع برنامه (موقت)</string>
+    <string name="startup_timing_title">زمان‌بندی شروع برنامه</string>
+    <string name="startup_timing_toggle">نمایش گزارش زمان شروع برنامه</string>
     <string name="startup_timing_copy">کپی</string>
     <string name="startup_timing_copied">کپی شد</string>
     <string name="startup_timing_close">بستن</string>

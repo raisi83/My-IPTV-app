@@ -818,7 +818,12 @@ fun MyIptvApp(
         )
     }
 
-    startupReport?.let { report ->
+    // With the option off, drop the report so enabling it applies from the next start.
+    LaunchedEffect(startupReport) {
+        if (startupReport != null && !playbackSettings.showStartupTiming) StartupTiming.dismissReport()
+    }
+
+    startupReport?.takeIf { playbackSettings.showStartupTiming }?.let { report ->
         var copied by remember(report) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = StartupTiming::dismissReport,
