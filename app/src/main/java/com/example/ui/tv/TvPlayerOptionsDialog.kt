@@ -1,5 +1,7 @@
 package com.example.ui.tv
 
+import com.example.subtitles.LocalOnlineSubtitles
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,6 +94,8 @@ fun TvPlayerOptionsDialog(
     onDismiss: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
+    // Read outside the Dialog, where the player's locals are in scope.
+    val openOnlineSubtitles = LocalOnlineSubtitles.current
     LaunchedEffect(Unit) {
         delay(60L)
         runCatching { firstFocus.requestFocus() }
@@ -228,6 +232,15 @@ fun TvPlayerOptionsDialog(
                         value = null,
                         focusRequester = nextFocusRequester(),
                         onClick = { onToggleMute() },
+                    )
+                }
+                if (openOnlineSubtitles != null) {
+                    TvOptionRow(
+                        icon = Icons.Rounded.Subtitles,
+                        label = stringResource(R.string.online_sub_title),
+                        value = null,
+                        focusRequester = nextFocusRequester(),
+                        onClick = { onDismiss(); openOnlineSubtitles() },
                     )
                 }
                 TvOptionRow(

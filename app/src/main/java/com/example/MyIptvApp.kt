@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.subtitles.OnlineSubtitleHost
 import com.example.ui.tv.CategoryFilterDialog
 import android.app.Activity
 import android.content.ClipData
@@ -353,19 +354,48 @@ fun MyIptvApp(
         val engineChosenForChannel =
             state.channelPlayerEngineById[activeChannel.id] == ChannelPlayerEngine.EXOPLAYER ||
                 state.categoryPlayerEngines[activeChannel.groupTitle] == ChannelPlayerEngine.EXOPLAYER
-        key(bufferMode, activeChannel.id, useMpvNow) {
-            if (useMpvNow) {
-                MpvPlayerScreen(
+        OnlineSubtitleHost(
+            channelId = activeChannel.id,
+            suggestedTitle = activeEpg?.current?.title.orEmpty(),
+        ) {
+            key(bufferMode, activeChannel.id, useMpvNow) {
+                if (useMpvNow) {
+                    MpvPlayerScreen(
+                        channel = activeChannel,
+                        canZapChannels = canZap,
+                        onPreviousChannel = viewModel::playPreviousChannel,
+                        onNextChannel = viewModel::playNextChannel,
+                        onBack = viewModel::closePlayer,
+                        onUseExoPlayer = {
+                            // Remember the choice for this channel only; the global default stays in Settings.
+                            fallbackToMpv = false
+                            viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.EXOPLAYER)
+                        },
+                        bufferMode = bufferMode,
+                        onSelectBufferMode = ::selectBufferMode,
+                        epgNowNext = activeEpg,
+                        onOpenMultiView = multiViewOpener,
+                        onOpenCatchup = catchupOpener,
+                        onSelectQualityVariant = viewModel::switchActiveChannelQuality,
+                        channels = loadedChannels,
+                        epgByChannelId = epgState.epgByChannelId,
+                        nowEpochMs = nowEpochMs,
+                        favoriteStreamUrls = state.favoriteStreamUrls,
+                        onSelectChannel = viewModel::openChannel,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onOpenEpgGrid = epgGridOpener,
+                    )
+                } else PlayerScreen(
                     channel = activeChannel,
+                    onAutoFallback = { if (!engineChosenForChannel) fallbackToMpv = true },
+                    onUseMpv = {
+                        // Remember the choice for this channel only; the global default stays in Settings.
+                        viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.MPV)
+                    },
                     canZapChannels = canZap,
                     onPreviousChannel = viewModel::playPreviousChannel,
                     onNextChannel = viewModel::playNextChannel,
                     onBack = viewModel::closePlayer,
-                    onUseExoPlayer = {
-                        // Remember the choice for this channel only; the global default stays in Settings.
-                        fallbackToMpv = false
-                        viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.EXOPLAYER)
-                    },
                     bufferMode = bufferMode,
                     onSelectBufferMode = ::selectBufferMode,
                     epgNowNext = activeEpg,
@@ -379,35 +409,11 @@ fun MyIptvApp(
                     onSelectChannel = viewModel::openChannel,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onOpenEpgGrid = epgGridOpener,
+                    defaultResizeMode = playbackSettings.defaultResizeMode,
+                    preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
+                    preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                 )
-            } else PlayerScreen(
-                channel = activeChannel,
-                onAutoFallback = { if (!engineChosenForChannel) fallbackToMpv = true },
-                onUseMpv = {
-                    // Remember the choice for this channel only; the global default stays in Settings.
-                    viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.MPV)
-                },
-                canZapChannels = canZap,
-                onPreviousChannel = viewModel::playPreviousChannel,
-                onNextChannel = viewModel::playNextChannel,
-                onBack = viewModel::closePlayer,
-                bufferMode = bufferMode,
-                onSelectBufferMode = ::selectBufferMode,
-                epgNowNext = activeEpg,
-                onOpenMultiView = multiViewOpener,
-                onOpenCatchup = catchupOpener,
-                onSelectQualityVariant = viewModel::switchActiveChannelQuality,
-                channels = loadedChannels,
-                epgByChannelId = epgState.epgByChannelId,
-                nowEpochMs = nowEpochMs,
-                favoriteStreamUrls = state.favoriteStreamUrls,
-                onSelectChannel = viewModel::openChannel,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onOpenEpgGrid = epgGridOpener,
-                defaultResizeMode = playbackSettings.defaultResizeMode,
-                preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
-                preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
-            )
+            }
         }
         val dialogCh = catchupDialogChannel
         val creds = xtreamCredentials
