@@ -38,12 +38,14 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +72,8 @@ import com.example.model.EpgSourceKind
 import com.example.model.EpgUiState
 import com.example.parser.M3uParser
 import com.example.util.AppLogger
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -185,6 +189,7 @@ internal fun EpgUrlOptionalField(
     onSubmit: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
+    onFocusChange: ((Boolean) -> Unit)? = null,
 ) {
     val isInvalid = value.isNotBlank() && !M3uParser.isValidHttpUrl(value)
 
@@ -196,7 +201,13 @@ internal fun EpgUrlOptionalField(
             singleLine = true,
             modifier = modifier
                 .fillMaxWidth()
-                .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                .dpadFocusRing(
+                    shape = RoundedCornerShape(14.dp),
+                    borderWidth = 2.dp,
+                    scaleOnFocus = 1.0f,
+                    onFocusChange = onFocusChange,
+                )
+                .dpadTextFieldExit(value.isEmpty())
                 .testTag(testTag),
             label = {
                 Text(
@@ -246,7 +257,9 @@ internal fun EpgUrlOptionalField(
                 if (value.isNotEmpty()) {
                     IconButton(
                         onClick = onClear,
-                        modifier = Modifier.dpadIconFocusRing(),
+                        modifier = Modifier
+                            .dpadIconFocusRing()
+                            .testTag("epg_url_clear_icon"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Clear,
@@ -256,7 +269,9 @@ internal fun EpgUrlOptionalField(
                 } else {
                     IconButton(
                         onClick = onPaste,
-                        modifier = Modifier.dpadIconFocusRing(),
+                        modifier = Modifier
+                            .dpadIconFocusRing()
+                            .testTag("epg_url_paste_icon"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ContentPaste,
@@ -302,7 +317,18 @@ internal fun EpgSettingsDialog(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocusRequester = remember { FocusRequester() }
+    val closeFocusRequester = remember { FocusRequester() }
+    val focusScope = rememberCoroutineScope()
     val isLoading = epgState is EpgUiState.Loading
+    val clearAndRefocus: () -> Unit = {
+        onClearManualEpgUrlInput()
+        if (isTvLayout) {
+            focusScope.launch {
+                delay(20L)
+                runCatching { inputFocusRequester.requestFocus() }
+            }
+        }
+    }
 
     val sourceTextRes = when (epgSourceKind) {
         EpgSourceKind.MANUAL -> R.string.epg_source_manual
@@ -348,7 +374,10 @@ internal fun EpgSettingsDialog(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.dpadIconFocusRing(),
+                        modifier = Modifier
+                            .focusRequester(closeFocusRequester)
+                            .dpadIconFocusRing()
+                            .testTag("epg_dialog_close_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -377,7 +406,7 @@ internal fun EpgSettingsDialog(
                     value = manualEpgUrlInput,
                     enabled = !isLoading,
                     onValueChange = onManualEpgUrlInputChange,
-                    onClear = onClearManualEpgUrlInput,
+                    onClear = clearAndRefocus,
                     onPaste = onPasteManualEpgUrl,
                     onSubmit = {
                         keyboard?.hide()
@@ -385,6 +414,9 @@ internal fun EpgSettingsDialog(
                     },
                     testTag = "epg_url_input",
                     modifier = Modifier.focusRequester(inputFocusRequester),
+                    onFocusChange = { focused ->
+                        if (!focused) keyboard?.hide()
+                    },
                 )
 
                 if (isTvLayout) {
@@ -396,28 +428,41 @@ internal fun EpgSettingsDialog(
                             label = "https://",
                             enabled = !isLoading,
                             onClick = { onManualEpgUrlInputChange(applyEpgScheme(manualEpgUrlInput, "https://")) },
+                            testTag = "epg_helper_https",
                         )
                         EpgHelperChip(
                             label = "http://",
                             enabled = !isLoading,
                             onClick = { onManualEpgUrlInputChange(applyEpgScheme(manualEpgUrlInput, "http://")) },
+                            testTag = "epg_helper_http",
                         )
                         EpgHelperChip(
                             label = ".xml.gz",
                             enabled = !isLoading,
                             onClick = { onManualEpgUrlInputChange(appendEpgSuffix(manualEpgUrlInput, ".xml.gz")) },
+                            testTag = "epg_helper_xml_gz",
                         )
                         EpgHelperChip(
                             label = ".xml",
                             enabled = !isLoading,
                             onClick = { onManualEpgUrlInputChange(appendEpgSuffix(manualEpgUrlInput, ".xml")) },
+                            testTag = "epg_helper_xml",
                         )
                         EpgHelperChip(
                             label = stringResource(R.string.paste_url),
                             enabled = !isLoading,
                             onClick = onPasteManualEpgUrl,
                             isPrimary = true,
+                            testTag = "epg_helper_paste",
                         )
+                        if (manualEpgUrlInput.isNotEmpty()) {
+                            EpgHelperChip(
+                                label = stringResource(R.string.clear_url),
+                                enabled = !isLoading,
+                                onClick = clearAndRefocus,
+                                testTag = "epg_helper_clear",
+                            )
+                        }
                     }
                 }
 
@@ -491,12 +536,14 @@ internal fun EpgSettingsDialog(
                     }
                 }
             }
-        }
-    }
 
-    if (isTvLayout) {
-        LaunchedEffect(Unit) {
-            runCatching { inputFocusRequester.requestFocus() }
+            if (isTvLayout) {
+                LaunchedEffect(isLoading) {
+                    delay(50L)
+                    val target = if (isLoading) closeFocusRequester else inputFocusRequester
+                    runCatching { target.requestFocus() }
+                }
+            }
         }
     }
 }
@@ -571,11 +618,13 @@ private fun EpgHelperChip(
     enabled: Boolean,
     onClick: () -> Unit,
     isPrimary: Boolean = false,
+    testTag: String = "",
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .dpadFocusRing(
                 shape = RoundedCornerShape(10.dp),
                 borderWidth = 2.dp,
@@ -583,7 +632,8 @@ private fun EpgHelperChip(
                 onFocusChange = { isFocused = it },
             )
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier),
         shape = RoundedCornerShape(10.dp),
         color = when {
             isFocused -> MaterialTheme.colorScheme.primaryContainer

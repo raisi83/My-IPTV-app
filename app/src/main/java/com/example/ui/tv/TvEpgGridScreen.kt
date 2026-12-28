@@ -108,6 +108,7 @@ fun TvEpgGridScreen(
         else channels.indexOfFirst { it.id == initialChannelId }.coerceAtLeast(0)
     }
     val initialFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
@@ -118,11 +119,14 @@ fun TvEpgGridScreen(
     }
     var focusedProgramme by remember { mutableStateOf<EpgProgramme?>(null) }
 
-    LaunchedEffect(initialIndex) {
+    LaunchedEffect(initialIndex, channels.isEmpty()) {
         if (channels.isNotEmpty()) {
             listState.scrollToItem(initialIndex)
             delay(80L)
             runCatching { initialFocus.requestFocus() }
+        } else {
+            delay(80L)
+            runCatching { backFocus.requestFocus() }
         }
     }
 
@@ -146,7 +150,10 @@ fun TvEpgGridScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TvEpgBackButton(onClick = onBack)
+                TvEpgBackButton(
+                    onClick = onBack,
+                    modifier = Modifier.focusRequester(backFocus),
+                )
 
                 val ch = focusedChannel
                 if (ch != null) {
@@ -551,10 +558,13 @@ private fun TvEpgProgrammeCell(
 }
 
 @Composable
-private fun TvEpgBackButton(onClick: () -> Unit) {
+private fun TvEpgBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var isFocused by remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(48.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent)
