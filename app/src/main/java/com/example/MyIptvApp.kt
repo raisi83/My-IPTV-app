@@ -345,9 +345,6 @@ fun MyIptvApp(
         ) {
             viewModel.resolveUseMpv(activeChannel, useMpv)
         }
-        val hasActiveEngineOverride =
-            (state.channelPlayerEngineById[activeChannel.id]?.takeIf { it != ChannelPlayerEngine.DEFAULT } != null) ||
-                (state.categoryPlayerEngines[activeChannel.groupTitle]?.takeIf { it != ChannelPlayerEngine.DEFAULT } != null)
         key(bufferMode, activeChannel.id, activeChannelUseMpv) {
             if (activeChannelUseMpv) {
                 MpvPlayerScreen(
@@ -357,11 +354,8 @@ fun MyIptvApp(
                     onNextChannel = viewModel::playNextChannel,
                     onBack = viewModel::closePlayer,
                     onUseExoPlayer = {
-                        if (hasActiveEngineOverride) {
-                            viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.EXOPLAYER)
-                        } else {
-                            selectMpv(false)
-                        }
+                        // Remember the choice for this channel only; the global default stays in Settings.
+                        viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.EXOPLAYER)
                     },
                     bufferMode = bufferMode,
                     onSelectBufferMode = ::selectBufferMode,
@@ -380,11 +374,8 @@ fun MyIptvApp(
             } else PlayerScreen(
                 channel = activeChannel,
                 onUseMpv = {
-                    if (hasActiveEngineOverride) {
-                        viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.MPV)
-                    } else {
-                        selectMpv(true)
-                    }
+                    // Remember the choice for this channel only; the global default stays in Settings.
+                    viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.MPV)
                 },
                 canZapChannels = canZap,
                 onPreviousChannel = viewModel::playPreviousChannel,
