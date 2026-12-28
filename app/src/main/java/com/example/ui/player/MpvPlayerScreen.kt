@@ -1,5 +1,6 @@
 package com.example.ui.player
 
+import androidx.compose.foundation.layout.Column
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -130,6 +131,20 @@ fun MpvPlayerScreen(
     var sleepRemainingSeconds by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
     val failed = controller.status == MpvStatus.ERROR
+    val retryFocus = remember { FocusRequester() }
+
+    // A live stream that drops is retried a few times before the user has to act.
+    var autoRetries by remember(channel.streamUrl) { mutableIntStateOf(0) }
+    LaunchedEffect(controller, controller.status) {
+        if (controller.status == MpvStatus.PLAYING) {
+            delay(10_000L)
+            autoRetries = 0
+        } else if (controller.status == MpvStatus.ERROR && autoRetries < 3) {
+            delay(3_000L)
+            autoRetries++
+            controller.retry()
+        }
+    }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val openDrawerKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
     val scope = rememberCoroutineScope()
@@ -239,7 +254,7 @@ fun MpvPlayerScreen(
         delay(80L)
         runCatching {
             when {
-                failed -> switchFocus.requestFocus()
+                failed -> retryFocus.requestFocus()
                 !showBar && !showChannelDrawer && !showOptionsDialog -> rootFocus.requestFocus()
             }
         }
@@ -367,11 +382,22 @@ fun MpvPlayerScreen(
         }
 
         if (failed) {
-            Button(
-                onClick = { controller.retry() },
-                modifier = Modifier.align(Alignment.Center).dpadIconFocusRing(),
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(text = "${stringResource(R.string.player_error_title)} • ${stringResource(R.string.retry)}")
+                Button(
+                    onClick = { controller.retry() },
+                    modifier = Modifier.focusRequester(retryFocus).dpadIconFocusRing(),
+                ) {
+                    Text(text = "${stringResource(R.string.player_error_title)} • ${stringResource(R.string.retry)}")
+                }
+                Button(
+                    onClick = onUseExoPlayer,
+                    modifier = Modifier.padding(top = 8.dp).dpadIconFocusRing(),
+                ) {
+                    Text(text = "ExoPlayer")
+                }
             }
         }
 

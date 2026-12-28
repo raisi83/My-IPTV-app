@@ -111,6 +111,20 @@ class MpvController internal constructor(
             MPVLib.create(context)?.apply {
                 setOptionString("config", "no")
                 setOptionString("profile", "fast")
+                // Better than the "fast" profile's bilinear scaling, still light enough for TV chips.
+                setOptionString("scale", "catmull_rom")
+                setOptionString("cscale", "catmull_rom")
+                setOptionString("dscale", "mitchell")
+                setOptionString("dither-depth", "auto")
+                setOptionString("dither", "fruit")
+                setOptionString("correct-downscaling", "yes")
+                // Highest HLS variant, and let FFmpeg reconnect a dropped HTTP stream.
+                setOptionString("hls-bitrate", "max")
+                setOptionString("cache", "yes")
+                setOptionString(
+                    "stream-lavf-o",
+                    "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
+                )
                 setOptionString("vo", "gpu")
                 setOptionString("gpu-context", "android")
                 setOptionString("opengl-es", "yes")
