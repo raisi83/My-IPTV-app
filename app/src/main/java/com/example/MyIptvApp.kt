@@ -98,11 +98,10 @@ fun MyIptvApp(
     val context = LocalContext.current
     val isTvDevice = rememberIsTvDevice()
     val activeChannel = state.activeChannel
-    val enginePrefs = remember { context.getSharedPreferences("player_engine", Context.MODE_PRIVATE) }
     val playbackPrefs = remember { PlaybackPreferences(context) }
     var playbackSettings by remember { mutableStateOf(playbackPrefs.load()) }
     var livePreviewEnabled by remember {
-        mutableStateOf(enginePrefs.getBoolean("live_preview_enabled", true))
+        mutableStateOf(playbackPrefs.isLivePreviewEnabled())
     }
     var useMpv by remember { mutableStateOf(playbackSettings.useMpv) }
     var bufferMode by remember { mutableStateOf(playbackSettings.bufferMode) }
@@ -153,7 +152,7 @@ fun MyIptvApp(
     fun toggleLivePreview() {
         val next = !livePreviewEnabled
         livePreviewEnabled = next
-        enginePrefs.edit().putBoolean("live_preview_enabled", next).apply()
+        playbackPrefs.setLivePreviewEnabled(next)
     }
     fun selectMpv(value: Boolean) {
         updatePlayback(playbackSettings.copy(useMpv = value))
@@ -201,7 +200,7 @@ fun MyIptvApp(
     // Store only a SHA-256 hash of the last played channel URL (never plaintext)
     LaunchedEffect(activeChannel?.streamUrl) {
         val url = activeChannel?.streamUrl ?: return@LaunchedEffect
-        enginePrefs.edit().putString("last_channel_hash", sha256Hex(url)).apply()
+        playbackPrefs.setLastChannelHash(sha256Hex(url))
     }
 
     val isXtreamLoaded = state.loadedSourceMode == LoginSourceMode.XTREAM &&
@@ -213,7 +212,7 @@ fun MyIptvApp(
     LaunchedEffect(loadedChannels.size, playbackSettings.startOnLastChannel) {
         if (!didAutoStartChannel && playbackSettings.startOnLastChannel && loadedChannels.isNotEmpty() && activeChannel == null) {
             didAutoStartChannel = true
-            val savedHash = enginePrefs.getString("last_channel_hash", null)
+            val savedHash = playbackPrefs.getLastChannelHash()
             val target = savedHash?.let { h -> loadedChannels.firstOrNull { sha256Hex(it.streamUrl) == h } }
                 ?: loadedChannels.firstOrNull()
             if (target != null) {
@@ -709,7 +708,7 @@ fun MyIptvApp(
 
     if (showAboutDialog) {
         val loaded = state.playlistState as? PlaylistUiState.Loaded
-        val previewEnabled = enginePrefs.getBoolean("live_preview_enabled", true)
+        val previewEnabled = playbackPrefs.isLivePreviewEnabled()
         val sourceTypeText = when (state.loadedSourceMode) {
             LoginSourceMode.M3U_URL -> context.getString(R.string.tv_about_source_m3u)
             LoginSourceMode.XTREAM -> context.getString(R.string.tv_about_source_xtream)
@@ -826,7 +825,7 @@ fun MyIptvApp(
                     playbackSettings = reloadedPlayback
                     useMpv = reloadedPlayback.useMpv
                     bufferMode = reloadedPlayback.bufferMode
-                    livePreviewEnabled = enginePrefs.getBoolean("live_preview_enabled", true)
+                    livePreviewEnabled = playbackPrefs.isLivePreviewEnabled()
                 }
                 val needsPlaylistReload = BackupSection.PLAYLISTS_CREDENTIALS in restoredSections ||
                     BackupSection.FAVORITES_AND_LAYOUTS in restoredSections

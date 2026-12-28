@@ -109,7 +109,6 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
     private val layoutStore = PlaylistLayoutStore(context.applicationContext)
     private val appearancePrefs = AppearancePreferences(context.applicationContext)
     private val playbackPrefs = PlaybackPreferences(context.applicationContext)
-    private val enginePrefs = context.applicationContext.getSharedPreferences(ENGINE_PREFS, Context.MODE_PRIVATE)
     private val vodProgressStore = VodProgressStore(context.applicationContext)
     private val safetyFile = File(File(context.applicationContext.filesDir, SAFETY_DIR), SAFETY_FILE)
 
@@ -171,21 +170,17 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
     override fun readPlaybackData(): BackupPlaybackData {
         return BackupPlaybackData(
             settings = playbackPrefs.load(),
-            livePreviewEnabled = enginePrefs.getBoolean(KEY_LIVE_PREVIEW, true),
-            lastChannelHash = enginePrefs.getString(KEY_LAST_CHANNEL_HASH, null),
+            livePreviewEnabled = playbackPrefs.isLivePreviewEnabled(),
+            lastChannelHash = playbackPrefs.getLastChannelHash(),
         )
     }
 
     override fun writePlaybackData(data: BackupPlaybackData) {
         playbackPrefs.save(data.settings)
-        enginePrefs.edit().apply {
-            putBoolean(KEY_LIVE_PREVIEW, data.livePreviewEnabled)
-            if (!data.lastChannelHash.isNullOrBlank()) {
-                putString(KEY_LAST_CHANNEL_HASH, data.lastChannelHash)
-            } else {
-                remove(KEY_LAST_CHANNEL_HASH)
-            }
-        }.commit()
+        playbackPrefs.saveBackupExtras(
+            livePreviewEnabled = data.livePreviewEnabled,
+            lastChannelHash = data.lastChannelHash,
+        )
     }
 
     override fun readAppearanceData(): BackupAppearanceData {
@@ -353,9 +348,6 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
     }
 
     companion object {
-        private const val ENGINE_PREFS = "player_engine"
-        private const val KEY_LIVE_PREVIEW = "live_preview_enabled"
-        private const val KEY_LAST_CHANNEL_HASH = "last_channel_hash"
         private const val SAFETY_DIR = "backup_safety"
         private const val SAFETY_FILE = "last_safety_snapshot.json"
 

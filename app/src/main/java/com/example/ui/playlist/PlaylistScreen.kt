@@ -3,7 +3,6 @@ package com.example.ui.playlist
 import androidx.compose.material3.CircularProgressIndicator
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -174,22 +173,19 @@ fun PlaylistScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var channelMenuFromFavorites by remember { mutableStateOf(false) }
-    val enginePrefs = remember(context) { context.getSharedPreferences("player_engine", Context.MODE_PRIVATE) }
+    val playbackPrefs = remember(context) { PlaybackPreferences(context) }
     var livePreviewEnabled by remember {
-        mutableStateOf(enginePrefs.getBoolean("live_preview_enabled", true))
+        mutableStateOf(playbackPrefs.isLivePreviewEnabled())
     }
-    DisposableEffect(enginePrefs) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
-            if (key == "live_preview_enabled") {
-                livePreviewEnabled = prefs.getBoolean("live_preview_enabled", true)
-            }
+    DisposableEffect(playbackPrefs) {
+        val unregister = playbackPrefs.observeLivePreviewEnabled { enabled ->
+            livePreviewEnabled = enabled
         }
-        enginePrefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { enginePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        onDispose { unregister() }
     }
     fun setLivePreviewEnabled(enabled: Boolean) {
         livePreviewEnabled = enabled
-        enginePrefs.edit().putBoolean("live_preview_enabled", enabled).apply()
+        playbackPrefs.setLivePreviewEnabled(enabled)
     }
 
     fun showMessage(message: String) {
