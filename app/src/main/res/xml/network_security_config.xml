@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!-- Cleartext HTTP is required for legacy IPTV providers and streams on arbitrary hosts.
+         Only system-trusted CAs are permitted for HTTPS connections. -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />

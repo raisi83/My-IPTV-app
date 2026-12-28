@@ -1,21 +1,30 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Preserve line numbers for crash diagnostics while obscuring original filenames.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve native JNI bindings and event callbacks used by libmpv.
+-keep class dev.jdtech.mpv.** { *; }
+-keepclassmembers class dev.jdtech.mpv.** {
+    native <methods>;
+    public *;
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep our MPV observer implementation callbacks intact across R8 obfuscation.
+-keep class com.example.player.MpvController {
+    public void eventProperty(...);
+    public void event(...);
+    public void logMessage(...);
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Silence optional JVM-only annotations/references from networking libraries.
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn org.bouncycastle.**
+
+# Strip verbose debug/verbose logs in release builds while keeping warn/error logs.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}
