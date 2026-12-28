@@ -1,5 +1,6 @@
 package com.example.network
 
+import com.example.storage.CategoryFilterStore
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import com.example.storage.XtreamListCache
@@ -37,6 +38,7 @@ import javax.net.ssl.SSLException
 class XtreamApiClient(
     private val httpClient: OkHttpClient = HttpClientProvider.client,
     private val listCache: XtreamListCache? = null,
+    private val categoryFilter: CategoryFilterStore? = null,
 ) {
     suspend fun loadLiveChannels(
         credentials: XtreamCredentials,
@@ -83,7 +85,9 @@ class XtreamApiClient(
         val parseStartNs = StartupTiming.startMs()
         val (channels, groups) = withContext(Dispatchers.Default) {
             val categoryMap = parseCategories(entry.categories)
+            categoryFilter?.onCategoriesLoaded(credentials.serverUrl, credentials.username, categoryMap)
             val parsed = parseLiveStreams(
+                hiddenCategoryIds = categoryFilter?.hiddenIds().orEmpty(),
                 body = entry.streams,
                 baseUrl = baseUrl,
                 credentials = credentials,
@@ -369,6 +373,7 @@ class XtreamApiClient(
         credentials: XtreamCredentials,
         categoryNames: Map<String, String>,
         extension: String,
+        hiddenCategoryIds: Set<String> = emptySet(),
     ): List<Channel> {
         if (body.isBlank()) return emptyList()
         val urlPrefix = baseUrl.newBuilder()
@@ -420,6 +425,7 @@ class XtreamApiClient(
                     reader.endObject()
 
                     val validStreamId = streamId ?: continue
+                    if (categoryId != null && categoryId in hiddenCategoryIds) continue
                     val fallbackIndex = if (rawName == null) index else null
                     val name = rawName ?: "Channel $index"
                     val logoUrl = rawIcon?.takeIf(::isFastHttpLogoUrl)

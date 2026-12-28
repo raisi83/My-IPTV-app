@@ -480,4 +480,10 @@
     <string name="batch_sort_title">مرتب‌سازی و جابه‌جایی</string>
     <string name="selection_move_bottom_cd">انتقال موارد انتخاب‌شده به انتهای لیست</string>
     <string name="track_numbered">ترک %1$d</string>
+    <string name="category_filter_title">دسته‌های فعال</string>
+    <string name="category_filter_desc">انتخاب دسته‌هایی که بارگذاری می‌شوند</string>
+    <string name="category_filter_all">انتخاب همه</string>
+    <string name="category_filter_none">هیچ‌کدام</string>
+    <string name="category_filter_apply">اعمال</string>
+    <string name="category_filter_empty">هنوز دسته‌ای نیست. یک بار لیست کانال‌ها را بارگذاری کنید و دوباره اینجا بیایید.</string>
 </resources>

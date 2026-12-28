@@ -480,4 +480,10 @@
     <string name="batch_sort_title">Sort &amp; reorder</string>
     <string name="selection_move_bottom_cd">Move selected to bottom</string>
     <string name="track_numbered">Track %1$d</string>
+    <string name="category_filter_title">Loaded categories</string>
+    <string name="category_filter_desc">Choose which live categories to load</string>
+    <string name="category_filter_all">Select all</string>
+    <string name="category_filter_none">Select none</string>
+    <string name="category_filter_apply">Apply</string>
+    <string name="category_filter_empty">No categories yet. Load the channel list once, then open this again.</string>
 </resources>

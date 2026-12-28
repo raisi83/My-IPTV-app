@@ -85,6 +85,7 @@ fun TvSettingsOverlay(
     onReloadPlaylist: () -> Unit,
     onOpenChangeSource: () -> Unit,
     onOpenPlaybackSettings: (() -> Unit)? = null,
+    onOpenCategoryFilter: (() -> Unit)? = null,
     onOpenBufferSettings: () -> Unit,
     onOpenBrightness: (() -> Unit)? = null,
     onOpenLanguageDialog: () -> Unit,
@@ -237,6 +238,20 @@ fun TvSettingsOverlay(
                                     onOpenBrightness()
                                 },
                                 testTag = "tv_settings_brightness",
+                            )
+                        }
+                    }
+                    if (onOpenCategoryFilter != null) {
+                        item(key = "category_filter") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.PlayCircle,
+                                title = stringResource(R.string.category_filter_title),
+                                subtitle = stringResource(R.string.category_filter_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenCategoryFilter()
+                                },
+                                testTag = "tv_settings_category_filter",
                             )
                         }
                     }

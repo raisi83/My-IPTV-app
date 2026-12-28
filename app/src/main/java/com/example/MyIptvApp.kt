@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.tv.CategoryFilterDialog
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -131,6 +132,7 @@ fun MyIptvApp(
     var showEpgGrid by remember { mutableStateOf(false) }
     var showTvBufferDialog by remember { mutableStateOf(false) }
     var showPlaybackDialog by remember { mutableStateOf(false) }
+    var showCategoryFilter by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -631,6 +633,11 @@ fun MyIptvApp(
                 }
             },
             onOpenPlaybackSettings = { showPlaybackDialog = true },
+            onOpenCategoryFilter = if (state.loadedSourceMode == LoginSourceMode.XTREAM) {
+                { showCategoryFilter = true }
+            } else {
+                null
+            },
             onOpenBufferSettings = { showTvBufferDialog = true },
             onOpenBrightness = { showBrightnessDialog = true },
             onOpenAppearance = { showAppearanceDialog = true },
@@ -773,6 +780,16 @@ fun MyIptvApp(
             settings = appearanceSettings,
             onUpdateSettings = ::updateAppearance,
             onDismiss = { showAppearanceDialog = false },
+        )
+    }
+
+    if (showCategoryFilter) {
+        CategoryFilterDialog(
+            onApply = {
+                showCategoryFilter = false
+                viewModel.applyCategoryFilter()
+            },
+            onDismiss = { showCategoryFilter = false },
         )
     }
 

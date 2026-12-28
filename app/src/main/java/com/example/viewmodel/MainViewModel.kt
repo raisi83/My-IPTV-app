@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import com.example.storage.CategoryFilterStore
 import java.io.File
 import com.example.storage.XtreamListCache
 import android.app.Application
@@ -58,7 +59,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val xtreamStore = XtreamCredentialsStore(application.applicationContext)
     private val xtreamListCache = XtreamListCache(File(application.cacheDir, "xtream_live"))
-    private val xtreamClient = XtreamApiClient(listCache = xtreamListCache)
+    private val xtreamClient = XtreamApiClient(
+        listCache = xtreamListCache,
+        categoryFilter = CategoryFilterStore(application.applicationContext),
+    )
     private val layoutStore = PlaylistLayoutStore(application.applicationContext)
 
     private val _uiState = MutableStateFlow(
@@ -435,6 +439,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loginXtream() = signInXtream(useCache = false)
+
+    /** Rebuilds the list from the cache after the category choice changed. */
+    fun applyCategoryFilter() = signInXtream(useCache = true)
 
     private fun signInXtream(useCache: Boolean) {
         val snapshot = _uiState.value
