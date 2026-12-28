@@ -11,6 +11,7 @@ import com.example.model.StreamType
 import com.example.model.XtreamAuthErrorKind
 import com.example.model.XtreamCredentials
 import com.example.parser.M3uParser
+import com.example.util.AppLogger
 import com.example.util.StartupTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -260,17 +261,23 @@ class XtreamApiClient(
                 }
                 ApiFetchResult.Success(bytes.toString(Charsets.UTF_8))
             }
-        } catch (_: UnknownHostException) {
+        } catch (e: UnknownHostException) {
+            AppLogger.w("XtreamApiClient", "Xtream server host not found", e)
             ApiFetchResult.Failure(PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.SERVER_UNREACHABLE))
-        } catch (_: ConnectException) {
+        } catch (e: ConnectException) {
+            AppLogger.w("XtreamApiClient", "Xtream server connection refused", e)
             ApiFetchResult.Failure(PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.SERVER_UNREACHABLE))
-        } catch (_: NoRouteToHostException) {
+        } catch (e: NoRouteToHostException) {
+            AppLogger.w("XtreamApiClient", "No route to Xtream server", e)
             ApiFetchResult.Failure(PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.SERVER_UNREACHABLE))
-        } catch (_: SocketTimeoutException) {
+        } catch (e: SocketTimeoutException) {
+            AppLogger.w("XtreamApiClient", "Xtream server request timed out", e)
             ApiFetchResult.Failure(PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.SERVER_UNREACHABLE))
-        } catch (_: SSLException) {
+        } catch (e: SSLException) {
+            AppLogger.w("XtreamApiClient", "Xtream server TLS error", e)
             ApiFetchResult.Failure(PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.SERVER_UNREACHABLE))
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            AppLogger.w("XtreamApiClient", "Xtream server I/O error", e)
             // Do not forward IOException messages because they may contain the request URL with credentials
             ApiFetchResult.Failure(PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.SERVER_UNREACHABLE))
         }
@@ -282,7 +289,8 @@ class XtreamApiClient(
     ): AuthParseResult {
         val root = try {
             JSONObject(body)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamApiClient", "Failed to parse Xtream auth response", e)
             return AuthParseResult.Error(XtreamAuthErrorKind.SERVER_UNREACHABLE)
         }
 
@@ -362,7 +370,8 @@ class XtreamApiClient(
                 reader.endArray()
             }
             map
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamApiClient", "Failed to parse Xtream categories", e)
             emptyMap()
         }
     }
@@ -454,7 +463,8 @@ class XtreamApiClient(
                 reader.endArray()
             }
             channels
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamApiClient", "Failed to parse Xtream live streams", e)
             emptyList()
         }
     }

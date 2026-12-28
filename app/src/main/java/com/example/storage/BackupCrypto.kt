@@ -1,5 +1,6 @@
 package com.example.storage
 
+import com.example.util.AppLogger
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.Arrays
@@ -123,9 +124,11 @@ object BackupCrypto {
             cipher.updateAAD(headerBytesForAad(iterations, salt, iv))
             val plaintext = cipher.doFinal(ciphertext)
             DecryptResult.Success(plaintext)
-        } catch (_: AEADBadTagException) {
+        } catch (e: AEADBadTagException) {
+            AppLogger.w("BackupCrypto", "Backup decryption failed authentication check", e)
             DecryptResult.WrongPassword
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("BackupCrypto", "Backup envelope decryption failed", e)
             DecryptResult.CorruptedEnvelope
         } finally {
             Arrays.fill(keyBytes, 0.toByte())

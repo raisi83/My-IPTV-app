@@ -5,6 +5,7 @@ import com.example.model.PlaylistNetworkErrorKind
 import com.example.parser.M3uParser
 import com.example.storage.M3uListCache
 import com.example.storage.PlaylistPreferences
+import com.example.util.AppLogger
 import com.example.util.StartupTiming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,9 +85,11 @@ class PlaylistRepository(
         listCache?.open(url)?.bufferedReader(Charsets.UTF_8)?.useLines { lines ->
             M3uParser.parsePlaylist(lines, basePlaylistUrl = url)
         }?.takeIf { it.channels.isNotEmpty() }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        AppLogger.w("PlaylistRepository", "Failed to read cached playlist", e)
         null
-    } catch (_: OutOfMemoryError) {
+    } catch (e: OutOfMemoryError) {
+        AppLogger.e("PlaylistRepository", "Out of memory reading cached playlist", e)
         null
     }
 
@@ -97,7 +100,8 @@ class PlaylistRepository(
                 .header("User-Agent", HttpClientProvider.USER_AGENT)
                 .header("Accept", "*/*")
                 .build()
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            AppLogger.w("PlaylistRepository", "Invalid playlist request URL", e)
             return DownloadResult.Failure(PlaylistLoadResult.InvalidUrl)
         }
 
@@ -135,26 +139,32 @@ class PlaylistRepository(
                 }
                 DownloadResult.Success(playlist)
             }
-        } catch (_: PlaylistTooLargeException) {
+        } catch (e: PlaylistTooLargeException) {
+            AppLogger.w("PlaylistRepository", "Playlist exceeded size limit", e)
             tooLarge()
-        } catch (_: OutOfMemoryError) {
+        } catch (e: OutOfMemoryError) {
+            AppLogger.e("PlaylistRepository", "Out of memory parsing playlist", e)
             tooLarge()
-        } catch (_: UnknownHostException) {
+        } catch (e: UnknownHostException) {
+            AppLogger.w("PlaylistRepository", "Playlist host not found", e)
             DownloadResult.Failure(
                 PlaylistLoadResult.NetworkError(kind = PlaylistNetworkErrorKind.UNKNOWN_HOST)
             )
-        } catch (_: SocketTimeoutException) {
+        } catch (e: SocketTimeoutException) {
+            AppLogger.w("PlaylistRepository", "Playlist download timed out", e)
             DownloadResult.Failure(
                 PlaylistLoadResult.NetworkError(kind = PlaylistNetworkErrorKind.TIMEOUT)
             )
         } catch (e: IOException) {
+            AppLogger.w("PlaylistRepository", "Playlist download I/O error", e)
             DownloadResult.Failure(
                 PlaylistLoadResult.NetworkError(
                     kind = PlaylistNetworkErrorKind.IO_ERROR,
                     detail = e.localizedMessage?.takeIf { it.isNotBlank() },
                 )
             )
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            AppLogger.w("PlaylistRepository", "Invalid playlist URL", e)
             DownloadResult.Failure(PlaylistLoadResult.InvalidUrl)
         }
     }

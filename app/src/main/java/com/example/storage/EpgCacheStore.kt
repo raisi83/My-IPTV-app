@@ -3,6 +3,7 @@ package com.example.storage
 import android.content.Context
 import com.example.model.EpgProgramme
 import com.example.parser.XmltvParser
+import com.example.util.AppLogger
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
@@ -75,7 +76,8 @@ class EpgCacheStore(
                     fetchedAtMs = fetchedAtMs,
                 )
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("EpgCacheStore", "Failed to read EPG cache", e)
             null
         }
     }
@@ -112,7 +114,8 @@ class EpgCacheStore(
             }
             if (cacheFile.exists()) cacheFile.delete()
             tempFile.renameTo(cacheFile)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("EpgCacheStore", "Failed to write EPG cache", e)
             runCatching { tempFile.delete() }
             false
         }

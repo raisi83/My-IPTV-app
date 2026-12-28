@@ -12,6 +12,8 @@ import com.example.model.BackupSection
 import com.example.model.ChannelMergeMode
 import com.example.model.LoginSourceMode
 import com.example.model.XtreamCredentials
+import com.example.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -192,7 +194,10 @@ class AppBackupManager internal constructor(
                 hasEncryptedSecrets = hasEncryptedSecrets,
                 createdAtMs = createdAtMs,
             )
-        } catch (_: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e("AppBackupManager", "Failed to create backup", e)
             BackupCreateResult.Failure(BackupErrorKind.IO_ERROR)
         }
     }
@@ -259,7 +264,8 @@ class AppBackupManager internal constructor(
             }
             val secretsJson = try {
                 JSONObject(String(decrypted, Charsets.UTF_8))
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLogger.w("AppBackupManager", "Failed to parse decrypted backup secrets JSON", e)
                 return@withContext BackupRestoreResult.Failure(BackupErrorKind.CORRUPTED_MANIFEST)
             } finally {
                 Arrays.fill(decrypted, 0.toByte())
@@ -333,7 +339,10 @@ class AppBackupManager internal constructor(
         // Create automatic local safety snapshot before overwriting any existing data.
         val safetySnapshot = try {
             storage.createSafetySnapshot(clock())
-        } catch (_: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e("AppBackupManager", "Failed to create safety snapshot before restore", e)
             return@withContext BackupRestoreResult.Failure(BackupErrorKind.IO_ERROR)
         }
         val safetyPersisted = storage.persistSafetySnapshot(safetySnapshot)
@@ -370,7 +379,10 @@ class AppBackupManager internal constructor(
                 languageChanged = languageChanged,
                 safetyBackupCreated = safetyPersisted,
             )
-        } catch (_: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e("AppBackupManager", "Failed during backup restore; attempting rollback", e)
             val rolledBack = runCatching {
                 storage.restoreSafetySnapshot(
                     snapshot = safetySnapshot,
@@ -405,7 +417,10 @@ class AppBackupManager internal constructor(
                 languageChanged = snapshot.appearance.appLanguage != previousLanguage,
                 safetyBackupCreated = false,
             )
-        } catch (_: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.e("AppBackupManager", "Failed to restore last safety backup", e)
             BackupRestoreResult.Failure(BackupErrorKind.IO_ERROR, rolledBack = false)
         }
     }
@@ -446,7 +461,8 @@ class AppBackupManager internal constructor(
                     zip.closeEntry()
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("AppBackupManager", "Failed to read backup ZIP archive", e)
             return ZipReadResult.Failure(BackupErrorKind.INVALID_ZIP)
         }
 

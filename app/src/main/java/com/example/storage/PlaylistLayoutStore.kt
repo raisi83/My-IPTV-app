@@ -7,6 +7,7 @@ import com.example.model.GroupSortMode
 import com.example.model.LoginSourceMode
 import com.example.model.PlaylistLayout
 import com.example.model.SelectionEntry
+import com.example.util.AppLogger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -107,7 +108,8 @@ class PlaylistLayoutStore(
                 deletedChannels = deletedChannels,
                 deletedCategories = deletedCategories,
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("PlaylistLayoutStore", "Failed to load playlist layout", e)
             PlaylistLayout()
         }
     }
@@ -198,7 +200,8 @@ class PlaylistLayoutStore(
             }
             tempFile.writeText(json.toString(), Charsets.UTF_8)
             replaceFileSafely(tempFile, file)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("PlaylistLayoutStore", "Failed to save playlist layout", e)
             runCatching { tempFile.delete() }
             false
         }
@@ -222,7 +225,8 @@ class PlaylistLayoutStore(
             tempFile.copyTo(targetFile, overwrite = true)
             runCatching { tempFile.delete() }
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("PlaylistLayoutStore", "Failed to replace playlist layout file", e)
             runCatching { tempFile.delete() }
             false
         }
@@ -253,7 +257,8 @@ class PlaylistLayoutStore(
             if (!baseDir.exists()) baseDir.mkdirs()
             tempFile.writeText(jsonText, Charsets.UTF_8)
             replaceFileSafely(tempFile, file)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("PlaylistLayoutStore", "Failed to write raw playlist layout", e)
             runCatching { tempFile.delete() }
             false
         }
@@ -299,7 +304,8 @@ class PlaylistLayoutStore(
             val baseCanonical = baseDir.canonicalPath + File.separator
             val fileCanonical = candidate.canonicalPath
             if (fileCanonical.startsWith(baseCanonical)) candidate else null
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("PlaylistLayoutStore", "Failed to resolve layout file path", e)
             null
         }
     }

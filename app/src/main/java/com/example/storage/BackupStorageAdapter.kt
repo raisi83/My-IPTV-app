@@ -14,6 +14,7 @@ import com.example.model.PreferredTrackLanguage
 import com.example.model.ThemeAccent
 import com.example.model.VideoResizeMode
 import com.example.model.XtreamCredentials
+import com.example.util.AppLogger
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -308,7 +309,8 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
             tempFile.writeText(json.toString(), Charsets.UTF_8)
             if (safetyFile.exists()) safetyFile.delete()
             tempFile.renameTo(safetyFile)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("BackupStorageAdapter", "Failed to persist safety snapshot", e)
             runCatching { tempFile.delete() }
             false
         }
@@ -344,7 +346,8 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
                 appearance = decodeAppearance(json.getJSONObject("appearance")),
                 vodProgressByAccountKey = json.optJSONObject("vodProgress").toStringMap(),
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("BackupStorageAdapter", "Failed to load saved safety snapshot", e)
             null
         }
     }

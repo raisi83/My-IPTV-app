@@ -10,6 +10,7 @@ import com.example.model.VodCategory
 import com.example.model.VodErrorKind
 import com.example.model.XtreamCredentials
 import com.example.parser.M3uParser
+import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -169,7 +170,8 @@ class XtreamVodClient(
     internal fun parseCategories(body: String): List<VodCategory> {
         val array = try {
             JSONArray(body)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamVodClient", "Failed to parse VOD categories", e)
             return emptyList()
         }
         val list = ArrayList<VodCategory>(array.length())
@@ -185,7 +187,8 @@ class XtreamVodClient(
     internal fun parseVodStreams(body: String, fallbackCategoryId: String): List<MovieItem> {
         val array = try {
             JSONArray(body)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamVodClient", "Failed to parse VOD streams", e)
             return emptyList()
         }
         val list = ArrayList<MovieItem>(array.length())
@@ -219,7 +222,8 @@ class XtreamVodClient(
     internal fun parseVodInfo(body: String, fallback: MovieItem): MovieDetails {
         val root = try {
             JSONObject(body)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamVodClient", "Failed to parse VOD movie info", e)
             return MovieDetails(
                 id = fallback.id,
                 name = fallback.name,
@@ -280,7 +284,8 @@ class XtreamVodClient(
     internal fun parseSeriesList(body: String, fallbackCategoryId: String): List<SeriesItem> {
         val array = try {
             JSONArray(body)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamVodClient", "Failed to parse series list", e)
             return emptyList()
         }
         val list = ArrayList<SeriesItem>(array.length())
@@ -315,7 +320,8 @@ class XtreamVodClient(
     internal fun parseSeriesInfo(body: String, fallback: SeriesItem): SeriesDetails {
         val root = try {
             JSONObject(body)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamVodClient", "Failed to parse series details", e)
             return SeriesDetails(
                 id = fallback.id,
                 name = fallback.name,
@@ -461,9 +467,11 @@ class XtreamVodClient(
                 }
                 bytes.toString(Charsets.UTF_8)
             }
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            AppLogger.w("XtreamVodClient", "VOD API request I/O error", e)
             null
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamVodClient", "VOD API request failed", e)
             null
         }
     }

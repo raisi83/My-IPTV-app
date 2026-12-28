@@ -3,6 +3,7 @@ package com.example.storage
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.example.util.AppLogger
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -23,7 +24,8 @@ internal object UrlCipher {
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val data = cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         PREFIX + Base64.encodeToString(data, Base64.NO_WRAP)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        AppLogger.e("UrlCipher", "Failed to encrypt value", e)
         null
     }
 
@@ -35,7 +37,8 @@ internal object UrlCipher {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, IV_BYTES))
             String(cipher.doFinal(data, IV_BYTES, data.size - IV_BYTES), Charsets.UTF_8)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("UrlCipher", "Failed to decrypt value", e)
             ""
         }
     }

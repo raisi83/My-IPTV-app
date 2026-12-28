@@ -1,5 +1,6 @@
 package com.example.storage
 
+import com.example.util.AppLogger
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
@@ -39,7 +40,8 @@ class M3uListCache(
             }
             val key = Base64.getDecoder().decode(unwrapKey(wrapped))
             CipherInputStream(input, cipher(Cipher.DECRYPT_MODE, key, iv))
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("M3uListCache", "Failed to open cached playlist", e)
             input?.close()
             null
         }
@@ -61,7 +63,8 @@ class M3uListCache(
             raw.write(header.toByteArray())
             Writer(temp, CipherOutputStream(raw, cipher(Cipher.ENCRYPT_MODE, key, iv)))
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        AppLogger.w("M3uListCache", "Failed to initialize playlist cache writer", e)
         null
     }
 

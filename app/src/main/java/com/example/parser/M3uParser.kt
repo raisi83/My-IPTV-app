@@ -3,6 +3,7 @@ package com.example.parser
 import com.example.model.Channel
 import com.example.model.ChannelGroup
 import com.example.model.StreamType
+import com.example.util.AppLogger
 import java.net.URI
 import java.util.Locale
 
@@ -19,7 +20,8 @@ object M3uParser {
             val uri = URI(trimmed)
             val scheme = uri.scheme?.lowercase(Locale.ROOT)
             (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.d("M3uParser", "Rejected malformed HTTP URL (${e.javaClass.simpleName})")
             false
         }
     }
@@ -240,7 +242,8 @@ object M3uParser {
         if (basePlaylistUrl.isNullOrBlank()) return null
         return try {
             URI(basePlaylistUrl).resolve(trimmed).toString()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.d("M3uParser", "Failed to resolve relative playlist URL (${e.javaClass.simpleName})")
             null
         }
     }
@@ -250,7 +253,8 @@ object M3uParser {
             val path = URI(url).path.orEmpty().trimEnd('/')
             val segment = path.substringAfterLast('/').substringBeforeLast('.')
             segment.takeIf { it.isNotBlank() }?.replace('_', ' ')?.replace('-', ' ')
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.d("M3uParser", "Failed to derive channel name from URI (${e.javaClass.simpleName})")
             null
         }
     }

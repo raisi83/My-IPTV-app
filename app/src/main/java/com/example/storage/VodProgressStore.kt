@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.model.VodContentType
 import com.example.model.VodProgressEntry
 import com.example.model.XtreamCredentials
+import com.example.util.AppLogger
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -55,7 +56,8 @@ class VodProgressStore(
                 result[entry.progressKey] = entry
             }
             result
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("VodProgressStore", "Failed to load VOD progress", e)
             emptyMap()
         }
     }
@@ -95,7 +97,8 @@ class VodProgressStore(
             tempFile.writeText(array.toString(), Charsets.UTF_8)
             if (file.exists()) file.delete()
             tempFile.renameTo(file)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("VodProgressStore", "Failed to save VOD progress", e)
             runCatching { tempFile.delete() }
             false
         }
@@ -133,7 +136,8 @@ class VodProgressStore(
             tempFile.writeText(jsonText, Charsets.UTF_8)
             if (file.exists()) file.delete()
             tempFile.renameTo(file)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("VodProgressStore", "Failed to write raw VOD progress", e)
             runCatching { tempFile.delete() }
             false
         }
@@ -167,7 +171,8 @@ class VodProgressStore(
             val baseCanonical = baseDir.canonicalPath + File.separator
             val fileCanonical = candidate.canonicalPath
             if (fileCanonical.startsWith(baseCanonical)) candidate else null
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("VodProgressStore", "Failed to resolve VOD progress file path", e)
             null
         }
     }

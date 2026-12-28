@@ -2,6 +2,7 @@ package com.example.parser
 
 import com.example.model.Channel
 import com.example.model.EpgProgramme
+import com.example.util.AppLogger
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.InputStream
@@ -292,7 +293,8 @@ object XmltvParser {
             LocalDateTime.of(year, month, day, hour, minute, second)
                 .toInstant(offset)
                 .toEpochMilli()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.d("XmltvParser", "Invalid XMLTV timestamp skipped (${e.javaClass.simpleName})")
             null
         }
     }

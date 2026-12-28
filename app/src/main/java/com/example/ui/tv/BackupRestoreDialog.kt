@@ -78,6 +78,8 @@ import com.example.model.BackupPreview
 import com.example.model.BackupRestoreResult
 import com.example.model.BackupSection
 import com.example.storage.AppBackupManager
+import com.example.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import com.example.storage.BackupCrypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -202,7 +204,10 @@ fun BackupRestoreDialog(
                             selectedSections = sectionsSnapshot,
                         )
                     }
-                } catch (_: Exception) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.e("BackupRestoreDialog", "Failed to create backup document", e)
                     BackupCreateResult.Failure(BackupErrorKind.IO_ERROR)
                 } finally {
                     pwChars.fill('\u0000')
@@ -239,7 +244,10 @@ fun BackupRestoreDialog(
                     val input = context.contentResolver.openInputStream(uri)
                         ?: return@withContext BackupInspectResult.Failure(BackupErrorKind.IO_ERROR)
                     input.use { stream -> manager.inspectBackup(stream) }
-                } catch (_: Exception) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.w("BackupRestoreDialog", "Failed to open backup document for inspection", e)
                     BackupInspectResult.Failure(BackupErrorKind.IO_ERROR)
                 }
             }
@@ -656,7 +664,10 @@ fun BackupRestoreDialog(
                                                                     selectedSections = chosen,
                                                                 )
                                                             }
-                                                        } catch (_: Exception) {
+                                                        } catch (e: CancellationException) {
+                                                            throw e
+                                                        } catch (e: Exception) {
+                                                            AppLogger.e("BackupRestoreDialog", "Failed to open backup document for restore", e)
                                                             BackupRestoreResult.Failure(BackupErrorKind.IO_ERROR)
                                                         } finally {
                                                             pwChars.fill('\u0000')

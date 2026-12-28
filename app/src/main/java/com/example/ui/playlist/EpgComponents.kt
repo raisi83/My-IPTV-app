@@ -69,6 +69,7 @@ import com.example.model.EpgNowNext
 import com.example.model.EpgSourceKind
 import com.example.model.EpgUiState
 import com.example.parser.M3uParser
+import com.example.util.AppLogger
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -78,7 +79,8 @@ private val EPG_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern(
 fun formatEpgTime(epochMs: Long): String {
     return try {
         EPG_TIME_FORMATTER.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        AppLogger.w("EpgComponents", "Failed to format EPG timestamp", e)
         ""
     }
 }

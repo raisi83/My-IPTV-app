@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.example.model.XtreamCredentials
+import com.example.util.AppLogger
 import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -55,7 +56,8 @@ class XtreamCredentialsStore(private val context: Context) {
                     password = password,
                 )
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamCredentialsStore", "Failed to decrypt stored credentials; clearing", e)
             // Fail closed and remove unreadable ciphertext if keystore key was invalidated
             clear()
             null
@@ -85,7 +87,8 @@ class XtreamCredentialsStore(private val context: Context) {
                 .putString(KEY_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
                 .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
                 .commit()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.e("XtreamCredentialsStore", "Failed to encrypt and save credentials", e)
             false
         }
     }

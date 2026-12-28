@@ -3,6 +3,7 @@ package com.example.network
 import android.util.Base64
 import com.example.model.XtreamCredentials
 import com.example.parser.M3uParser
+import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -98,7 +99,8 @@ class XtreamCatchupClient(
     ): List<CatchupProgramme> {
         val root = try {
             JSONObject(body)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamCatchupClient", "Failed to parse catch-up listings JSON", e)
             return emptyList()
         }
         val array = root.optJSONArray("epg_listings") ?: return emptyList()
@@ -148,7 +150,8 @@ class XtreamCatchupClient(
             } else {
                 raw
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.d("XtreamCatchupClient", "Value was not Base64-encoded (${e.javaClass.simpleName})")
             raw
         }
     }
@@ -178,9 +181,11 @@ class XtreamCatchupClient(
                 }
                 bytes.toString(Charsets.UTF_8)
             }
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            AppLogger.w("XtreamCatchupClient", "Catch-up API request I/O error", e)
             null
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("XtreamCatchupClient", "Catch-up API request failed", e)
             null
         }
     }

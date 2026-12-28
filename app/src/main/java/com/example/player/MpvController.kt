@@ -15,6 +15,7 @@ import com.example.model.MediaTrackOption
 import com.example.network.HttpClientProvider
 import com.example.storage.LocaleHelper
 import com.example.storage.PlaybackPreferences
+import com.example.util.AppLogger
 import dev.jdtech.mpv.MPVLib
 
 enum class MpvStatus { LOADING, PLAYING, ENDED, ERROR }
@@ -135,7 +136,8 @@ class MpvController internal constructor(
                 setOptionString("idle", "yes")
                 addObserver(this@MpvController)
             }?.let(::LibMpvEngine)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            AppLogger.e("MpvController", "Failed to initialize libmpv", e)
             null
         }
         status = if (mpv == null) MpvStatus.ERROR else MpvStatus.LOADING

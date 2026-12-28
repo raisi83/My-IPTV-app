@@ -6,6 +6,7 @@ import com.example.model.EpgProgramme
 import com.example.parser.M3uParser
 import com.example.parser.XmltvParser
 import com.example.storage.EpgCacheStore
+import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -74,7 +75,8 @@ class EpgRepository(
                 .header("User-Agent", HttpClientProvider.USER_AGENT)
                 .header("Accept", "application/xml, text/xml, application/gzip, */*")
                 .build()
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            AppLogger.w("EpgRepository", "Invalid EPG request URL", e)
             return@withContext EpgLoadResult.Failure(EpgErrorKind.INVALID_URL)
         }
 
@@ -116,14 +118,18 @@ class EpgRepository(
                     fromCache = false,
                 )
             }
-        } catch (_: SizeLimitExceededException) {
+        } catch (e: SizeLimitExceededException) {
+            AppLogger.w("EpgRepository", "EPG payload exceeded size limit", e)
             EpgLoadResult.Failure(EpgErrorKind.FILE_TOO_LARGE)
-        } catch (_: XmlPullParserException) {
+        } catch (e: XmlPullParserException) {
+            AppLogger.w("EpgRepository", "Failed to parse XMLTV guide", e)
             EpgLoadResult.Failure(EpgErrorKind.PARSE_ERROR)
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            AppLogger.w("EpgRepository", "EPG download I/O error", e)
             // Do not include IOException messages because they may contain the credentialed EPG URL
             EpgLoadResult.Failure(EpgErrorKind.NETWORK_ERROR)
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            AppLogger.w("EpgRepository", "Invalid EPG URL", e)
             EpgLoadResult.Failure(EpgErrorKind.INVALID_URL)
         }
     }

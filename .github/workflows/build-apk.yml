@@ -47,28 +47,22 @@ jobs:
       - name: Run unit tests
         run: bash gradlew :app:testDebugUnitTest --stacktrace
 
-      - name: Upload unit test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: ignore
-          retention-days: 14
+      - name: Print failed unit test details
+        if: failure()
+        run: |
+          for f in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+            if [ -f "$f" ] && grep -qE 'failures="[1-9]|errors="[1-9]' "$f"; then
+              echo "::group::$(basename "$f")"
+              cat "$f"
+              echo "::endgroup::"
+            fi
+          done
 
       - name: Compile release Kotlin
         run: bash gradlew :app:compileReleaseKotlin --stacktrace
 
       - name: Build debug APK
         run: bash gradlew :app:assembleDebug --stacktrace
-
-      - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: my-iptv-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Publish APK to Releases
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
