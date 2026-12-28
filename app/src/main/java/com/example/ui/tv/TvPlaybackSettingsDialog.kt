@@ -273,6 +273,13 @@ fun TvPlaybackSettingsDialog(
                 )
 
                 TvAppearanceToggleRow(
+                    title = stringResource(R.string.mpv_deinterlace_toggle),
+                    enabled = settings.mpvDeinterlace,
+                    onClick = { onUpdateSettings(settings.copy(mpvDeinterlace = !settings.mpvDeinterlace)) },
+                    testTag = "tv_toggle_mpv_deinterlace",
+                )
+
+                TvAppearanceToggleRow(
                     title = stringResource(R.string.startup_timing_toggle),
                     enabled = settings.showStartupTiming,
                     onClick = { onUpdateSettings(settings.copy(showStartupTiming = !settings.showStartupTiming)) },

@@ -14,6 +14,7 @@ import com.example.model.MediaTrackKind
 import com.example.model.MediaTrackOption
 import com.example.network.HttpClientProvider
 import com.example.storage.LocaleHelper
+import com.example.storage.PlaybackPreferences
 import dev.jdtech.mpv.MPVLib
 
 enum class MpvStatus { LOADING, PLAYING, ENDED, ERROR }
@@ -103,6 +104,13 @@ class MpvController internal constructor(
             .build()
         trackLabel = { number ->
             LocaleHelper.wrapContext(context).getString(R.string.track_numbered, number)
+        }
+        if (PlaybackPreferences(context).load().mpvDeinterlace) {
+            // The filter needs frames in memory, so decode in copy mode while it is on.
+            runCatching {
+                mpv?.setPropertyString("hwdec", "mediacodec-copy")
+                mpv?.setPropertyString("deinterlace", "yes")
+            }
         }
         audioManager = manager
         focusRequest = request

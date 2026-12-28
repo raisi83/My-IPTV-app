@@ -486,4 +486,23 @@
     <string name="category_filter_none">Select none</string>
     <string name="category_filter_apply">Apply</string>
     <string name="category_filter_empty">No categories yet. Load the channel list once, then open this again.</string>
+    <string name="online_sub_title">Online subtitles</string>
+    <string name="online_sub_busy">Please wait…</string>
+    <string name="online_sub_error">Error: %1$s</string>
+    <string name="online_sub_api_key">OpenSubtitles API key</string>
+    <string name="online_sub_username">Username (optional)</string>
+    <string name="online_sub_password">Password (optional)</string>
+    <string name="online_sub_save">Save</string>
+    <string name="online_sub_query">Film or series name (English)</string>
+    <string name="online_sub_search">Search</string>
+    <string name="online_sub_account">Account</string>
+    <string name="online_sub_none">Nothing found</string>
+    <string name="online_sub_pick">Choose a line that is coming soon</string>
+    <string name="online_sub_wait">Press the button the moment you hear this line</string>
+    <string name="online_sub_heard">Said now</string>
+    <string name="online_sub_other">Another line</string>
+    <string name="online_sub_adjust">Text earlier (+) or later (−)</string>
+    <string name="online_sub_speed">Speed</string>
+    <string name="online_sub_remove">Remove subtitle</string>
+    <string name="mpv_deinterlace_toggle">Remove horizontal lines (mpv only)</string>
 </resources>

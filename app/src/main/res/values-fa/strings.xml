@@ -486,4 +486,23 @@
     <string name="category_filter_none">هیچ‌کدام</string>
     <string name="category_filter_apply">اعمال</string>
     <string name="category_filter_empty">هنوز دسته‌ای نیست. یک بار لیست کانال‌ها را بارگذاری کنید و دوباره اینجا بیایید.</string>
+    <string name="online_sub_title">زیرنویس آنلاین</string>
+    <string name="online_sub_busy">صبر کنید…</string>
+    <string name="online_sub_error">خطا: %1$s</string>
+    <string name="online_sub_api_key">کلید API سایت OpenSubtitles</string>
+    <string name="online_sub_username">نام کاربری (اختیاری)</string>
+    <string name="online_sub_password">رمز عبور (اختیاری)</string>
+    <string name="online_sub_save">ذخیره</string>
+    <string name="online_sub_query">نام فیلم یا سریال (انگلیسی)</string>
+    <string name="online_sub_search">جست‌وجو</string>
+    <string name="online_sub_account">حساب</string>
+    <string name="online_sub_none">چیزی پیدا نشد</string>
+    <string name="online_sub_pick">جمله‌ای را که به‌زودی گفته می‌شود انتخاب کنید</string>
+    <string name="online_sub_wait">همین‌که این جمله را شنیدید دکمه را بزنید</string>
+    <string name="online_sub_heard">الان گفته شد</string>
+    <string name="online_sub_other">جملهٔ دیگر</string>
+    <string name="online_sub_adjust">زیرنویس زودتر (+) یا دیرتر (−)</string>
+    <string name="online_sub_speed">سرعت</string>
+    <string name="online_sub_remove">حذف زیرنویس</string>
+    <string name="mpv_deinterlace_toggle">رفع خطوط افقی تصویر (فقط mpv)</string>
 </resources>
