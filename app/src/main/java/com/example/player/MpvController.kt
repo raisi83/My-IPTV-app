@@ -106,13 +106,7 @@ class MpvController internal constructor(
         trackLabel = { number ->
             LocaleHelper.wrapContext(context).getString(R.string.track_numbered, number)
         }
-        if (PlaybackPreferences(context).load().mpvDeinterlace) {
-            // The filter needs frames in memory, so decode in copy mode while it is on.
-            runCatching {
-                mpv?.setPropertyString("hwdec", "mediacodec-copy")
-                mpv?.setPropertyString("deinterlace", "yes")
-            }
-        }
+        val deinterlaceEnabled = PlaybackPreferences(context).load().mpvDeinterlace
         audioManager = manager
         focusRequest = request
 
@@ -123,7 +117,13 @@ class MpvController internal constructor(
                 setOptionString("vo", "gpu")
                 setOptionString("gpu-context", "android")
                 setOptionString("opengl-es", "yes")
-                setOptionString("hwdec", "mediacodec,mediacodec-copy")
+                if (deinterlaceEnabled) {
+                    // The deinterlace filter needs frames in memory, so decode in copy mode.
+                    setOptionString("hwdec", "mediacodec-copy")
+                    setOptionString("deinterlace", "yes")
+                } else {
+                    setOptionString("hwdec", "mediacodec,mediacodec-copy")
+                }
                 setOptionString("ao", "audiotrack,opensles")
                 setOptionString("user-agent", HttpClientProvider.USER_AGENT)
                 setOptionString("network-timeout", "20")
