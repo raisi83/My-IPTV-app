@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.common.OkToTypeContainer
 import com.example.ui.playlist.dpadIconFocusRing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -289,23 +290,16 @@ private fun Action(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
 
 @Composable
 private fun Field(value: String, onChange: (String) -> Unit, label: Int) {
-    val focusManager = LocalFocusManager.current
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(stringResource(label)) },
-        singleLine = true,
-        modifier = Modifier
-            .fillMaxWidth()
-            // Keep the remote from getting stuck inside the text field.
-            .onPreviewKeyEvent { event ->
-                val exit = when (event.key) {
-                    Key.DirectionUp -> FocusDirection.Up
-                    Key.DirectionDown -> FocusDirection.Down
-                    else -> return@onPreviewKeyEvent false
-                }
-                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(exit)
-                true
-            },
-    )
+    OkToTypeContainer(isEmpty = value.isEmpty()) { okToTypeModifier, interactionSource ->
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(stringResource(label)) },
+            singleLine = true,
+            interactionSource = interactionSource,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(okToTypeModifier),
+        )
+    }
 }

@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ui.common.OkToTypeContainer
 import kotlinx.coroutines.delay
 
 @Composable
@@ -92,36 +94,45 @@ internal fun TvVodSearchDialog(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    placeholder = { Text(text = stringResource(R.string.tv_nav_search)) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(inputFocus)
-                        .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown) {
-                                when (event.key) {
-                                    Key.DirectionDown -> {
-                                        runCatching { doneFocus.requestFocus() }
-                                        true
-                                    }
-                                    Key.Back, Key.Escape -> {
-                                        onDismiss()
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            } else false
+                OkToTypeContainer(
+                    isEmpty = query.isEmpty(),
+                    onEscapeDirection = { dir ->
+                        if (dir == FocusDirection.Down) {
+                            runCatching { doneFocus.requestFocus() }
+                            true
+                        } else {
+                            false
                         }
-                        .testTag("tv_vod_search_input"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                )
+                    },
+                ) { okToTypeModifier, interactionSource ->
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        interactionSource = interactionSource,
+                        placeholder = { Text(text = stringResource(R.string.tv_nav_search)) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(inputFocus)
+                            .then(okToTypeModifier)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    (event.key == Key.Back || event.key == Key.Escape)
+                                ) {
+                                    onDismiss()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .testTag("tv_vod_search_input"),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.BackupPreview
 import com.example.model.BackupSection
+import com.example.ui.common.OkToTypeContainer
 
 @Composable
 internal fun BackupMenuStep(
@@ -125,28 +126,36 @@ internal fun BackupCreateStep(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(
-            value = password,
-            onValueChange = onPasswordChange,
-            label = { Text(stringResource(R.string.backup_password_label)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("backup_create_password_input"),
-        )
-        OutlinedTextField(
-            value = confirmPassword,
-            onValueChange = onConfirmPasswordChange,
-            label = { Text(stringResource(R.string.backup_password_confirm_label)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("backup_create_confirm_password_input"),
-        )
+        OkToTypeContainer(isEmpty = password.isEmpty()) { okToTypeModifier, interactionSource ->
+            OutlinedTextField(
+                value = password,
+                onValueChange = onPasswordChange,
+                label = { Text(stringResource(R.string.backup_password_label)) },
+                singleLine = true,
+                interactionSource = interactionSource,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(okToTypeModifier)
+                    .testTag("backup_create_password_input"),
+            )
+        }
+        OkToTypeContainer(isEmpty = confirmPassword.isEmpty()) { okToTypeModifier, interactionSource ->
+            OutlinedTextField(
+                value = confirmPassword,
+                onValueChange = onConfirmPasswordChange,
+                label = { Text(stringResource(R.string.backup_password_confirm_label)) },
+                singleLine = true,
+                interactionSource = interactionSource,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(okToTypeModifier)
+                    .testTag("backup_create_confirm_password_input"),
+            )
+        }
     }
 
     Spacer(modifier = Modifier.height(6.dp))
@@ -240,17 +249,21 @@ internal fun BackupPreviewRestoreStep(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(
-            value = password,
-            onValueChange = onPasswordChange,
-            label = { Text(stringResource(R.string.backup_password_label)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("backup_restore_password_input"),
-        )
+        OkToTypeContainer(isEmpty = password.isEmpty()) { okToTypeModifier, interactionSource ->
+            OutlinedTextField(
+                value = password,
+                onValueChange = onPasswordChange,
+                label = { Text(stringResource(R.string.backup_password_label)) },
+                singleLine = true,
+                interactionSource = interactionSource,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(okToTypeModifier)
+                    .testTag("backup_restore_password_input"),
+            )
+        }
     }
     Row(
         modifier = Modifier

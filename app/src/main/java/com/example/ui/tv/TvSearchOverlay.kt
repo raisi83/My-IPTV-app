@@ -61,6 +61,7 @@ import com.example.model.Channel
 import com.example.model.EpgNowNext
 import com.example.model.EpgProgramme
 import com.example.model.matchesFavorite
+import com.example.ui.common.OkToTypeContainer
 import com.example.ui.playlist.ChannelLogoBox
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.displayGroupTitle
@@ -122,70 +123,78 @@ fun TvSearchOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
-                    value = initialQuery,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(inputFocus)
-                        .onPreviewKeyEvent { keyEvent ->
-                            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (keyEvent.key) {
-                                Key.DirectionDown -> {
-                                    if (matching.isNotEmpty()) {
-                                        runCatching { firstResultFocus.requestFocus() }
-                                    } else {
-                                        focusManager.moveFocus(FocusDirection.Down)
-                                    }
-                                    true
-                                }
-
-                                Key.Back, Key.Escape -> {
+                OkToTypeContainer(
+                    isEmpty = initialQuery.isEmpty(),
+                    onEscapeDirection = { dir ->
+                        if (dir == FocusDirection.Down) {
+                            if (matching.isNotEmpty()) {
+                                runCatching { firstResultFocus.requestFocus() }
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    },
+                ) { okToTypeModifier, interactionSource ->
+                    OutlinedTextField(
+                        value = initialQuery,
+                        onValueChange = onQueryChange,
+                        interactionSource = interactionSource,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(inputFocus)
+                            .then(okToTypeModifier)
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown &&
+                                    (keyEvent.key == Key.Back || keyEvent.key == Key.Escape)
+                                ) {
                                     onDismiss()
                                     true
+                                } else {
+                                    false
                                 }
-
-                                else -> false
                             }
-                        }
-                        .testTag("tv_search_input"),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textDirection = TextDirection.Content,
-                    ),
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.search_channels_placeholder),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingIcon = {
-                        if (initialQuery.isNotEmpty()) {
-                            TvSearchIconAction(
-                                icon = Icons.Rounded.Clear,
-                                contentDescription = stringResource(R.string.clear_filter),
-                                onClick = { onQueryChange("") },
-                                testTag = "tv_search_clear",
+                            .testTag("tv_search_input"),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textDirection = TextDirection.Content,
+                        ),
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.search_channels_placeholder),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        }
-                    },
-                    shape = RoundedCornerShape(6.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        trailingIcon = {
+                            if (initialQuery.isNotEmpty()) {
+                                TvSearchIconAction(
+                                    icon = Icons.Rounded.Clear,
+                                    contentDescription = stringResource(R.string.clear_filter),
+                                    onClick = { onQueryChange("") },
+                                    testTag = "tv_search_clear",
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(6.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                    )
+                }
 
                 TvSearchIconAction(
                     icon = Icons.Rounded.Close,

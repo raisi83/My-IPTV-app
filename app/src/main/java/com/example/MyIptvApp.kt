@@ -589,6 +589,7 @@ fun MyIptvApp(
             onClearManualEpgUrlInput = epgViewModel::clearManualEpgUrlInput,
             onSaveAndLoadManualEpgUrl = epgViewModel::saveAndLoadManualEpgUrl,
             onClearSavedManualEpgUrl = epgViewModel::clearSavedManualEpgUrl,
+            onRemoveManualEpgUrl = epgViewModel::removeManualEpgUrl,
             onRefreshEpg = epgViewModel::refreshEpg,
             onOpenChangeUrlSheet = viewModel::openChangeUrlSheet,
             onDismissChangeUrlSheet = viewModel::dismissChangeUrlSheet,

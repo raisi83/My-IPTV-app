@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.LoginSourceMode
 import com.example.parser.M3uParser
+import com.example.ui.common.OkToTypeContainer
 
 @Composable
 internal fun SourceModeToggle(
@@ -344,82 +345,85 @@ internal fun XtreamLoginFormFields(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            OutlinedTextField(
-                value = serverUrl,
-                onValueChange = onServerUrlChange,
-                enabled = enabled,
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (serverFocusRequester != null) Modifier.focusRequester(serverFocusRequester) else Modifier)
-                    .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
-                    .dpadTextFieldExit(serverUrl.isEmpty())
-                    .testTag("xtream_server_url_input"),
-                label = { Text(text = stringResource(R.string.xtream_server_url_label)) },
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.xtream_server_url_placeholder),
-                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
-                    textDirection = TextDirection.Ltr,
-                ),
-                supportingText = if (serverUrl.trim().startsWith("http://", ignoreCase = true)) {
-                    {
+            OkToTypeContainer(isEmpty = serverUrl.isEmpty()) { okToTypeModifier, interactionSource ->
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = onServerUrlChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    interactionSource = interactionSource,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (serverFocusRequester != null) Modifier.focusRequester(serverFocusRequester) else Modifier)
+                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                        .then(okToTypeModifier)
+                        .testTag("xtream_server_url_input"),
+                    label = { Text(text = stringResource(R.string.xtream_server_url_label)) },
+                    placeholder = {
                         Text(
-                            text = stringResource(R.string.http_warning),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                            text = stringResource(R.string.xtream_server_url_placeholder),
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                } else {
-                    null
-                },
-                isError = isServerInvalid,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Dns,
-                        contentDescription = null,
-                        tint = if (isServerInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    )
-                },
-                trailingIcon = {
-                    if (serverUrl.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onServerUrlChange("") },
-                            modifier = Modifier.dpadIconFocusRing(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = stringResource(R.string.xtream_clear_field),
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = MaterialTheme.typography.labelMedium.fontFamily,
+                        textDirection = TextDirection.Ltr,
+                    ),
+                    supportingText = if (serverUrl.trim().startsWith("http://", ignoreCase = true)) {
+                        {
+                            Text(
+                                text = stringResource(R.string.http_warning),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
                             )
                         }
                     } else {
-                        IconButton(
-                            onClick = onPasteServerUrl,
-                            modifier = Modifier.dpadIconFocusRing(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = stringResource(R.string.paste_url),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
+                        null
+                    },
+                    isError = isServerInvalid,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Dns,
+                            contentDescription = null,
+                            tint = if (isServerInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    trailingIcon = {
+                        if (serverUrl.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onServerUrlChange("") },
+                                modifier = Modifier.dpadIconFocusRing(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Clear,
+                                    contentDescription = stringResource(R.string.xtream_clear_field),
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onPasteServerUrl,
+                                modifier = Modifier.dpadIconFocusRing(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentPaste,
+                                    contentDescription = stringResource(R.string.paste_url),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next,
-                    autoCorrectEnabled = false,
-                ),
-                shape = RoundedCornerShape(14.dp),
-                colors = fieldColors,
-            )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                        autoCorrectEnabled = false,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                )
+            }
         }
 
         if (showRemoteHelpers) {
@@ -454,99 +458,105 @@ internal fun XtreamLoginFormFields(
         }
 
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            OutlinedTextField(
-                value = username,
-                onValueChange = onUsernameChange,
-                enabled = enabled,
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
-                    .dpadTextFieldExit(username.isEmpty())
-                    .testTag("xtream_username_input"),
-                label = { Text(text = stringResource(R.string.xtream_username_label)) },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                },
-                trailingIcon = {
-                    if (username.isNotEmpty()) {
+            OkToTypeContainer(isEmpty = username.isEmpty()) { okToTypeModifier, interactionSource ->
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = onUsernameChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    interactionSource = interactionSource,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                        .then(okToTypeModifier)
+                        .testTag("xtream_username_input"),
+                    label = { Text(text = stringResource(R.string.xtream_username_label)) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    trailingIcon = {
+                        if (username.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onUsernameChange("") },
+                                modifier = Modifier.dpadIconFocusRing(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Clear,
+                                    contentDescription = stringResource(R.string.xtream_clear_field),
+                                )
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Next,
+                        autoCorrectEnabled = false,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                )
+            }
+
+            OkToTypeContainer(isEmpty = password.isEmpty()) { okToTypeModifier, interactionSource ->
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPasswordChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    interactionSource = interactionSource,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                        .then(okToTypeModifier)
+                        .testTag("xtream_password_input"),
+                    label = { Text(text = stringResource(R.string.xtream_password_label)) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    trailingIcon = {
                         IconButton(
-                            onClick = { onUsernameChange("") },
-                            modifier = Modifier.dpadIconFocusRing(),
+                            onClick = { passwordVisible = !passwordVisible },
+                            modifier = Modifier
+                                .dpadIconFocusRing()
+                                .testTag("xtream_toggle_password_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = stringResource(R.string.xtream_clear_field),
+                                imageVector = if (passwordVisible) {
+                                    Icons.Rounded.VisibilityOff
+                                } else {
+                                    Icons.Rounded.Visibility
+                                },
+                                contentDescription = stringResource(
+                                    if (passwordVisible) R.string.xtream_hide_password else R.string.xtream_show_password
+                                ),
                             )
                         }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next,
-                    autoCorrectEnabled = false,
-                ),
-                shape = RoundedCornerShape(14.dp),
-                colors = fieldColors,
-            )
-
-            OutlinedTextField(
-                value = password,
-                onValueChange = onPasswordChange,
-                enabled = enabled,
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
-                    .dpadTextFieldExit(password.isEmpty())
-                    .testTag("xtream_password_input"),
-                label = { Text(text = stringResource(R.string.xtream_password_label)) },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                visualTransformation = if (passwordVisible) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                },
-                trailingIcon = {
-                    IconButton(
-                        onClick = { passwordVisible = !passwordVisible },
-                        modifier = Modifier
-                            .dpadIconFocusRing()
-                            .testTag("xtream_toggle_password_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (passwordVisible) {
-                                Icons.Rounded.VisibilityOff
-                            } else {
-                                Icons.Rounded.Visibility
-                            },
-                            contentDescription = stringResource(
-                                if (passwordVisible) R.string.xtream_hide_password else R.string.xtream_show_password
-                            ),
-                        )
-                    }
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Go,
-                    autoCorrectEnabled = false,
-                ),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                shape = RoundedCornerShape(14.dp),
-                colors = fieldColors,
-            )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Go,
+                        autoCorrectEnabled = false,
+                    ),
+                    keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                )
+            }
         }
     }
 }

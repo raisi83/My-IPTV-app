@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ui.common.OkToTypeContainer
 
 @Composable
 fun CreateCategoryDialog(
@@ -71,15 +72,19 @@ fun CreateCategoryDialog(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.create_category_name_hint)) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_category_name_input"),
-                )
+                OkToTypeContainer(isEmpty = name.isEmpty()) { okToTypeModifier, interactionSource ->
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        interactionSource = interactionSource,
+                        label = { Text(stringResource(R.string.create_category_name_hint)) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(okToTypeModifier)
+                            .testTag("create_category_name_input"),
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -149,15 +154,19 @@ fun RenameItemDialog(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    singleLine = true,
-                    label = { Text(hint) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("rename_item_input"),
-                )
+                OkToTypeContainer(isEmpty = value.isEmpty()) { okToTypeModifier, interactionSource ->
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { value = it },
+                        singleLine = true,
+                        interactionSource = interactionSource,
+                        label = { Text(hint) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(okToTypeModifier)
+                            .testTag("rename_item_input"),
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

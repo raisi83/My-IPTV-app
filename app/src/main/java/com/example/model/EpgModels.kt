@@ -72,9 +72,95 @@ sealed interface EpgUiState {
         val programmeCount: Int,
         val updatedAtMs: Long,
         val fromCache: Boolean,
+        val activeSourceCount: Int = 1,
+        val failedSourceCount: Int = 0,
     ) : EpgUiState
 
     data class Error(
         val kind: EpgErrorKind,
     ) : EpgUiState
+}
+
+enum class EpgSourceStatusKind {
+    IDLE,
+    LOADING,
+    LOADED,
+    ERROR,
+    SKIPPED,
+}
+
+data class EpgSourceStatus(
+    val url: String,
+    val kind: EpgSourceStatusKind,
+    val channelCount: Int = 0,
+    val programmeCount: Int = 0,
+    val fromCache: Boolean = false,
+    val errorKind: EpgErrorKind? = null,
+)
+
+/**
+ * Helpers for storing, deduplicating, parsing, and safely displaying multiple EPG URLs.
+ * Never logs raw URLs or reveals query credentials in UI labels.
+ */
+object EpgUrlList {
+    const val MAX_MANUAL_URLS = 8
+    private val SPLIT_REGEX = Regex("[\\r\\n,;\\s]+")
+    private val SENSITIVE_QUERY_KEYS = setOf("password", "pass", "pwd", "token", "key", "auth", "secret", "sig", "user", "username")
+
+    /** Splits pasted or typed input containing one or more URLs separated by newlines, commas, semicolons, or whitespace. */
+    fun splitCandidates(raw: String): List<String> = raw
+        .trim()
+        .split(SPLIT_REGEX)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+    /** Deduplicates and caps a list of URLs, preserving order. */
+    fun normalize(urls: List<String>, maxCount: Int = MAX_MANUAL_URLS): List<String> {
+        val seen = LinkedHashSet<String>()
+        for (url in urls) {
+            val trimmed = url.trim()
+            if (trimmed.isNotEmpty()) {
+                seen.add(trimmed)
+                if (seen.size >= maxCount) break
+            }
+        }
+        return seen.toList()
+    }
+
+    /** Encodes URLs as newline-separated text for encrypted storage. */
+    fun encode(urls: List<String>): String = normalize(urls).joinToString("\n")
+
+    /** Decodes newline-separated (or single legacy) EPG URL storage into a clean ordered list. */
+    fun decode(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return normalize(raw.lineSequence().toList())
+    }
+
+    /**
+     * Returns a compact, credential-safe display label (host + path) for TV and phone lists.
+     * Query parameters with sensitive keys are masked so secrets never appear on screen.
+     */
+    fun formatDisplayLabel(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return ""
+        return try {
+            val uri = java.net.URI(trimmed)
+            val host = uri.host?.takeIf { it.isNotBlank() } ?: return trimmed.take(48)
+            val path = uri.rawPath.orEmpty()
+            val query = uri.rawQuery
+            val suffix = if (query.isNullOrBlank()) {
+                ""
+            } else {
+                val hasSensitive = query.split('&').any { pair ->
+                    val key = pair.substringBefore('=').lowercase(java.util.Locale.ROOT)
+                    key in SENSITIVE_QUERY_KEYS
+                }
+                if (hasSensitive) "?•••" else "?${query.take(24)}"
+            }
+            val label = "$host$path$suffix"
+            if (label.length > 56) label.take(55) + "…" else label
+        } catch (_: Exception) {
+            trimmed.substringAfter("://").substringBefore('?').take(48)
+        }
+    }
 }

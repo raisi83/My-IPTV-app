@@ -3,12 +3,19 @@ package com.example.network
 import com.example.model.Channel
 import com.example.model.EpgErrorKind
 import com.example.model.EpgProgramme
+import com.example.model.EpgSourceStatus
+import com.example.model.EpgSourceStatusKind
+import com.example.model.EpgUrlList
 import com.example.parser.M3uParser
 import com.example.parser.XmltvParser
 import com.example.storage.EpgCacheStore
 import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParserException
@@ -32,20 +39,225 @@ sealed interface EpgLoadResult {
     ) : EpgLoadResult
 }
 
+data class EpgMultiProgress(
+    val completedSources: Int,
+    val totalSources: Int,
+    val sourceStatuses: List<EpgSourceStatus>,
+    val mergedProgrammes: Map<String, List<EpgProgramme>>? = null,
+    val totalProgrammes: Int = 0,
+    val matchedChannels: Int = 0,
+)
+
+data class EpgMultiLoadResult(
+    val programmesByChannelId: Map<String, List<EpgProgramme>>,
+    val totalProgrammes: Int,
+    val fetchedAtMs: Long,
+    val allFromCache: Boolean,
+    val activeSourceCount: Int,
+    val failedSourceCount: Int,
+    val sourceStatuses: List<EpgSourceStatus>,
+    val firstErrorKind: EpgErrorKind? = null,
+)
+
 /**
  * Downloads and streams XMLTV (plain or .gz) EPG guides off the main thread.
+ * Processes multiple URLs sequentially with per-source disk caching, cooperative
+ * cancellation, a shared global programme cap, and incremental UI progress so
+ * weak TV boxes stay responsive without memory spikes or lag.
  * Never logs EPG URLs and never exposes URLs or raw IOException messages in errors.
  */
 class EpgRepository(
     private val cacheStore: EpgCacheStore,
     private val httpClient: OkHttpClient = HttpClientProvider.client.newBuilder()
-        .readTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build(),
 ) {
     suspend fun loadEpg(
         epgUrl: String,
         channels: List<Channel>,
         forceRefresh: Boolean = false,
+    ): EpgLoadResult = loadSingleSource(
+        epgUrl = epgUrl,
+        channels = channels,
+        forceRefresh = forceRefresh,
+        usePerSourceCache = false,
+        readChannelIdsOverride = null,
+        maxTotalProgrammes = XmltvParser.MAX_TOTAL_PROGRAMMES,
+    )
+
+    /**
+     * Loads multiple EPG sources sequentially (concurrency = 1) to avoid RAM spikes and UI jank.
+     * - Existing cached sources load in milliseconds without network traffic.
+     * - Earlier sources take priority per channel; later sources fill only missing channels.
+     * - If all playlist channels are matched (or the global RAM cap is reached), remaining links
+     *   are skipped immediately without touching the network.
+     */
+    suspend fun loadMultipleEpg(
+        epgUrls: List<String>,
+        channels: List<Channel>,
+        forceRefreshAll: Boolean = false,
+        forceRefreshUrls: Set<String> = emptySet(),
+        onProgress: (EpgMultiProgress) -> Unit = {},
+    ): EpgMultiLoadResult = withContext(Dispatchers.IO) {
+        val urls = EpgUrlList.normalize(epgUrls)
+        if (urls.isEmpty() || channels.isEmpty()) {
+            return@withContext EpgMultiLoadResult(
+                programmesByChannelId = emptyMap(),
+                totalProgrammes = 0,
+                fetchedAtMs = System.currentTimeMillis(),
+                allFromCache = false,
+                activeSourceCount = 0,
+                failedSourceCount = 0,
+                sourceStatuses = emptyList(),
+                firstErrorKind = if (urls.isEmpty()) EpgErrorKind.INVALID_URL else EpgErrorKind.EMPTY_GUIDE,
+            )
+        }
+
+        val allChannelIds = channels.mapTo(HashSet(channels.size)) { it.id }
+        val unmatchedChannelIds = HashSet(allChannelIds)
+        val merged = HashMap<String, List<EpgProgramme>>()
+        var totalMergedProgrammes = 0
+        var latestFetchedAtMs = 0L
+        var activeSourceCount = 0
+        var failedSourceCount = 0
+        var allFromCache = true
+        var firstError: EpgErrorKind? = null
+
+        val statuses = MutableList(urls.size) { index ->
+            EpgSourceStatus(url = urls[index], kind = EpgSourceStatusKind.IDLE)
+        }
+
+        for (index in urls.indices) {
+            currentCoroutineContext().ensureActive()
+            val url = urls[index]
+            val remainingBudget = (XmltvParser.MAX_TOTAL_PROGRAMMES - totalMergedProgrammes).coerceAtLeast(0)
+
+            // Stop early if every channel already has EPG data or global RAM cap is full.
+            if (unmatchedChannelIds.isEmpty() || remainingBudget == 0) {
+                statuses[index] = EpgSourceStatus(url = url, kind = EpgSourceStatusKind.SKIPPED)
+                onProgress(
+                    EpgMultiProgress(
+                        completedSources = index + 1,
+                        totalSources = urls.size,
+                        sourceStatuses = statuses.toList(),
+                        totalProgrammes = totalMergedProgrammes,
+                        matchedChannels = merged.size,
+                    ),
+                )
+                continue
+            }
+
+            statuses[index] = EpgSourceStatus(url = url, kind = EpgSourceStatusKind.LOADING)
+            onProgress(
+                EpgMultiProgress(
+                    completedSources = index,
+                    totalSources = urls.size,
+                    sourceStatuses = statuses.toList(),
+                    totalProgrammes = totalMergedProgrammes,
+                    matchedChannels = merged.size,
+                ),
+            )
+
+            val shouldForce = forceRefreshAll || url in forceRefreshUrls
+            val result = loadSingleSource(
+                epgUrl = url,
+                channels = channels,
+                forceRefresh = shouldForce,
+                usePerSourceCache = true,
+                readChannelIdsOverride = unmatchedChannelIds,
+                maxTotalProgrammes = remainingBudget,
+            )
+
+            var newlyAddedCount = 0
+            when (result) {
+                is EpgLoadResult.Success -> {
+                    var sourceMatchedChannels = 0
+                    var sourceMatchedProgrammes = 0
+
+                    for ((channelId, programmes) in result.programmesByChannelId) {
+                        if (channelId !in unmatchedChannelIds || programmes.isEmpty()) continue
+                        val budgetLeft = XmltvParser.MAX_TOTAL_PROGRAMMES - totalMergedProgrammes
+                        if (budgetLeft <= 0) break
+                        val slice = if (programmes.size <= budgetLeft) {
+                            programmes
+                        } else {
+                            programmes.subList(0, budgetLeft)
+                        }
+                        merged[channelId] = slice
+                        unmatchedChannelIds.remove(channelId)
+                        totalMergedProgrammes += slice.size
+                        sourceMatchedChannels++
+                        sourceMatchedProgrammes += slice.size
+                        newlyAddedCount++
+                    }
+
+                    if (sourceMatchedProgrammes > 0) {
+                        activeSourceCount++
+                        if (!result.fromCache) allFromCache = false
+                        if (result.fetchedAtMs > latestFetchedAtMs) {
+                            latestFetchedAtMs = result.fetchedAtMs
+                        }
+                        statuses[index] = EpgSourceStatus(
+                            url = url,
+                            kind = EpgSourceStatusKind.LOADED,
+                            channelCount = sourceMatchedChannels,
+                            programmeCount = sourceMatchedProgrammes,
+                            fromCache = result.fromCache,
+                        )
+                    } else {
+                        statuses[index] = EpgSourceStatus(
+                            url = url,
+                            kind = EpgSourceStatusKind.SKIPPED,
+                        )
+                    }
+                }
+
+                is EpgLoadResult.Failure -> {
+                    failedSourceCount++
+                    if (firstError == null) firstError = result.kind
+                    statuses[index] = EpgSourceStatus(
+                        url = url,
+                        kind = EpgSourceStatusKind.ERROR,
+                        errorKind = result.kind,
+                    )
+                }
+            }
+
+            onProgress(
+                EpgMultiProgress(
+                    completedSources = index + 1,
+                    totalSources = urls.size,
+                    sourceStatuses = statuses.toList(),
+                    mergedProgrammes = if (newlyAddedCount > 0) HashMap(merged) else null,
+                    totalProgrammes = totalMergedProgrammes,
+                    matchedChannels = merged.size,
+                ),
+            )
+
+            // Yield between sources so UI and player threads keep priority on weak TV boxes.
+            if (index < urls.lastIndex) yield()
+        }
+
+        EpgMultiLoadResult(
+            programmesByChannelId = merged,
+            totalProgrammes = totalMergedProgrammes,
+            fetchedAtMs = if (latestFetchedAtMs > 0L) latestFetchedAtMs else System.currentTimeMillis(),
+            allFromCache = activeSourceCount > 0 && allFromCache,
+            activeSourceCount = activeSourceCount,
+            failedSourceCount = failedSourceCount,
+            sourceStatuses = statuses.toList(),
+            firstErrorKind = firstError,
+        )
+    }
+
+    private suspend fun loadSingleSource(
+        epgUrl: String,
+        channels: List<Channel>,
+        forceRefresh: Boolean,
+        usePerSourceCache: Boolean,
+        readChannelIdsOverride: Set<String>?,
+        maxTotalProgrammes: Int,
     ): EpgLoadResult = withContext(Dispatchers.IO) {
         val url = epgUrl.trim()
         if (!M3uParser.isValidHttpUrl(url)) {
@@ -56,10 +268,20 @@ class EpgRepository(
         }
 
         val nowMs = System.currentTimeMillis()
-        val channelIds = channels.mapTo(HashSet(channels.size)) { it.id }
+        val cacheChannelIds = readChannelIdsOverride ?: channels.mapTo(HashSet(channels.size)) { it.id }
 
         if (!forceRefresh) {
-            cacheStore.read(url, channelIds, nowMs)?.let { cached ->
+            val cached = if (usePerSourceCache) {
+                cacheStore.readForSource(
+                    sourceUrl = url,
+                    validChannelIds = cacheChannelIds,
+                    nowMs = nowMs,
+                    maxTotalProgrammes = maxTotalProgrammes,
+                )
+            } else {
+                cacheStore.read(url, cacheChannelIds, nowMs)
+            }
+            if (cached != null) {
                 return@withContext EpgLoadResult.Success(
                     programmesByChannelId = cached.programmesByChannelId,
                     totalProgrammes = cached.totalProgrammes,
@@ -80,6 +302,7 @@ class EpgRepository(
             return@withContext EpgLoadResult.Failure(EpgErrorKind.INVALID_URL)
         }
 
+        val callerContext = currentCoroutineContext()
         try {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
@@ -102,15 +325,22 @@ class EpgRepository(
                             inputStream = boundedXml,
                             channels = channels,
                             nowMs = nowMs,
+                            shouldContinue = { callerContext.isActive },
                         )
                     }
                 }
+
+                callerContext.ensureActive()
 
                 if (parseResult.totalProgrammes == 0) {
                     return@withContext EpgLoadResult.Failure(EpgErrorKind.EMPTY_GUIDE)
                 }
 
-                cacheStore.write(url, parseResult.programmesByChannelId, nowMs)
+                if (usePerSourceCache) {
+                    cacheStore.writeForSource(url, parseResult.programmesByChannelId, nowMs)
+                } else {
+                    cacheStore.write(url, parseResult.programmesByChannelId, nowMs)
+                }
                 EpgLoadResult.Success(
                     programmesByChannelId = parseResult.programmesByChannelId,
                     totalProgrammes = parseResult.totalProgrammes,
@@ -118,6 +348,8 @@ class EpgRepository(
                     fromCache = false,
                 )
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: SizeLimitExceededException) {
             AppLogger.w("EpgRepository", "EPG payload exceeded size limit", e)
             EpgLoadResult.Failure(EpgErrorKind.FILE_TOO_LARGE)

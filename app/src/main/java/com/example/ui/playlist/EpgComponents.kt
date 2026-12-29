@@ -21,10 +21,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,8 +73,12 @@ import com.example.R
 import com.example.model.EpgErrorKind
 import com.example.model.EpgNowNext
 import com.example.model.EpgSourceKind
+import com.example.model.EpgSourceStatus
+import com.example.model.EpgSourceStatusKind
 import com.example.model.EpgUiState
+import com.example.model.EpgUrlList
 import com.example.parser.M3uParser
+import com.example.ui.common.OkToTypeContainer
 import com.example.util.AppLogger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -194,24 +202,26 @@ internal fun EpgUrlOptionalField(
     val isInvalid = value.isNotBlank() && !M3uParser.isValidHttpUrl(value)
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            enabled = enabled,
-            singleLine = true,
-            modifier = modifier
-                .fillMaxWidth()
-                .dpadFocusRing(
-                    shape = RoundedCornerShape(14.dp),
-                    borderWidth = 2.dp,
-                    scaleOnFocus = 1.0f,
-                    onFocusChange = onFocusChange,
-                )
-                .dpadTextFieldExit(value.isEmpty())
-                .testTag(testTag),
+        OkToTypeContainer(isEmpty = value.isEmpty()) { okToTypeModifier, interactionSource ->
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = true,
+                interactionSource = interactionSource,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .dpadFocusRing(
+                        shape = RoundedCornerShape(14.dp),
+                        borderWidth = 2.dp,
+                        scaleOnFocus = 1.0f,
+                        onFocusChange = onFocusChange,
+                    )
+                    .then(okToTypeModifier)
+                    .testTag(testTag),
             label = {
                 Text(
-                    text = stringResource(R.string.epg_url_label),
+                    text = stringResource(R.string.epg_url_add_label),
                     style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Content),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -296,6 +306,7 @@ internal fun EpgUrlOptionalField(
                 errorBorderColor = MaterialTheme.colorScheme.error,
             ),
         )
+        }
     }
 }
 
@@ -314,12 +325,21 @@ internal fun EpgSettingsDialog(
     onClearSavedManual: () -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
+    manualEpgUrls: List<String> = if (manualEpgUrl.isNotBlank()) listOf(manualEpgUrl) else emptyList(),
+    onRemoveManualEpgUrl: (String) -> Unit = {},
+    loadingCompleted: Int = 0,
+    loadingTotal: Int = 0,
+    sourceStatuses: List<EpgSourceStatus> = emptyList(),
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocusRequester = remember { FocusRequester() }
     val closeFocusRequester = remember { FocusRequester() }
     val focusScope = rememberCoroutineScope()
     val isLoading = epgState is EpgUiState.Loading
+    val limitReached = manualEpgUrls.size >= EpgUrlList.MAX_MANUAL_URLS
+    val statusByUrl = remember(sourceStatuses) {
+        sourceStatuses.associateBy { it.url }
+    }
     val clearAndRefocus: () -> Unit = {
         onClearManualEpgUrlInput()
         if (isTvLayout) {
@@ -330,11 +350,13 @@ internal fun EpgSettingsDialog(
         }
     }
 
-    val sourceTextRes = when (epgSourceKind) {
-        EpgSourceKind.MANUAL -> R.string.epg_source_manual
-        EpgSourceKind.PLAYLIST_HEADER -> R.string.epg_source_header
-        EpgSourceKind.XTREAM -> R.string.epg_source_xtream
-        EpgSourceKind.NONE -> R.string.epg_source_none
+    val sourceLabel = when {
+        epgSourceKind == EpgSourceKind.MANUAL && manualEpgUrls.size > 1 ->
+            stringResource(R.string.epg_source_manual_count_format, manualEpgUrls.size)
+        epgSourceKind == EpgSourceKind.MANUAL -> stringResource(R.string.epg_source_manual)
+        epgSourceKind == EpgSourceKind.PLAYLIST_HEADER -> stringResource(R.string.epg_source_header)
+        epgSourceKind == EpgSourceKind.XTREAM -> stringResource(R.string.epg_source_xtream)
+        else -> stringResource(R.string.epg_source_none)
     }
 
     Dialog(
@@ -343,8 +365,8 @@ internal fun EpgSettingsDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(if (isTvLayout) 0.72f else 0.92f)
-                .widthIn(max = 580.dp),
+                .fillMaxWidth(if (isTvLayout) 0.76f else 0.92f)
+                .widthIn(max = 620.dp),
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -392,19 +414,47 @@ internal fun EpgSettingsDialog(
                     shape = RoundedCornerShape(10.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.epg_source_format, stringResource(sourceTextRes)),
+                        text = stringResource(R.string.epg_source_format, sourceLabel),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
 
-                // Status message
-                EpgStatusBanner(epgState = epgState)
+                // Status message + multi-source progress bar
+                EpgStatusBanner(
+                    epgState = epgState,
+                    loadingCompleted = loadingCompleted,
+                    loadingTotal = loadingTotal,
+                )
+
+                // Saved manual EPG URLs list
+                if (manualEpgUrls.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(
+                                R.string.epg_saved_list_title,
+                                manualEpgUrls.size,
+                                EpgUrlList.MAX_MANUAL_URLS,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        manualEpgUrls.forEachIndexed { index, url ->
+                            EpgSavedUrlRow(
+                                index = index,
+                                url = url,
+                                status = statusByUrl[url],
+                                enabled = !isLoading,
+                                onRemove = { onRemoveManualEpgUrl(url) },
+                            )
+                        }
+                    }
+                }
 
                 EpgUrlOptionalField(
                     value = manualEpgUrlInput,
-                    enabled = !isLoading,
+                    enabled = !isLoading && !limitReached,
                     onValueChange = onManualEpgUrlInputChange,
                     onClear = clearAndRefocus,
                     onPaste = onPasteManualEpgUrl,
@@ -419,7 +469,15 @@ internal fun EpgSettingsDialog(
                     },
                 )
 
-                if (isTvLayout) {
+                if (limitReached) {
+                    Text(
+                        text = stringResource(R.string.epg_limit_reached_format, EpgUrlList.MAX_MANUAL_URLS),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (isTvLayout && !limitReached) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -467,12 +525,12 @@ internal fun EpgSettingsDialog(
                 }
 
                 Text(
-                    text = stringResource(R.string.epg_encrypted_hint),
+                    text = stringResource(R.string.epg_encrypted_multi_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                if (manualEpgUrl.isNotBlank()) {
+                if (manualEpgUrls.isNotEmpty()) {
                     TextButton(
                         onClick = onClearSavedManual,
                         enabled = !isLoading,
@@ -481,7 +539,13 @@ internal fun EpgSettingsDialog(
                             .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
                             .testTag("epg_clear_saved_button"),
                     ) {
-                        Text(text = stringResource(R.string.epg_clear_manual))
+                        Text(
+                            text = if (manualEpgUrls.size > 1) {
+                                stringResource(R.string.epg_clear_all_manual)
+                            } else {
+                                stringResource(R.string.epg_clear_manual)
+                            },
+                        )
                     }
                 }
 
@@ -494,7 +558,7 @@ internal fun EpgSettingsDialog(
                             keyboard?.hide()
                             onRefresh()
                         },
-                        enabled = !isLoading && (epgSourceKind != EpgSourceKind.NONE || manualEpgUrl.isNotBlank()),
+                        enabled = !isLoading && (epgSourceKind != EpgSourceKind.NONE || manualEpgUrls.isNotEmpty()),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -516,7 +580,7 @@ internal fun EpgSettingsDialog(
                             keyboard?.hide()
                             onSaveAndLoad()
                         },
-                        enabled = !isLoading,
+                        enabled = !isLoading && (!limitReached || manualEpgUrlInput.isBlank()),
                         modifier = Modifier
                             .weight(1.2f)
                             .height(48.dp)
@@ -529,7 +593,11 @@ internal fun EpgSettingsDialog(
                         ),
                     ) {
                         Text(
-                            text = stringResource(R.string.epg_save_and_load),
+                            text = if (manualEpgUrls.isNotEmpty() && manualEpgUrlInput.isNotBlank()) {
+                                stringResource(R.string.epg_add_and_load)
+                            } else {
+                                stringResource(R.string.epg_save_and_load)
+                            },
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
@@ -538,9 +606,9 @@ internal fun EpgSettingsDialog(
             }
 
             if (isTvLayout) {
-                LaunchedEffect(isLoading) {
+                LaunchedEffect(isLoading, limitReached) {
                     delay(50L)
-                    val target = if (isLoading) closeFocusRequester else inputFocusRequester
+                    val target = if (isLoading || limitReached) closeFocusRequester else inputFocusRequester
                     runCatching { target.requestFocus() }
                 }
             }
@@ -549,7 +617,145 @@ internal fun EpgSettingsDialog(
 }
 
 @Composable
-private fun EpgStatusBanner(epgState: EpgUiState) {
+private fun EpgSavedUrlRow(
+    index: Int,
+    url: String,
+    status: EpgSourceStatus?,
+    enabled: Boolean,
+    onRemove: () -> Unit,
+) {
+    val label = remember(url) { EpgUrlList.formatDisplayLabel(url) }
+    val statusColor = when (status?.kind) {
+        EpgSourceStatusKind.LOADED -> MaterialTheme.colorScheme.primary
+        EpgSourceStatusKind.ERROR -> MaterialTheme.colorScheme.error
+        EpgSourceStatusKind.LOADING -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("epg_saved_url_row_$index"),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ) {
+                Text(
+                    text = "${index + 1}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (status != null && status.kind != EpgSourceStatusKind.IDLE) {
+                    val subtitle = when (status.kind) {
+                        EpgSourceStatusKind.LOADING -> stringResource(R.string.epg_loading)
+                        EpgSourceStatusKind.LOADED -> {
+                            val base = stringResource(R.string.epg_source_matched_format, status.channelCount)
+                            if (status.fromCache) "$base • ${stringResource(R.string.epg_cached_badge)}" else base
+                        }
+                        EpgSourceStatusKind.SKIPPED -> stringResource(R.string.epg_source_skipped)
+                        EpgSourceStatusKind.ERROR -> {
+                            val errRes = when (status.errorKind) {
+                                EpgErrorKind.INVALID_URL -> R.string.epg_error_invalid_url
+                                EpgErrorKind.EMPTY_GUIDE -> R.string.epg_error_empty
+                                EpgErrorKind.FILE_TOO_LARGE -> R.string.epg_error_too_large
+                                EpgErrorKind.PARSE_ERROR -> R.string.epg_error_parse
+                                else -> R.string.epg_error_network
+                            }
+                            stringResource(errRes)
+                        }
+                        EpgSourceStatusKind.IDLE -> ""
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        when (status.kind) {
+                            EpgSourceStatusKind.LOADING -> CircularProgressIndicator(
+                                modifier = Modifier.size(11.dp),
+                                strokeWidth = 1.5.dp,
+                                color = statusColor,
+                            )
+                            EpgSourceStatusKind.LOADED -> Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = statusColor,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            EpgSourceStatusKind.ERROR -> Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = statusColor,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            EpgSourceStatusKind.SKIPPED -> Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = null,
+                                tint = statusColor,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            EpgSourceStatusKind.IDLE -> Unit
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onRemove,
+                enabled = enabled,
+                modifier = Modifier
+                    .dpadIconFocusRing()
+                    .testTag("epg_remove_url_$index"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = stringResource(R.string.epg_source_remove_cd),
+                    tint = if (enabled) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    },
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpgStatusBanner(
+    epgState: EpgUiState,
+    loadingCompleted: Int = 0,
+    loadingTotal: Int = 0,
+) {
     when (epgState) {
         EpgUiState.Idle -> {
             Text(
@@ -560,20 +766,39 @@ private fun EpgStatusBanner(epgState: EpgUiState) {
         }
 
         EpgUiState.Loading -> {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = stringResource(R.string.epg_loading),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    val loadingText = if (loadingTotal > 1) {
+                        val currentStep = (loadingCompleted + 1).coerceAtMost(loadingTotal)
+                        stringResource(R.string.epg_loading_progress_format, currentStep, loadingTotal)
+                    } else {
+                        stringResource(R.string.epg_loading)
+                    }
+                    Text(
+                        text = loadingText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (loadingTotal > 1) {
+                    LinearProgressIndicator(
+                        progress = { (loadingCompleted.toFloat() / loadingTotal.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
+                }
             }
         }
 
@@ -583,11 +808,14 @@ private fun EpgStatusBanner(epgState: EpgUiState) {
                 epgState.programmeCount,
                 epgState.channelCount,
             )
-            val fullText = if (epgState.fromCache) {
-                "$baseText • ${stringResource(R.string.epg_cached_badge)}"
-            } else {
-                baseText
+            val extras = buildList {
+                if (epgState.fromCache) add(stringResource(R.string.epg_cached_badge))
+                if (epgState.failedSourceCount > 0) {
+                    val total = epgState.activeSourceCount + epgState.failedSourceCount
+                    add(stringResource(R.string.epg_status_partial_error_format, epgState.failedSourceCount, total))
+                }
             }
+            val fullText = if (extras.isNotEmpty()) "$baseText • ${extras.joinToString(" • ")}" else baseText
             Text(
                 text = fullText,
                 style = MaterialTheme.typography.bodySmall,

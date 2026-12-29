@@ -103,13 +103,18 @@ class AppBackupManager internal constructor(
                 }
                 if (BackupSection.EPG_SETTINGS in selectedSections) {
                     val epg = storage.readEpgData()
-                    val count = (if (epg.manualEpgUrl.isNotBlank()) 1 else 0) +
-                        (if (epg.playlistEpgUrl.isNotBlank()) 1 else 0)
+                    val urls = if (epg.manualEpgUrls.isNotEmpty()) {
+                        epg.manualEpgUrls
+                    } else {
+                        com.example.model.EpgUrlList.decode(epg.manualEpgUrl)
+                    }
+                    val count = urls.size + (if (epg.playlistEpgUrl.isNotBlank()) 1 else 0)
                     sectionCounts[BackupSection.EPG_SETTINGS] = count
                     secretsJson.put(
                         "epg",
                         JSONObject().apply {
-                            put("manualEpgUrl", epg.manualEpgUrl)
+                            put("manualEpgUrl", urls.firstOrNull().orEmpty())
+                            put("manualEpgUrls", JSONArray(urls))
                             put("playlistEpgUrl", epg.playlistEpgUrl)
                         },
                     )
@@ -293,9 +298,23 @@ class AppBackupManager internal constructor(
             if (BackupSection.EPG_SETTINGS in sectionsToRestore) {
                 val obj = secretsJson.optJSONObject("epg")
                 if (obj != null) {
+                    val legacySingle = obj.optString("manualEpgUrl").trim()
+                    val arr = obj.optJSONArray("manualEpgUrls")
+                    val restoredUrls = if (arr != null && arr.length() > 0) {
+                        buildList {
+                            for (i in 0 until arr.length()) {
+                                val candidate = arr.optString(i).trim()
+                                if (candidate.isNotEmpty()) add(candidate)
+                            }
+                        }
+                    } else {
+                        com.example.model.EpgUrlList.decode(legacySingle)
+                    }
+                    val normalizedUrls = com.example.model.EpgUrlList.normalize(restoredUrls)
                     epgToWrite = BackupEpgData(
-                        manualEpgUrl = obj.optString("manualEpgUrl").trim(),
+                        manualEpgUrl = normalizedUrls.firstOrNull().orEmpty(),
                         playlistEpgUrl = obj.optString("playlistEpgUrl").trim(),
+                        manualEpgUrls = normalizedUrls,
                     )
                 }
             }

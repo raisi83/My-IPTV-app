@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.parser.M3uParser
+import com.example.ui.common.OkToTypeContainer
 
 @Composable
 fun PlaylistUrlInputField(
@@ -61,16 +62,18 @@ fun PlaylistUrlInputField(
     val isInvalidHint = urlInput.isNotBlank() && !M3uParser.isValidHttpUrl(urlInput)
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        OutlinedTextField(
-            value = urlInput,
-            onValueChange = onUrlChange,
-            enabled = enabled,
-            singleLine = true,
-            modifier = modifier
-                .fillMaxWidth()
-                .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
-                .dpadTextFieldExit(urlInput.isEmpty())
-                .testTag(testTag),
+        OkToTypeContainer(isEmpty = urlInput.isEmpty()) { okToTypeModifier, interactionSource ->
+            OutlinedTextField(
+                value = urlInput,
+                onValueChange = onUrlChange,
+                enabled = enabled,
+                singleLine = true,
+                interactionSource = interactionSource,
+                modifier = modifier
+                    .fillMaxWidth()
+                    .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                    .then(okToTypeModifier)
+                    .testTag(testTag),
             placeholder = {
                 Text(
                     text = stringResource(R.string.playlist_url_placeholder),
@@ -150,6 +153,7 @@ fun PlaylistUrlInputField(
                 errorBorderColor = MaterialTheme.colorScheme.error,
             ),
         )
+        }
     }
 }
 

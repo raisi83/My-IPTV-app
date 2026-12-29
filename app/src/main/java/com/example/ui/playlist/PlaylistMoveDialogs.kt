@@ -49,6 +49,7 @@ import com.example.model.FAVORITES_GROUP_KEY
 import com.example.model.MovePlacement
 import com.example.model.MoveTarget
 import com.example.model.resolveGroupDisplayName
+import com.example.ui.common.OkToTypeContainer
 
 @Composable
 fun MoveToCategoryDialog(
@@ -149,15 +150,19 @@ fun MoveToCategoryDialog(
                     if (onCreateAndMoveCategory != null) {
                         if (creatingNew) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = newCategoryName,
-                                    onValueChange = { newCategoryName = it },
-                                    singleLine = true,
-                                    label = { Text(stringResource(R.string.create_category_name_hint)) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("move_new_category_input"),
-                                )
+                                OkToTypeContainer(isEmpty = newCategoryName.isEmpty()) { okToTypeModifier, interactionSource ->
+                                    OutlinedTextField(
+                                        value = newCategoryName,
+                                        onValueChange = { newCategoryName = it },
+                                        singleLine = true,
+                                        interactionSource = interactionSource,
+                                        label = { Text(stringResource(R.string.create_category_name_hint)) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(okToTypeModifier)
+                                            .testTag("move_new_category_input"),
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -340,15 +345,19 @@ fun BatchMoveToCategoryDialog(
 
                     if (creatingNew) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = newCategoryName,
-                                onValueChange = { newCategoryName = it },
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.create_category_name_hint)) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("batch_move_new_category_input"),
-                            )
+                            OkToTypeContainer(isEmpty = newCategoryName.isEmpty()) { okToTypeModifier, interactionSource ->
+                                OutlinedTextField(
+                                    value = newCategoryName,
+                                    onValueChange = { newCategoryName = it },
+                                    singleLine = true,
+                                    interactionSource = interactionSource,
+                                    label = { Text(stringResource(R.string.create_category_name_hint)) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(okToTypeModifier)
+                                        .testTag("batch_move_new_category_input"),
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

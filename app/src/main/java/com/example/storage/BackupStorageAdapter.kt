@@ -5,6 +5,7 @@ import com.example.model.AppLanguage
 import com.example.model.AppearanceSettings
 import com.example.model.BufferMode
 import com.example.model.ChannelMergeMode
+import com.example.model.EpgUrlList
 import com.example.model.FontScaleOption
 import com.example.model.IconSizeOption
 import com.example.model.ListDensityOption
@@ -35,6 +36,7 @@ internal data class BackupFavoritesAndLayoutsData(
 internal data class BackupEpgData(
     val manualEpgUrl: String,
     val playlistEpgUrl: String,
+    val manualEpgUrls: List<String> = EpgUrlList.decode(manualEpgUrl),
 )
 
 internal data class BackupPlaybackData(
@@ -156,14 +158,21 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
     }
 
     override suspend fun readEpgData(): BackupEpgData {
+        val urls = playlistPrefs.manualEpgUrls.first()
         return BackupEpgData(
-            manualEpgUrl = playlistPrefs.manualEpgUrl.first(),
+            manualEpgUrl = urls.firstOrNull().orEmpty(),
             playlistEpgUrl = playlistPrefs.playlistEpgUrl.first(),
+            manualEpgUrls = urls,
         )
     }
 
     override suspend fun writeEpgData(data: BackupEpgData) {
-        playlistPrefs.saveManualEpgUrl(data.manualEpgUrl)
+        val resolvedUrls = if (data.manualEpgUrls.isNotEmpty()) {
+            data.manualEpgUrls
+        } else {
+            EpgUrlList.decode(data.manualEpgUrl)
+        }
+        playlistPrefs.saveManualEpgUrls(resolvedUrls)
         playlistPrefs.savePlaylistEpgUrl(data.playlistEpgUrl.takeIf { it.isNotBlank() })
     }
 
@@ -290,6 +299,7 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
                         putOpt("lastSourceMode", snapshot.rawPlaylistPrefs.lastSourceMode)
                         put("favoriteKeys", JSONArray(snapshot.rawPlaylistPrefs.favoriteKeys.toList()))
                         putOpt("manualEpgUrl", snapshot.rawPlaylistPrefs.encryptedManualEpgUrl)
+                        putOpt("manualEpgUrls", snapshot.rawPlaylistPrefs.encryptedManualEpgUrls)
                         putOpt("playlistEpgUrl", snapshot.rawPlaylistPrefs.encryptedPlaylistEpgUrl)
                         putOpt("channelMergeMode", snapshot.rawPlaylistPrefs.channelMergeMode)
                     },
@@ -330,6 +340,7 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
                 encryptedManualEpgUrl = rawPrefsObj.optNullableString("manualEpgUrl"),
                 encryptedPlaylistEpgUrl = rawPrefsObj.optNullableString("playlistEpgUrl"),
                 channelMergeMode = rawPrefsObj.optNullableString("channelMergeMode"),
+                encryptedManualEpgUrls = rawPrefsObj.optNullableString("manualEpgUrls"),
             )
             LocalSafetySnapshot(
                 createdAtMs = json.optLong("createdAtMs", 0L),

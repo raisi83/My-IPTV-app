@@ -7,9 +7,10 @@ import com.example.model.Channel
 import com.example.model.EpgErrorKind
 import com.example.model.EpgProgramme
 import com.example.model.EpgSourceKind
+import com.example.model.EpgSourceStatus
 import com.example.model.EpgUiState
+import com.example.model.EpgUrlList
 import com.example.model.LoginSourceMode
-import com.example.network.EpgLoadResult
 import com.example.network.EpgRepository
 import com.example.parser.M3uParser
 import com.example.storage.EpgCacheStore
@@ -28,12 +29,16 @@ import kotlinx.coroutines.launch
 
 data class EpgScreenState(
     val manualEpgUrl: String = "",
+    val manualEpgUrls: List<String> = emptyList(),
     val manualEpgUrlInput: String = "",
     val playlistEpgUrl: String? = null,
     val epgSourceKind: EpgSourceKind = EpgSourceKind.NONE,
     val epgState: EpgUiState = EpgUiState.Idle,
     val epgByChannelId: Map<String, List<EpgProgramme>> = emptyMap(),
     val showEpgDialog: Boolean = false,
+    val loadingCompleted: Int = 0,
+    val loadingTotal: Int = 0,
+    val sourceStatuses: List<EpgSourceStatus> = emptyList(),
 )
 
 class EpgViewModel(application: Application) : AndroidViewModel(application) {
@@ -58,11 +63,12 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             try {
-                val savedManualEpgUrl = preferences.manualEpgUrl.first()
+                val savedUrls = preferences.manualEpgUrls.first()
                 _uiState.update { state ->
                     state.copy(
-                        manualEpgUrl = savedManualEpgUrl,
-                        manualEpgUrlInput = savedManualEpgUrl,
+                        manualEpgUrl = savedUrls.firstOrNull().orEmpty(),
+                        manualEpgUrls = savedUrls,
+                        manualEpgUrlInput = "",
                     )
                 }
             } finally {
@@ -101,13 +107,14 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 playlistEpgUrl = playlistEpgUrl,
                 epgByChannelId = emptyMap(),
+                sourceStatuses = emptyList(),
             )
         }
 
         viewModelScope.launch {
             val urlToPersist = if (sourceMode == LoginSourceMode.XTREAM) null else playlistEpgUrl
             preferences.savePlaylistEpgUrl(urlToPersist)
-            loadEpgForCurrentPlaylist(forceRefresh = forceRefresh)
+            loadEpgForCurrentPlaylist(forceRefreshAll = forceRefresh)
         }
     }
 
@@ -115,7 +122,7 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 showEpgDialog = true,
-                manualEpgUrlInput = it.manualEpgUrl,
+                manualEpgUrlInput = "",
             )
         }
     }
@@ -132,50 +139,92 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(manualEpgUrlInput = "") }
     }
 
+    /**
+     * Adds one or more comma/newline-separated valid EPG URLs to the saved list
+     * and loads only the newly added URL(s) from the network (keeping existing URLs cached).
+     */
     fun saveAndLoadManualEpgUrl() {
         val raw = _uiState.value.manualEpgUrlInput.trim()
-        if (raw.isNotEmpty() && !M3uParser.isValidHttpUrl(raw)) {
+        if (raw.isEmpty()) {
+            if (_uiState.value.manualEpgUrls.isNotEmpty() || !_uiState.value.playlistEpgUrl.isNullOrBlank()) {
+                loadEpgForCurrentPlaylist(forceRefreshAll = true)
+            }
+            return
+        }
+
+        val candidates = EpgUrlList.splitCandidates(raw)
+        val validCandidates = candidates.filter { M3uParser.isValidHttpUrl(it) }
+        if (validCandidates.isEmpty() || validCandidates.size != candidates.size) {
             _uiState.update {
                 it.copy(epgState = EpgUiState.Error(EpgErrorKind.INVALID_URL))
             }
             return
         }
+
         viewModelScope.launch {
             manualEpgReady.await()
-            preferences.saveManualEpgUrl(raw)
+            val existing = _uiState.value.manualEpgUrls
+            val existingSet = existing.toHashSet()
+            val combined = EpgUrlList.normalize(existing + validCandidates)
+            val newlyAdded = combined.filter { it !in existingSet }.toSet()
+
+            preferences.saveManualEpgUrls(combined)
             _uiState.update {
                 it.copy(
-                    manualEpgUrl = raw,
-                    manualEpgUrlInput = raw,
-                    epgSourceKind = if (raw.isNotEmpty()) EpgSourceKind.MANUAL else it.epgSourceKind,
-                    epgState = if (!hasLoadedPlaylist) {
-                        EpgUiState.Idle
-                    } else {
-                        it.epgState
-                    },
+                    manualEpgUrl = combined.firstOrNull().orEmpty(),
+                    manualEpgUrls = combined,
+                    manualEpgUrlInput = "",
+                    epgSourceKind = if (combined.isNotEmpty()) EpgSourceKind.MANUAL else it.epgSourceKind,
+                    epgState = if (!hasLoadedPlaylist) EpgUiState.Idle else it.epgState,
                 )
             }
-            loadEpgForCurrentPlaylist(forceRefresh = true)
+            loadEpgForCurrentPlaylist(
+                forceRefreshAll = false,
+                forceRefreshUrls = newlyAdded,
+            )
+        }
+    }
+
+    /**
+     * Removes a single saved manual EPG URL and rebuilds the guide from per-URL disk caches
+     * so remaining links do not need to be downloaded again.
+     */
+    fun removeManualEpgUrl(urlToRemove: String) {
+        viewModelScope.launch {
+            manualEpgReady.await()
+            val updated = _uiState.value.manualEpgUrls.filterNot { it == urlToRemove }
+            preferences.saveManualEpgUrls(updated)
+            _uiState.update {
+                it.copy(
+                    manualEpgUrl = updated.firstOrNull().orEmpty(),
+                    manualEpgUrls = updated,
+                    sourceStatuses = it.sourceStatuses.filterNot { s -> s.url == urlToRemove },
+                    epgByChannelId = emptyMap(),
+                )
+            }
+            loadEpgForCurrentPlaylist(forceRefreshAll = false)
         }
     }
 
     fun clearSavedManualEpgUrl() {
         viewModelScope.launch {
             manualEpgReady.await()
-            preferences.saveManualEpgUrl("")
+            preferences.saveManualEpgUrls(emptyList())
             _uiState.update {
                 it.copy(
                     manualEpgUrl = "",
+                    manualEpgUrls = emptyList(),
                     manualEpgUrlInput = "",
+                    sourceStatuses = emptyList(),
                     epgByChannelId = emptyMap(),
                 )
             }
-            loadEpgForCurrentPlaylist(forceRefresh = false)
+            loadEpgForCurrentPlaylist(forceRefreshAll = false)
         }
     }
 
     fun refreshEpg() {
-        loadEpgForCurrentPlaylist(forceRefresh = true)
+        loadEpgForCurrentPlaylist(forceRefreshAll = true)
     }
 
     fun clearEpgCache() {
@@ -187,6 +236,9 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 epgByChannelId = emptyMap(),
                 epgState = EpgUiState.Idle,
+                loadingCompleted = 0,
+                loadingTotal = 0,
+                sourceStatuses = emptyList(),
             )
         }
     }
@@ -196,26 +248,28 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
         epgJob?.cancel()
         viewModelScope.launch {
             manualEpgReady.await()
-            val savedManual = preferences.manualEpgUrl.first()
+            val savedManualUrls = preferences.manualEpgUrls.first()
             val savedPlaylist = preferences.playlistEpgUrl.first().takeIf { it.isNotBlank() }
             _uiState.update {
                 it.copy(
-                    manualEpgUrl = savedManual,
-                    manualEpgUrlInput = savedManual,
+                    manualEpgUrl = savedManualUrls.firstOrNull().orEmpty(),
+                    manualEpgUrls = savedManualUrls,
+                    manualEpgUrlInput = "",
                     playlistEpgUrl = savedPlaylist ?: it.playlistEpgUrl,
+                    sourceStatuses = emptyList(),
                     epgByChannelId = emptyMap(),
                 )
             }
             if (hasLoadedPlaylist) {
-                loadEpgForCurrentPlaylist(forceRefresh = true)
+                loadEpgForCurrentPlaylist(forceRefreshAll = true)
             }
         }
     }
 
-    private fun resolveActiveEpgSource(state: EpgScreenState): Pair<String?, EpgSourceKind> {
-        val manual = state.manualEpgUrl.trim()
-        if (manual.isNotEmpty()) {
-            return manual to EpgSourceKind.MANUAL
+    private fun resolveActiveEpgSources(state: EpgScreenState): Pair<List<String>, EpgSourceKind> {
+        val manualUrls = EpgUrlList.normalize(state.manualEpgUrls)
+        if (manualUrls.isNotEmpty()) {
+            return manualUrls to EpgSourceKind.MANUAL
         }
         val autoUrl = state.playlistEpgUrl?.trim().orEmpty()
         if (autoUrl.isNotEmpty()) {
@@ -224,26 +278,32 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 EpgSourceKind.PLAYLIST_HEADER
             }
-            return autoUrl to kind
+            return listOf(autoUrl) to kind
         }
-        return null to EpgSourceKind.NONE
+        return emptyList<String>() to EpgSourceKind.NONE
     }
 
-    private fun loadEpgForCurrentPlaylist(forceRefresh: Boolean) {
+    private fun loadEpgForCurrentPlaylist(
+        forceRefreshAll: Boolean,
+        forceRefreshUrls: Set<String> = emptySet(),
+    ) {
         if (!hasLoadedPlaylist) return
         val channels = currentChannels
 
         epgJob?.cancel()
         epgJob = viewModelScope.launch {
             manualEpgReady.await()
-            val (epgUrl, sourceKind) = resolveActiveEpgSource(_uiState.value)
+            val (epgUrls, sourceKind) = resolveActiveEpgSources(_uiState.value)
 
-            if (epgUrl.isNullOrBlank()) {
+            if (epgUrls.isEmpty()) {
                 _uiState.update {
                     it.copy(
                         epgSourceKind = EpgSourceKind.NONE,
                         epgState = EpgUiState.Idle,
                         epgByChannelId = emptyMap(),
+                        loadingCompleted = 0,
+                        loadingTotal = 0,
+                        sourceStatuses = emptyList(),
                     )
                 }
                 return@launch
@@ -253,33 +313,61 @@ class EpgViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     epgSourceKind = sourceKind,
                     epgState = EpgUiState.Loading,
+                    loadingCompleted = 0,
+                    loadingTotal = epgUrls.size,
                 )
             }
 
-            when (val result = epgRepository.loadEpg(epgUrl, channels, forceRefresh = forceRefresh)) {
-                is EpgLoadResult.Success -> {
-                    _nowEpochMs.value = System.currentTimeMillis()
-                    _uiState.update {
-                        it.copy(
+            val result = epgRepository.loadMultipleEpg(
+                epgUrls = epgUrls,
+                channels = channels,
+                forceRefreshAll = forceRefreshAll,
+                forceRefreshUrls = forceRefreshUrls,
+                onProgress = { progress ->
+                    _uiState.update { state ->
+                        if (progress.mergedProgrammes != null) {
+                            _nowEpochMs.value = System.currentTimeMillis()
+                        }
+                        state.copy(
                             epgSourceKind = sourceKind,
-                            epgByChannelId = result.programmesByChannelId,
-                            epgState = EpgUiState.Loaded(
-                                channelCount = result.programmesByChannelId.size,
-                                programmeCount = result.totalProgrammes,
-                                updatedAtMs = result.fetchedAtMs,
-                                fromCache = result.fromCache,
-                            ),
+                            loadingCompleted = progress.completedSources,
+                            loadingTotal = progress.totalSources,
+                            sourceStatuses = progress.sourceStatuses,
+                            epgByChannelId = progress.mergedProgrammes ?: state.epgByChannelId,
                         )
                     }
-                }
+                },
+            )
 
-                is EpgLoadResult.Failure -> {
-                    _uiState.update {
-                        it.copy(
-                            epgSourceKind = sourceKind,
-                            epgState = EpgUiState.Error(result.kind),
-                        )
-                    }
+            _nowEpochMs.value = System.currentTimeMillis()
+            if (result.totalProgrammes > 0) {
+                _uiState.update {
+                    it.copy(
+                        epgSourceKind = sourceKind,
+                        epgByChannelId = result.programmesByChannelId,
+                        sourceStatuses = result.sourceStatuses,
+                        loadingCompleted = epgUrls.size,
+                        loadingTotal = epgUrls.size,
+                        epgState = EpgUiState.Loaded(
+                            channelCount = result.programmesByChannelId.size,
+                            programmeCount = result.totalProgrammes,
+                            updatedAtMs = result.fetchedAtMs,
+                            fromCache = result.allFromCache,
+                            activeSourceCount = result.activeSourceCount,
+                            failedSourceCount = result.failedSourceCount,
+                        ),
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        epgSourceKind = sourceKind,
+                        epgByChannelId = emptyMap(),
+                        sourceStatuses = result.sourceStatuses,
+                        loadingCompleted = epgUrls.size,
+                        loadingTotal = epgUrls.size,
+                        epgState = EpgUiState.Error(result.firstErrorKind ?: EpgErrorKind.EMPTY_GUIDE),
+                    )
                 }
             }
         }

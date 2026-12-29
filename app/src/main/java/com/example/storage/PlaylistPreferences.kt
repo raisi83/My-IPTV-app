@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.ChannelMergeMode
+import com.example.model.EpgUrlList
 import com.example.model.LoginSourceMode
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ class PlaylistPreferences(private val context: Context) {
     private val lastSourceModeKey = stringPreferencesKey("last_source_mode")
     private val favoriteStreamUrlsKey = stringSetPreferencesKey("favorite_stream_urls")
     private val manualEpgUrlKey = stringPreferencesKey("manual_epg_url")
+    private val manualEpgUrlsKey = stringPreferencesKey("manual_epg_urls")
     private val playlistEpgUrlKey = stringPreferencesKey("playlist_epg_url")
     private val channelMergeModeKey = stringPreferencesKey("channel_merge_mode")
 
@@ -33,9 +35,17 @@ class PlaylistPreferences(private val context: Context) {
         UrlCipher.decrypt(prefs[lastPlaylistUrlKey].orEmpty())
     }.flowOn(Dispatchers.IO)
 
-    val manualEpgUrl: Flow<String> = context.playlistDataStore.data.map { prefs ->
-        UrlCipher.decrypt(prefs[manualEpgUrlKey].orEmpty())
+    val manualEpgUrls: Flow<List<String>> = context.playlistDataStore.data.map { prefs ->
+        val multiEncrypted = prefs[manualEpgUrlsKey]
+        if (!multiEncrypted.isNullOrEmpty()) {
+            EpgUrlList.decode(UrlCipher.decrypt(multiEncrypted))
+        } else {
+            val legacy = UrlCipher.decrypt(prefs[manualEpgUrlKey].orEmpty())
+            EpgUrlList.decode(legacy)
+        }
     }.flowOn(Dispatchers.IO)
+
+    val manualEpgUrl: Flow<String> = manualEpgUrls.map { it.firstOrNull().orEmpty() }
 
     val playlistEpgUrl: Flow<String> = context.playlistDataStore.data.map { prefs ->
         UrlCipher.decrypt(prefs[playlistEpgUrlKey].orEmpty())
@@ -64,21 +74,35 @@ class PlaylistPreferences(private val context: Context) {
         }
     }
 
-    /** Encrypts and stores the user's manual EPG URL; never stores plaintext. */
-    suspend fun saveManualEpgUrl(url: String) {
-        val trimmed = url.trim()
+    /** Encrypts and stores the user's manual EPG URL list; never stores plaintext. */
+    suspend fun saveManualEpgUrls(urls: List<String>) {
+        val normalized = EpgUrlList.normalize(urls)
         context.playlistDataStore.edit { prefs ->
-            if (trimmed.isEmpty()) {
+            if (normalized.isEmpty()) {
+                prefs.remove(manualEpgUrlsKey)
                 prefs.remove(manualEpgUrlKey)
             } else {
-                val encrypted = UrlCipher.encrypt(trimmed)
-                if (encrypted != null) {
-                    prefs[manualEpgUrlKey] = encrypted
+                val encoded = EpgUrlList.encode(normalized)
+                val encryptedList = UrlCipher.encrypt(encoded)
+                if (encryptedList != null) {
+                    prefs[manualEpgUrlsKey] = encryptedList
+                } else {
+                    prefs.remove(manualEpgUrlsKey)
+                }
+                val firstEncrypted = UrlCipher.encrypt(normalized.first())
+                if (firstEncrypted != null) {
+                    prefs[manualEpgUrlKey] = firstEncrypted
                 } else {
                     prefs.remove(manualEpgUrlKey)
                 }
             }
         }
+    }
+
+    /** Encrypts and stores a single manual EPG URL; never stores plaintext. */
+    suspend fun saveManualEpgUrl(url: String) {
+        val trimmed = url.trim()
+        saveManualEpgUrls(if (trimmed.isEmpty()) emptyList() else listOf(trimmed))
     }
 
     /** Encrypts and stores the M3U header url-tvg URL; never stores plaintext. */
@@ -153,6 +177,7 @@ class PlaylistPreferences(private val context: Context) {
             encryptedManualEpgUrl = prefs[manualEpgUrlKey],
             encryptedPlaylistEpgUrl = prefs[playlistEpgUrlKey],
             channelMergeMode = prefs[channelMergeModeKey],
+            encryptedManualEpgUrls = prefs[manualEpgUrlsKey],
         )
     }
 
@@ -190,6 +215,11 @@ class PlaylistPreferences(private val context: Context) {
                 } else {
                     prefs.remove(manualEpgUrlKey)
                 }
+                if (snapshot.encryptedManualEpgUrls != null) {
+                    prefs[manualEpgUrlsKey] = snapshot.encryptedManualEpgUrls
+                } else {
+                    prefs.remove(manualEpgUrlsKey)
+                }
                 if (snapshot.encryptedPlaylistEpgUrl != null) {
                     prefs[playlistEpgUrlKey] = snapshot.encryptedPlaylistEpgUrl
                 } else {
@@ -209,6 +239,7 @@ class PlaylistPreferences(private val context: Context) {
         val encryptedManualEpgUrl: String?,
         val encryptedPlaylistEpgUrl: String?,
         val channelMergeMode: String?,
+        val encryptedManualEpgUrls: String? = null,
     )
 
     internal companion object {

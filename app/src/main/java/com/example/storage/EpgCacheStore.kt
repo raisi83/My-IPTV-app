@@ -37,13 +37,83 @@ class EpgCacheStore(
         validChannelIds: Set<String>,
         nowMs: Long = System.currentTimeMillis(),
         maxAgeMs: Long = DEFAULT_TTL_MS,
+    ): CachedEpg? = readFromFile(
+        targetFile = cacheFile,
+        sourceUrl = sourceUrl,
+        validChannelIds = validChannelIds,
+        nowMs = nowMs,
+        maxAgeMs = maxAgeMs,
+        maxTotalProgrammes = XmltvParser.MAX_TOTAL_PROGRAMMES,
+    )
+
+    fun readForSource(
+        sourceUrl: String,
+        validChannelIds: Set<String>,
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = DEFAULT_TTL_MS,
+        maxTotalProgrammes: Int = XmltvParser.MAX_TOTAL_PROGRAMMES,
     ): CachedEpg? {
-        if (!cacheFile.exists() || validChannelIds.isEmpty()) return null
-        val expectedHash = hashSource(sourceUrl)
+        if (validChannelIds.isEmpty() || maxTotalProgrammes <= 0) return null
+        val sourceHash = hashSource(sourceUrl)
+        val sourceFile = sourceCacheFile(sourceHash)
+        if (!sourceFile.exists()) return null
+        return readFromFile(
+            targetFile = sourceFile,
+            sourceUrl = sourceUrl,
+            validChannelIds = validChannelIds,
+            nowMs = nowMs,
+            maxAgeMs = maxAgeMs,
+            maxTotalProgrammes = maxTotalProgrammes,
+            precomputedHash = sourceHash,
+        )
+    }
+
+    fun write(
+        sourceUrl: String,
+        programmesByChannelId: Map<String, List<EpgProgramme>>,
+        fetchedAtMs: Long = System.currentTimeMillis(),
+    ): Boolean = writeToFile(
+        targetFile = cacheFile,
+        stagingFile = tempFile,
+        sourceHash = hashSource(sourceUrl),
+        programmesByChannelId = programmesByChannelId,
+        fetchedAtMs = fetchedAtMs,
+    )
+
+    fun writeForSource(
+        sourceUrl: String,
+        programmesByChannelId: Map<String, List<EpgProgramme>>,
+        fetchedAtMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val sourceHash = hashSource(sourceUrl)
+        val target = sourceCacheFile(sourceHash)
+        val staging = File(cacheDir, "${target.name}.tmp")
+        val ok = writeToFile(
+            targetFile = target,
+            stagingFile = staging,
+            sourceHash = sourceHash,
+            programmesByChannelId = programmesByChannelId,
+            fetchedAtMs = fetchedAtMs,
+        )
+        if (ok) pruneOldSourceCaches()
+        return ok
+    }
+
+    private fun readFromFile(
+        targetFile: File,
+        sourceUrl: String,
+        validChannelIds: Set<String>,
+        nowMs: Long,
+        maxAgeMs: Long,
+        maxTotalProgrammes: Int,
+        precomputedHash: String? = null,
+    ): CachedEpg? {
+        if (!targetFile.exists() || validChannelIds.isEmpty() || maxTotalProgrammes <= 0) return null
+        val expectedHash = precomputedHash ?: hashSource(sourceUrl)
         val windowEndMs = nowMs + XmltvParser.WINDOW_MS
 
         return try {
-            BufferedReader(InputStreamReader(FileInputStream(cacheFile), Charsets.UTF_8), 8 * 1024).use { reader ->
+            BufferedReader(InputStreamReader(FileInputStream(targetFile), Charsets.UTF_8), 8 * 1024).use { reader ->
                 val header = reader.readLine()?.split('\t') ?: return null
                 if (header.size != 3 || header[0] != FORMAT_VERSION) return null
                 if (header[1] != expectedHash) return null
@@ -53,7 +123,7 @@ class EpgCacheStore(
                 val map = HashMap<String, MutableList<EpgProgramme>>()
                 var total = 0
 
-                while (true) {
+                while (total < maxTotalProgrammes) {
                     val line = reader.readLine() ?: break
                     val parts = line.split('\t')
                     if (parts.size != 4) continue
@@ -82,15 +152,16 @@ class EpgCacheStore(
         }
     }
 
-    fun write(
-        sourceUrl: String,
+    private fun writeToFile(
+        targetFile: File,
+        stagingFile: File,
+        sourceHash: String,
         programmesByChannelId: Map<String, List<EpgProgramme>>,
-        fetchedAtMs: Long = System.currentTimeMillis(),
+        fetchedAtMs: Long,
     ): Boolean {
-        val sourceHash = hashSource(sourceUrl)
         return try {
             if (!cacheDir.exists()) cacheDir.mkdirs()
-            BufferedWriter(OutputStreamWriter(FileOutputStream(tempFile), Charsets.UTF_8), 8 * 1024).use { writer ->
+            BufferedWriter(OutputStreamWriter(FileOutputStream(stagingFile), Charsets.UTF_8), 8 * 1024).use { writer ->
                 writer.write(FORMAT_VERSION)
                 writer.write("\t")
                 writer.write(sourceHash)
@@ -112,11 +183,11 @@ class EpgCacheStore(
                     }
                 }
             }
-            if (cacheFile.exists()) cacheFile.delete()
-            tempFile.renameTo(cacheFile)
+            if (targetFile.exists()) targetFile.delete()
+            stagingFile.renameTo(targetFile)
         } catch (e: Exception) {
             AppLogger.w("EpgCacheStore", "Failed to write EPG cache", e)
-            runCatching { tempFile.delete() }
+            runCatching { stagingFile.delete() }
             false
         }
     }
@@ -124,6 +195,28 @@ class EpgCacheStore(
     fun clear() {
         runCatching { cacheFile.delete() }
         runCatching { tempFile.delete() }
+        runCatching {
+            cacheDir.listFiles { file ->
+                file.name.startsWith(SOURCE_CACHE_PREFIX)
+            }?.forEach { it.delete() }
+        }
+    }
+
+    private fun sourceCacheFile(sourceHash: String): File =
+        File(cacheDir, "$SOURCE_CACHE_PREFIX${sourceHash.take(16)}$SOURCE_CACHE_SUFFIX")
+
+    private fun pruneOldSourceCaches() {
+        runCatching {
+            val files = cacheDir.listFiles { file ->
+                file.isFile &&
+                    file.name.startsWith(SOURCE_CACHE_PREFIX) &&
+                    file.name.endsWith(SOURCE_CACHE_SUFFIX)
+            } ?: return
+            if (files.size <= MAX_SOURCE_CACHE_FILES) return
+            files.sortedBy { it.lastModified() }
+                .take(files.size - MAX_SOURCE_CACHE_FILES)
+                .forEach { it.delete() }
+        }
     }
 
     private fun hashSource(url: String): String {
@@ -171,6 +264,9 @@ class EpgCacheStore(
     companion object {
         const val DEFAULT_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
         private const val CACHE_FILE_NAME = "epg_guide_v1.cache"
+        private const val SOURCE_CACHE_PREFIX = "epg_src_"
+        private const val SOURCE_CACHE_SUFFIX = ".cache"
+        private const val MAX_SOURCE_CACHE_FILES = 16
         private const val FORMAT_VERSION = "V1"
     }
 }

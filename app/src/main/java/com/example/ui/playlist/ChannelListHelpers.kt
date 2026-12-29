@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.common.OkToTypeContainer
 
 @Composable
 internal fun ChannelSearchField(
@@ -36,13 +37,15 @@ internal fun ChannelSearchField(
     onSearchQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedTextField(
-        value = searchQuery,
-        onValueChange = onSearchQueryChange,
-        modifier = modifier
-            .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
-            .dpadTextFieldExit(searchQuery.isEmpty())
-            .testTag("channel_search_input"),
+    OkToTypeContainer(isEmpty = searchQuery.isEmpty()) { okToTypeModifier, interactionSource ->
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            interactionSource = interactionSource,
+            modifier = modifier
+                .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                .then(okToTypeModifier)
+                .testTag("channel_search_input"),
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(
             textDirection = TextDirection.Content,
@@ -84,6 +87,7 @@ internal fun ChannelSearchField(
             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
         ),
     )
+    }
 }
 
 @Composable

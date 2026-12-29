@@ -75,8 +75,14 @@ class EpgDialogFocusRobolectricTest {
         assertEquals("", input)
         composeTestRule.onNodeWithTag("epg_url_input").assertIsFocused()
 
-        // DirectionUp escapes to the Close button
+        // DirectionUp escapes to the saved URL row remove button, then up to the Close button
         composeTestRule.onNodeWithTag("epg_url_input").performKeyInput {
+            pressKey(Key.DirectionUp)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("epg_remove_url_0").assertIsFocused()
+
+        composeTestRule.onNodeWithTag("epg_remove_url_0").performKeyInput {
             pressKey(Key.DirectionUp)
         }
         composeTestRule.waitForIdle()

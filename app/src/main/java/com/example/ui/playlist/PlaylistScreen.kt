@@ -78,6 +78,7 @@ fun PlaylistScreen(
     onClearManualEpgUrlInput: () -> Unit,
     onSaveAndLoadManualEpgUrl: () -> Unit,
     onClearSavedManualEpgUrl: () -> Unit,
+    onRemoveManualEpgUrl: (String) -> Unit,
     onRefreshEpg: () -> Unit,
     onOpenChangeUrlSheet: () -> Unit,
     onDismissChangeUrlSheet: () -> Unit,
@@ -316,6 +317,11 @@ fun PlaylistScreen(
                     onClearSavedManual = onClearSavedManualEpgUrl,
                     onRefresh = onRefreshEpg,
                     onDismiss = onDismissEpgDialog,
+                    manualEpgUrls = epgState.manualEpgUrls,
+                    onRemoveManualEpgUrl = onRemoveManualEpgUrl,
+                    loadingCompleted = epgState.loadingCompleted,
+                    loadingTotal = epgState.loadingTotal,
+                    sourceStatuses = epgState.sourceStatuses,
                 )
             }
 
