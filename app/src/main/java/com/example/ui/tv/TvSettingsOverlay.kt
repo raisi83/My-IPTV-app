@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
@@ -91,6 +92,7 @@ fun TvSettingsOverlay(
     onOpenLanguageDialog: () -> Unit,
     onOpenAppearance: (() -> Unit)? = null,
     onOpenBackupRestore: (() -> Unit)? = null,
+    onOpenTestAllServers: (() -> Unit)? = null,
     onOpenAbout: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -306,6 +308,20 @@ fun TvSettingsOverlay(
                                     onOpenMultiView()
                                 },
                                 testTag = "tv_settings_multiview",
+                            )
+                        }
+                    }
+                    if (onOpenTestAllServers != null) {
+                        item(key = "test_all_servers") {
+                            TvSettingsRow(
+                                icon = Icons.Rounded.NetworkCheck,
+                                title = stringResource(R.string.sources_test_all_settings_title),
+                                subtitle = stringResource(R.string.sources_test_all_settings_desc),
+                                onClick = {
+                                    onDismiss()
+                                    onOpenTestAllServers()
+                                },
+                                testTag = "tv_settings_test_all_servers",
                             )
                         }
                     }

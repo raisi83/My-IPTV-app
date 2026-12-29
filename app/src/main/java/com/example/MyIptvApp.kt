@@ -59,6 +59,7 @@ import com.example.ui.playlist.PlaylistScreen
 import com.example.ui.playlist.rememberIsTvDevice
 import com.example.storage.AppearancePreferences
 import com.example.storage.BrightnessPreferences
+import com.example.storage.ChannelSourceStore
 import com.example.storage.PlaybackPreferences
 import com.example.ui.theme.MyIptvTheme
 import com.example.ui.tv.AppBrightnessDialog
@@ -66,6 +67,7 @@ import com.example.ui.tv.BackupRestoreDialog
 import com.example.ui.tv.BrightnessActions
 import com.example.ui.tv.LocalBrightnessActions
 import com.example.ui.tv.LocalBrightnessSettings
+import com.example.ui.tv.TestAllServersDialog
 import com.example.ui.tv.TvAboutDialog
 import com.example.ui.tv.TvAppearanceDialog
 import com.example.ui.tv.TvEpgGridScreen
@@ -135,7 +137,9 @@ fun MyIptvApp(
     var showCategoryFilter by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var showTestAllServersDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
+    val channelSourceStore = remember(context) { ChannelSourceStore(context.applicationContext) }
     var didAutoStartChannel by remember { mutableStateOf(false) }
     var catchupDialogChannel by remember { mutableStateOf<Channel?>(null) }
     var activeCatchupPlayback by remember { mutableStateOf<VodPlaybackRequest?>(null) }
@@ -383,6 +387,7 @@ fun MyIptvApp(
                         onSelectChannel = viewModel::openChannel,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onOpenEpgGrid = epgGridOpener,
+                        sourceStore = channelSourceStore,
                     )
                 } else PlayerScreen(
                     channel = activeChannel,
@@ -411,6 +416,7 @@ fun MyIptvApp(
                     defaultResizeMode = playbackSettings.defaultResizeMode,
                     preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                     preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
+                    sourceStore = channelSourceStore,
                 )
             }
         }
@@ -649,6 +655,8 @@ fun MyIptvApp(
             onOpenAppearance = { showAppearanceDialog = true },
             onOpenBackupRestore = { showBackupRestoreDialog = true },
             onOpenAbout = { showAboutDialog = true },
+            sourceStore = channelSourceStore,
+            onOpenTestAllServers = { showTestAllServersDialog = true },
             onClearEpgCache = epgViewModel::clearEpgCache,
             onOpenCreateCategoryDialog = viewModel::openCreateCategoryDialog,
             onDismissCreateCategoryDialog = viewModel::dismissCreateCategoryDialog,
@@ -778,6 +786,13 @@ fun MyIptvApp(
                 clipboard?.setPrimaryClip(ClipData.newPlainText("My IPTV Diagnostics", report))
             },
             onDismiss = { showAboutDialog = false },
+        )
+    }
+
+    if (showTestAllServersDialog) {
+        TestAllServersDialog(
+            sourceStore = channelSourceStore,
+            onDismiss = { showTestAllServersDialog = false },
         )
     }
 

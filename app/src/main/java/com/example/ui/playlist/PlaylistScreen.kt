@@ -49,6 +49,7 @@ import com.example.model.MovePlacement
 import com.example.model.PlaylistUiState
 import com.example.model.matchesFavorite
 import com.example.model.resolveGroupDisplayName
+import com.example.storage.ChannelSourceStore
 import com.example.storage.PlaybackPreferences
 import com.example.viewmodel.EpgScreenState
 import kotlinx.coroutines.launch
@@ -167,13 +168,17 @@ fun PlaylistScreen(
     onOpenBatchSortDialog: () -> Unit = {},
     onDismissBatchSortDialog: () -> Unit = {},
     channelHashFor: (String) -> String = { "" },
+    sourceStore: ChannelSourceStore? = null,
+    onOpenTestAllServers: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val effectiveSourceStore = sourceStore ?: remember(context) { ChannelSourceStore(context.applicationContext) }
     val keyboard = LocalSoftwareKeyboardController.current
     val isTvDevice = rememberIsTvDevice()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var channelMenuFromFavorites by remember { mutableStateOf(false) }
+    var sourcesDialogTarget by remember { mutableStateOf<Channel?>(null) }
     val playbackPrefs = remember(context) { PlaybackPreferences(context) }
     var livePreviewEnabled by remember {
         mutableStateOf(playbackPrefs.isLivePreviewEnabled())
@@ -349,7 +354,19 @@ fun PlaylistScreen(
                         { onToggleChannelSelection(channel) }
                     } else null,
                     onSelectEngine = { onOpenChannelEngineDialog(channel) },
+                    onManageSources = {
+                        onDismissChannelMenu()
+                        sourcesDialogTarget = channel
+                    },
                     onDismiss = onDismissChannelMenu,
+                )
+            }
+
+            sourcesDialogTarget?.let { target ->
+                ChannelSourcesDialog(
+                    channel = target,
+                    sourceStore = effectiveSourceStore,
+                    onDismiss = { sourcesDialogTarget = null },
                 )
             }
 
@@ -653,6 +670,7 @@ fun PlaylistScreen(
                             onOpenBrightness = onOpenBrightness,
                             onOpenAppearance = onOpenAppearance,
                             onOpenBackupRestore = onOpenBackupRestore,
+                            onOpenTestAllServers = onOpenTestAllServers,
                             onOpenAbout = onOpenAbout,
                             onOpenChangeUrlSheet = onOpenChangeUrlSheet,
                             onOpenLanguageDialog = onOpenLanguageDialog,

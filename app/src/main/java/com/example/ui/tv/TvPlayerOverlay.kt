@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CalendarViewWeek
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
@@ -92,6 +93,8 @@ fun TvPlayerBottomInfoBar(
     onOpenMultiView: (() -> Unit)?,
     onTogglePlayPause: () -> Unit,
     onToggleMute: (() -> Unit)?,
+    activeServerLabel: String? = null,
+    onOpenServers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val appearance = LocalAppearanceSettings.current
@@ -322,6 +325,15 @@ fun TvPlayerBottomInfoBar(
                     label = stringResource(if (isMuted) R.string.player_unmute else R.string.player_mute),
                     onClick = onToggleMute,
                     testTag = "tv_player_mute_pill",
+                )
+            }
+            if (onOpenServers != null) {
+                TvPlayerActionPill(
+                    icon = Icons.Rounded.Dns,
+                    label = activeServerLabel?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.sources_button_short),
+                    onClick = onOpenServers,
+                    testTag = "tv_player_servers_pill",
                 )
             }
             TvPlayerActionPill(

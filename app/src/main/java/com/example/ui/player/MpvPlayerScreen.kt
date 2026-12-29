@@ -72,10 +72,26 @@ import com.example.ui.playlist.ChannelQualityDialog
 import com.example.ui.playlist.displayChannelName
 import com.example.ui.playlist.dpadIconFocusRing
 import com.example.ui.playlist.rememberIsTvDevice
+import android.os.SystemClock
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.clip
+import com.example.model.StreamSourceDefaults
+import com.example.model.StreamSourceEntry
+import com.example.model.StreamSourceHealth
+import com.example.player.FailoverDecision
+import com.example.player.FailoverReason
+import com.example.player.MultiSourceFailoverManager
+import com.example.player.PlaybackHealthSample
+import com.example.player.StreamHealthProbe
+import com.example.storage.ChannelSourceStore
+import com.example.ui.playlist.ChannelSourcesDialog
 import com.example.ui.tv.AppBrightnessDialog
 import com.example.ui.tv.AppBrightnessDimmerOverlay
 import com.example.ui.tv.TvPlayerBottomInfoBar
@@ -107,8 +123,29 @@ fun MpvPlayerScreen(
     onSelectChannel: ((Channel) -> Unit)? = null,
     onToggleFavorite: ((Channel) -> Unit)? = null,
     onOpenEpgGrid: (() -> Unit)? = null,
+    sourceStore: ChannelSourceStore? = null,
 ) {
     val context = LocalContext.current
+    val effectiveSourceStore = sourceStore ?: remember(context) { ChannelSourceStore(context.applicationContext) }
+    val healthProbe = remember { StreamHealthProbe() }
+    val storeRevision by effectiveSourceStore.revision.collectAsState()
+    val sourceConfig = remember(channel.streamUrl, storeRevision) { effectiveSourceStore.load(channel) }
+    val allSources = remember(channel, sourceConfig) {
+        StreamSourceDefaults.buildAllSources(channel, sourceConfig)
+    }
+    val orderedSources = remember(allSources, sourceConfig.lastSuccessfulSourceId) {
+        StreamSourceDefaults.buildPlaybackOrder(allSources, sourceConfig.lastSuccessfulSourceId)
+    }
+    val failoverManager = remember(channel.id, channel.streamUrl, bufferMode) {
+        MultiSourceFailoverManager(
+            initialSources = orderedSources,
+            initialActiveSourceId = orderedSources.firstOrNull()?.id,
+            bufferMode = bufferMode,
+        )
+    }
+    LaunchedEffect(orderedSources) {
+        failoverManager.updateSources(orderedSources)
+    }
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isTvDevice = rememberIsTvDevice()
@@ -126,23 +163,154 @@ fun MpvPlayerScreen(
     var showSleepDialog by remember { mutableStateOf(false) }
     var showChannelDrawer by remember { mutableStateOf(false) }
     var showOptionsDialog by remember { mutableStateOf(false) }
+    var showServersDialog by remember { mutableStateOf(false) }
+    var showManageSourcesDialog by remember { mutableStateOf(false) }
+    var testingSourceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var activeSourceId by remember(channel.id, channel.streamUrl) {
+        mutableStateOf(orderedSources.firstOrNull()?.id ?: StreamSourceDefaults.PLAYLIST_DEFAULT_ID)
+    }
+    var switchingBannerText by remember { mutableStateOf<String?>(null) }
+    var exhaustedReason by remember(channel.id, channel.streamUrl) { mutableStateOf<FailoverReason?>(null) }
     val brightnessSummary = rememberBrightnessSummary()
     var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSeconds by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
-    val failed = controller.status == MpvStatus.ERROR
+    val failed = exhaustedReason != null || (controller.status == MpvStatus.ERROR && orderedSources.size <= 1 && failoverManager.exhausted)
     val retryFocus = remember { FocusRequester() }
+    val activeSourceIndex = remember(allSources, activeSourceId) {
+        allSources.indexOfFirst { it.id == activeSourceId }.coerceAtLeast(0)
+    }
+    val activeServerSummary = remember(allSources.size, activeSourceIndex) {
+        if (allSources.size > 1) {
+            context.getString(R.string.sources_active_short, activeSourceIndex + 1, allSources.size)
+        } else {
+            null
+        }
+    }
+    val switchTargetText: (StreamSourceEntry) -> String = { entry ->
+        val priorityName = context.getString(
+            when (entry.priority) {
+                com.example.model.StreamSourcePriority.PRIMARY -> R.string.sources_priority_primary
+                com.example.model.StreamSourcePriority.BACKUP -> R.string.sources_priority_backup
+                com.example.model.StreamSourcePriority.EMERGENCY -> R.string.sources_priority_emergency
+            }
+        )
+        context.getString(R.string.sources_failover_switching, priorityName)
+    }
+    val reasonText: (FailoverReason) -> String = { reason ->
+        context.getString(
+            when (reason) {
+                FailoverReason.CONNECTION_ERROR -> R.string.sources_failover_reason_error
+                FailoverReason.INITIAL_TIMEOUT -> R.string.sources_failover_reason_timeout
+                FailoverReason.ABNORMAL_BUFFERING -> R.string.sources_failover_reason_buffer
+                FailoverReason.FRAME_FREEZE -> R.string.sources_failover_reason_freeze
+            }
+        )
+    }
 
-    // A live stream that drops is retried a few times before the user has to act.
-    var autoRetries by remember(channel.streamUrl) { mutableIntStateOf(0) }
+    LaunchedEffect(switchingBannerText) {
+        if (switchingBannerText != null) {
+            delay(3_200L)
+            switchingBannerText = null
+        }
+    }
+
+    val isMultiSource = orderedSources.size > 1
+    // Helper to pick the first reachable candidate using a lightweight pre-playback probe when multi-source.
+    suspend fun switchToSource(target: StreamSourceEntry, showBanner: Boolean) {
+        exhaustedReason = null
+        activeSourceId = target.id
+        failoverManager.onManualSelect(target.id, SystemClock.elapsedRealtime())
+        if (showBanner) switchingBannerText = switchTargetText(target)
+        controller.play(target.url)
+    }
+
+    // Handles a failover decision emitted by either the immediate ERROR hook or the health monitor loop.
+    suspend fun handleDecision(decision: FailoverDecision) {
+        when (decision) {
+            FailoverDecision.None -> Unit
+            is FailoverDecision.MarkStable -> {
+                effectiveSourceStore.recordSuccess(
+                    channel = channel,
+                    sourceId = decision.source.id,
+                    latencyMs = decision.connectLatencyMs,
+                    detectedQuality = decision.detectedQuality,
+                )
+            }
+            is FailoverDecision.RetrySame -> {
+                effectiveSourceStore.recordFailure(channel, decision.source.id, StreamSourceHealth.ERROR)
+                delay(1_200L)
+                controller.play(decision.source.url)
+            }
+            is FailoverDecision.SwitchTo -> {
+                effectiveSourceStore.recordFailure(channel, decision.fromSource.id, StreamSourceHealth.ERROR)
+                var candidate: StreamSourceEntry? = decision.toSource
+                if (isMultiSource) {
+                    while (candidate != null) {
+                        val probeRes = healthProbe.probe(candidate)
+                        effectiveSourceStore.recordProbeResult(channel, probeRes)
+                        if (probeRes.status == StreamSourceHealth.ONLINE || probeRes.status == StreamSourceHealth.SLOW) {
+                            break
+                        }
+                        failoverManager.markSourceUnreachable(candidate.id)
+                        candidate = failoverManager.pickNextCandidate()
+                    }
+                }
+                val finalTarget = candidate
+                if (finalTarget != null) {
+                    activeSourceId = finalTarget.id
+                    switchingBannerText = switchTargetText(finalTarget)
+                    controller.play(finalTarget.url)
+                } else {
+                    exhaustedReason = decision.reason
+                }
+            }
+            is FailoverDecision.Exhausted -> {
+                effectiveSourceStore.recordFailure(channel, decision.lastSource.id, StreamSourceHealth.ERROR)
+                exhaustedReason = decision.reason
+            }
+        }
+    }
+
+    // Immediate reaction to hard playback errors from libmpv.
     LaunchedEffect(controller, controller.status) {
-        if (controller.status == MpvStatus.PLAYING) {
-            delay(10_000L)
-            autoRetries = 0
-        } else if (controller.status == MpvStatus.ERROR && autoRetries < 3) {
-            delay(3_000L)
-            autoRetries++
-            controller.retry()
+        if (controller.status == MpvStatus.ERROR && !controller.paused) {
+            val snap = controller.readHealthSnapshot()
+            val decision = failoverManager.evaluate(
+                PlaybackHealthSample(
+                    status = MpvStatus.ERROR,
+                    paused = controller.paused,
+                    timePosMs = snap.timePosMs,
+                    pausedForCache = snap.pausedForCache,
+                    videoWidth = snap.videoWidth,
+                    videoHeight = snap.videoHeight,
+                    timestampMs = SystemClock.elapsedRealtime(),
+                )
+            )
+            handleDecision(decision)
+        }
+    }
+
+    // Lightweight periodic health monitor: detects frame freeze, initial timeout, and abnormal prolonged buffering.
+    LaunchedEffect(controller, channel.id, channel.streamUrl, activeSourceId) {
+        while (true) {
+            delay(1_500L)
+            if (controller.paused || exhaustedReason != null) continue
+            val snap = controller.readHealthSnapshot()
+            val decision = failoverManager.evaluate(
+                PlaybackHealthSample(
+                    status = controller.status,
+                    paused = controller.paused,
+                    timePosMs = snap.timePosMs,
+                    pausedForCache = snap.pausedForCache,
+                    videoWidth = snap.videoWidth,
+                    videoHeight = snap.videoHeight,
+                    timestampMs = SystemClock.elapsedRealtime(),
+                )
+            )
+            if (decision !is FailoverDecision.None) {
+                handleDecision(decision)
+            }
         }
     }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -182,6 +350,8 @@ fun MpvPlayerScreen(
 
     BackHandler {
         when {
+            showManageSourcesDialog -> { showManageSourcesDialog = false; showControls() }
+            showServersDialog -> { showServersDialog = false; showControls() }
             showOptionsDialog -> { showOptionsDialog = false; showControls() }
             showBrightnessDialog -> { showBrightnessDialog = false; showControls() }
             showBufferDialog -> { showBufferDialog = false; showControls() }
@@ -219,7 +389,33 @@ fun MpvPlayerScreen(
 
     LaunchedEffect(channel.id, channel.streamUrl) {
         showControls()
-        controller.play(channel.streamUrl)
+        exhaustedReason = null
+        val candidates = effectiveSourceStore.getPlaybackOrder(channel)
+        failoverManager.updateSources(candidates)
+        val chosen = if (candidates.size > 1) {
+            var healthy: StreamSourceEntry? = null
+            for (candidate in candidates) {
+                val res = healthProbe.probe(candidate)
+                effectiveSourceStore.recordProbeResult(channel, res)
+                if (res.status == StreamSourceHealth.ONLINE || res.status == StreamSourceHealth.SLOW) {
+                    healthy = candidate
+                    break
+                }
+            }
+            // Fall back to the first priority entry if every probe failed so servers that block GET probes still play.
+            healthy ?: candidates.first()
+        } else {
+            candidates.firstOrNull()
+        }
+        val targetUrl = chosen?.url ?: channel.streamUrl
+        if (chosen != null) {
+            activeSourceId = chosen.id
+            failoverManager.startCycle(chosen.id, SystemClock.elapsedRealtime())
+            if (candidates.size > 1 && chosen.id != candidates.first().id) {
+                switchingBannerText = switchTargetText(chosen)
+            }
+        }
+        controller.play(targetUrl)
     }
 
     LaunchedEffect(
@@ -230,6 +426,8 @@ fun MpvPlayerScreen(
         showSleepDialog,
         showChannelDrawer,
         showOptionsDialog,
+        showServersDialog,
+        showManageSourcesDialog,
         controller.status,
         controller.paused,
     ) {
@@ -240,6 +438,8 @@ fun MpvPlayerScreen(
             !showSleepDialog &&
             !showChannelDrawer &&
             !showOptionsDialog &&
+            !showServersDialog &&
+            !showManageSourcesDialog &&
             controller.status == MpvStatus.PLAYING &&
             !controller.paused
         ) {
@@ -250,12 +450,12 @@ fun MpvPlayerScreen(
 
     val showBar = !isInPipMode && (controlsVisible || failed || controller.paused)
 
-    LaunchedEffect(showBar, showChannelDrawer, showOptionsDialog, failed) {
+    LaunchedEffect(showBar, showChannelDrawer, showOptionsDialog, showServersDialog, showManageSourcesDialog, failed) {
         delay(80L)
         runCatching {
             when {
                 failed -> retryFocus.requestFocus()
-                !showBar && !showChannelDrawer && !showOptionsDialog -> rootFocus.requestFocus()
+                !showBar && !showChannelDrawer && !showOptionsDialog && !showServersDialog && !showManageSourcesDialog -> rootFocus.requestFocus()
             }
         }
     }
@@ -276,7 +476,7 @@ fun MpvPlayerScreen(
                     event.key == Key.Enter ||
                     event.key == Key.NumPadEnter
 
-                if (isTvDevice && isOkKey && !showChannelDrawer && !showOptionsDialog && !failed &&
+                if (isTvDevice && isOkKey && !showChannelDrawer && !showOptionsDialog && !showServersDialog && !showManageSourcesDialog && !failed &&
                     (!controlsVisible || rootFocused)
                 ) {
                     if (event.type == KeyEventType.KeyDown) {
@@ -381,20 +581,77 @@ fun MpvPlayerScreen(
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 
-        if (failed) {
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
+        switchingBannerText?.let { bannerText ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 18.dp)
+                    .testTag("mpv_failover_banner"),
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xD90F172A),
             ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Dns,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = bannerText,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+
+        if (failed) {
+            val activeSource = allSources.firstOrNull { it.id == activeSourceId } ?: orderedSources.firstOrNull()
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                exhaustedReason?.let { reason ->
+                    Text(
+                        text = stringResource(R.string.sources_failover_exhausted, reasonText(reason)),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 Button(
-                    onClick = { controller.retry() },
+                    onClick = {
+                        exhaustedReason = null
+                        val first = activeSource ?: orderedSources.firstOrNull()
+                        if (first != null) {
+                            failoverManager.startCycle(first.id, SystemClock.elapsedRealtime())
+                            controller.play(first.url)
+                        } else {
+                            controller.retry()
+                        }
+                    },
                     modifier = Modifier.focusRequester(retryFocus).dpadIconFocusRing(),
                 ) {
                     Text(text = "${stringResource(R.string.player_error_title)} • ${stringResource(R.string.retry)}")
                 }
                 Button(
+                    onClick = { showServersDialog = true; showControls() },
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("mpv_error_servers_button"),
+                ) {
+                    Text(text = stringResource(R.string.sources_title))
+                }
+                Button(
                     onClick = onUseExoPlayer,
-                    modifier = Modifier.padding(top = 8.dp).dpadIconFocusRing(),
+                    modifier = Modifier.dpadIconFocusRing(),
                 ) {
                     Text(text = "ExoPlayer")
                 }
@@ -440,6 +697,11 @@ fun MpvPlayerScreen(
                         showControls()
                     },
                     onToggleMute = null,
+                    activeServerLabel = activeServerSummary,
+                    onOpenServers = {
+                        showServersDialog = true
+                        showControls()
+                    },
                 )
             }
 
@@ -489,6 +751,11 @@ fun MpvPlayerScreen(
                     onSwitchEngine = onUseExoPlayer,
                     showPipButton = showPipButton,
                     onEnterPip = { enterPlayerPip(activity) },
+                    activeServerLabel = activeServerSummary,
+                    onOpenServers = {
+                        showServersDialog = true
+                        showControls()
+                    },
                     onDismiss = {
                         showOptionsDialog = false
                         showControls()
@@ -574,6 +841,14 @@ fun MpvPlayerScreen(
                     )
                 }
                 Button(
+                    onClick = { showServersDialog = true; showControls() },
+                    modifier = Modifier
+                        .dpadIconFocusRing()
+                        .testTag("player_servers_button"),
+                ) {
+                    Text(text = activeServerSummary ?: stringResource(R.string.sources_button_short))
+                }
+                Button(
                     onClick = { showBufferDialog = true; showControls() },
                     modifier = Modifier
                         .dpadIconFocusRing()
@@ -651,6 +926,55 @@ fun MpvPlayerScreen(
             AppBrightnessDialog(
                 onDismiss = {
                     showBrightnessDialog = false
+                    showControls()
+                },
+            )
+        }
+
+        if (showServersDialog) {
+            ServerPickerDialog(
+                channelName = displayChannelName(channel),
+                sources = allSources,
+                activeSourceId = activeSourceId,
+                lastSuccessfulSourceId = sourceConfig.lastSuccessfulSourceId,
+                statsBySourceId = sourceConfig.statsBySourceId,
+                testingSourceIds = testingSourceIds,
+                onSelectSource = { selected ->
+                    showServersDialog = false
+                    showControls()
+                    scope.launch { switchToSource(selected, showBanner = true) }
+                },
+                onTestAll = {
+                    scope.launch {
+                        testingSourceIds = allSources.map { it.id }.toSet()
+                        try {
+                            healthProbe.probeAll(allSources) { result ->
+                                effectiveSourceStore.recordProbeResult(channel, result)
+                                testingSourceIds = testingSourceIds - result.sourceId
+                            }
+                        } finally {
+                            testingSourceIds = emptySet()
+                        }
+                    }
+                },
+                onOpenManage = {
+                    showManageSourcesDialog = true
+                    showControls()
+                },
+                onDismiss = {
+                    showServersDialog = false
+                    showControls()
+                },
+            )
+        }
+
+        if (showManageSourcesDialog) {
+            ChannelSourcesDialog(
+                channel = channel,
+                sourceStore = effectiveSourceStore,
+                probe = healthProbe,
+                onDismiss = {
+                    showManageSourcesDialog = false
                     showControls()
                 },
             )

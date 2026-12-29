@@ -92,6 +92,11 @@ import com.example.ui.tv.LocalBrightnessSettings
 import com.example.ui.tv.TvPlayerBottomInfoBar
 import com.example.ui.tv.TvPlayerChannelDrawer
 import com.example.ui.tv.TvPlayerOptionsDialog
+import androidx.compose.runtime.collectAsState
+import com.example.model.StreamSourceDefaults
+import com.example.player.StreamHealthProbe
+import com.example.storage.ChannelSourceStore
+import com.example.ui.playlist.ChannelSourcesDialog
 import com.example.ui.tv.UndimmedMedia3SubtitleOverlay
 import com.example.ui.tv.rememberBrightnessSummary
 import kotlinx.coroutines.Job
@@ -124,8 +129,30 @@ fun PlayerScreen(
     defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
     preferredAudioLanguage: String? = null,
     preferredSubtitleLanguage: String? = null,
+    sourceStore: ChannelSourceStore? = null,
 ) {
     val context = LocalContext.current
+    val effectiveSourceStore = sourceStore ?: remember(context) { ChannelSourceStore(context.applicationContext) }
+    val healthProbe = remember { StreamHealthProbe() }
+    val storeRevision by effectiveSourceStore.revision.collectAsState()
+    val sourceConfig = remember(channel.streamUrl, storeRevision) { effectiveSourceStore.load(channel) }
+    val allSources = remember(channel, sourceConfig) {
+        StreamSourceDefaults.buildAllSources(channel, sourceConfig)
+    }
+    var showServersDialog by remember { mutableStateOf(false) }
+    var showManageSourcesDialog by remember { mutableStateOf(false) }
+    var testingSourceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var activeSourceId by remember(channel.id, channel.streamUrl) {
+        mutableStateOf(StreamSourceDefaults.PLAYLIST_DEFAULT_ID)
+    }
+    val activeServerSummary = remember(allSources, activeSourceId) {
+        if (allSources.size > 1) {
+            val idx = allSources.indexOfFirst { it.id == activeSourceId }.coerceAtLeast(0)
+            context.getString(R.string.sources_active_short, idx + 1, allSources.size)
+        } else {
+            null
+        }
+    }
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val configuration = LocalConfiguration.current
@@ -636,6 +663,11 @@ fun PlayerScreen(
                         interactionTick++
                         controller.toggleMute()
                     },
+                    activeServerLabel = activeServerSummary,
+                    onOpenServers = {
+                        showServersDialog = true
+                        interactionTick++
+                    },
                 )
             }
 
@@ -692,6 +724,11 @@ fun PlayerScreen(
                     onSwitchEngine = onUseMpv,
                     showPipButton = showPipButton,
                     onEnterPip = { enterPlayerPip(activity) },
+                    activeServerLabel = activeServerSummary,
+                    onOpenServers = {
+                        showServersDialog = true
+                        interactionTick++
+                    },
                     onDismiss = {
                         showOptionsDialog = false
                         interactionTick++
@@ -831,6 +868,56 @@ fun PlayerScreen(
             AppBrightnessDialog(
                 onDismiss = {
                     showBrightnessDialog = false
+                    interactionTick++
+                },
+            )
+        }
+
+        if (showServersDialog) {
+            ServerPickerDialog(
+                channelName = displayChannelName(channel),
+                sources = allSources,
+                activeSourceId = activeSourceId,
+                lastSuccessfulSourceId = sourceConfig.lastSuccessfulSourceId,
+                statsBySourceId = sourceConfig.statsBySourceId,
+                testingSourceIds = testingSourceIds,
+                onSelectSource = { selected ->
+                    showServersDialog = false
+                    activeSourceId = selected.id
+                    interactionTick++
+                    controller.prepareAndPlay(currentChannel.copy(streamUrl = selected.url))
+                },
+                onTestAll = {
+                    scope.launch {
+                        testingSourceIds = allSources.map { it.id }.toSet()
+                        try {
+                            healthProbe.probeAll(allSources) { result ->
+                                effectiveSourceStore.recordProbeResult(channel, result)
+                                testingSourceIds = testingSourceIds - result.sourceId
+                            }
+                        } finally {
+                            testingSourceIds = emptySet()
+                        }
+                    }
+                },
+                onOpenManage = {
+                    showManageSourcesDialog = true
+                    interactionTick++
+                },
+                onDismiss = {
+                    showServersDialog = false
+                    interactionTick++
+                },
+            )
+        }
+
+        if (showManageSourcesDialog) {
+            ChannelSourcesDialog(
+                channel = channel,
+                sourceStore = effectiveSourceStore,
+                probe = healthProbe,
+                onDismiss = {
+                    showManageSourcesDialog = false
                     interactionTick++
                 },
             )

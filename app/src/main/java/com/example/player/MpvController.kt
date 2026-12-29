@@ -20,6 +20,13 @@ import dev.jdtech.mpv.MPVLib
 
 enum class MpvStatus { LOADING, PLAYING, ENDED, ERROR }
 
+data class MpvHealthSnapshot(
+    val timePosMs: Long? = null,
+    val pausedForCache: Boolean = false,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+)
+
 internal interface MpvEngine {
     fun attachSurface(surface: Surface)
     fun detachSurface()
@@ -249,6 +256,32 @@ class MpvController internal constructor(
             lastDurationMs = (durSec * 1000.0).toLong()
         }
         return lastDurationMs
+    }
+
+    val currentUrl: String?
+        get() = url
+
+    /** Lightweight read-only telemetry snapshot for playback health monitoring. */
+    fun readHealthSnapshot(): MpvHealthSnapshot {
+        val player = mpv ?: return MpvHealthSnapshot()
+        val timePosMs = runCatching {
+            player.getPropertyString("time-pos")?.toDoubleOrNull()?.takeIf { it >= 0.0 }?.times(1000.0)?.toLong()
+        }.getOrNull()
+        val pausedForCache = runCatching {
+            player.getPropertyString("paused-for-cache") == "yes"
+        }.getOrDefault(false)
+        val width = runCatching {
+            player.getPropertyString("width")?.toIntOrNull() ?: 0
+        }.getOrDefault(0)
+        val height = runCatching {
+            player.getPropertyString("height")?.toIntOrNull() ?: 0
+        }.getOrDefault(0)
+        return MpvHealthSnapshot(
+            timePosMs = timePosMs,
+            pausedForCache = pausedForCache,
+            videoWidth = width,
+            videoHeight = height,
+        )
     }
 
     fun seekTo(positionMs: Long) {

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.OpenWith
@@ -72,6 +73,7 @@ fun ChannelActionsDialog(
     selectionPriority: Int? = null,
     onToggleSelect: (() -> Unit)? = null,
     onSelectEngine: (() -> Unit)? = null,
+    onManageSources: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val firstRequester = remember { FocusRequester() }
@@ -174,6 +176,15 @@ fun ChannelActionsDialog(
                         label = stringResource(R.string.menu_playback_engine),
                         onClick = onSelectEngine,
                         modifier = Modifier.testTag("menu_channel_engine"),
+                    )
+                }
+
+                if (onManageSources != null) {
+                    ActionMenuRow(
+                        icon = Icons.Rounded.Dns,
+                        label = stringResource(R.string.sources_menu_action),
+                        onClick = onManageSources,
+                        modifier = Modifier.testTag("menu_channel_sources"),
                     )
                 }
 

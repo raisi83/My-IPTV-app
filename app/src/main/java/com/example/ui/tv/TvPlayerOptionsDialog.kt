@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.CalendarViewWeek
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
@@ -91,6 +92,8 @@ fun TvPlayerOptionsDialog(
     onSwitchEngine: () -> Unit,
     showPipButton: Boolean,
     onEnterPip: () -> Unit,
+    activeServerLabel: String? = null,
+    onOpenServers: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
@@ -160,6 +163,15 @@ fun TvPlayerOptionsDialog(
                         value = activeQualityLabel,
                         focusRequester = nextFocusRequester(),
                         onClick = { onDismiss(); onOpenQuality() },
+                    )
+                }
+                if (onOpenServers != null) {
+                    TvOptionRow(
+                        icon = Icons.Rounded.Dns,
+                        label = stringResource(R.string.sources_title),
+                        value = activeServerLabel,
+                        focusRequester = nextFocusRequester(),
+                        onClick = { onDismiss(); onOpenServers() },
                     )
                 }
                 if (onOpenEpgGrid != null) {
