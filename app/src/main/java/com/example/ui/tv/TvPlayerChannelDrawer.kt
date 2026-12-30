@@ -1,5 +1,6 @@
 package com.example.ui.tv
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +78,8 @@ fun TvPlayerChannelDrawer(
     onSelectChannel: (Channel) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    BackHandler(onBack = onDismiss)
+
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val closeKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
     val listState = rememberLazyListState()

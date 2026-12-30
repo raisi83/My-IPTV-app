@@ -238,7 +238,11 @@ fun VodMpvPlayerScreen(
                         true
                     }
 
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (!controlsVisible || rootFocused) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (rootFocused && controlsVisible) {
+                        controller.pause(!controller.paused)
+                        interactionTick++
+                        true
+                    } else if (!controlsVisible || rootFocused) {
                         controlsVisible = true; interactionTick++
                         runCatching { playPauseFocusRequester.requestFocus() }
                         true

@@ -155,6 +155,7 @@ fun MpvPlayerScreen(
     val controller = remember(bufferMode) { MpvController(context.applicationContext, bufferMode) }
     val rootFocus = remember { FocusRequester() }
     val switchFocus = remember { FocusRequester() }
+    val firstBarFocus = remember { FocusRequester() }
     var rootFocused by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var showBufferDialog by remember { mutableStateOf(false) }
@@ -591,8 +592,17 @@ fun MpvPlayerScreen(
                     }
 
                     rootFocused && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight) -> {
+                        val wasVisible = showBar
                         showControls()
-                        runCatching { switchFocus.requestFocus() }
+                        val targetFocus = if (isTvDevice) switchFocus else firstBarFocus
+                        if (wasVisible) {
+                            runCatching { targetFocus.requestFocus() }
+                        } else {
+                            scope.launch {
+                                delay(60L)
+                                runCatching { targetFocus.requestFocus() }
+                            }
+                        }
                         true
                     }
 
@@ -821,7 +831,12 @@ fun MpvPlayerScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(onClick = onBack, modifier = Modifier.dpadIconFocusRing()) {
+                Button(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .focusRequester(firstBarFocus)
+                        .dpadIconFocusRing(),
+                ) {
                     Text(text = stringResource(R.string.player_back))
                 }
                 Text(
@@ -907,7 +922,7 @@ fun MpvPlayerScreen(
                 }
                 Button(
                     onClick = onUseExoPlayer,
-                    modifier = Modifier.focusRequester(switchFocus).dpadIconFocusRing(),
+                    modifier = Modifier.dpadIconFocusRing(),
                 ) {
                     Text(text = "ExoPlayer")
                 }

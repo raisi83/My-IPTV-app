@@ -49,7 +49,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -85,8 +84,8 @@ fun TvSearchOverlay(
 ) {
     BackHandler(onBack = onDismiss)
 
-    val focusManager = LocalFocusManager.current
     val inputFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
 
     val matching = remember(channels, initialQuery) {
@@ -129,10 +128,10 @@ fun TvSearchOverlay(
                         if (dir == FocusDirection.Down) {
                             if (matching.isNotEmpty()) {
                                 runCatching { firstResultFocus.requestFocus() }
-                                true
                             } else {
-                                false
+                                runCatching { closeFocus.requestFocus() }
                             }
+                            true
                         } else {
                             false
                         }
@@ -201,6 +200,7 @@ fun TvSearchOverlay(
                     contentDescription = stringResource(R.string.dismiss),
                     onClick = onDismiss,
                     testTag = "tv_search_close",
+                    focusRequester = closeFocus,
                 )
             }
 
@@ -372,11 +372,14 @@ private fun TvSearchIconAction(
     contentDescription: String,
     onClick: () -> Unit,
     testTag: String,
+    focusRequester: FocusRequester? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val focusMod = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
     Box(
         modifier = Modifier
             .size(48.dp)
+            .then(focusMod)
             .clip(RoundedCornerShape(6.dp))
             .background(if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent)
             .onFocusChanged { isFocused = it.isFocused }

@@ -342,7 +342,6 @@ fun TvPlayerBottomInfoBar(
                 onClick = onOpenOptions,
                 testTag = "tv_player_options_pill",
             )
-            Spacer(modifier = Modifier.weight(1f, fill = true))
         }
 
         Text(

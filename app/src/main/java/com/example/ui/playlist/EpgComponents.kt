@@ -606,10 +606,18 @@ internal fun EpgSettingsDialog(
             }
 
             if (isTvLayout) {
-                LaunchedEffect(isLoading, limitReached) {
+                LaunchedEffect(Unit) {
                     delay(50L)
                     val target = if (isLoading || limitReached) closeFocusRequester else inputFocusRequester
                     runCatching { target.requestFocus() }
+                }
+                var prevLimitReached by remember { mutableStateOf(limitReached) }
+                LaunchedEffect(limitReached) {
+                    if (limitReached && !prevLimitReached) {
+                        delay(50L)
+                        runCatching { closeFocusRequester.requestFocus() }
+                    }
+                    prevLimitReached = limitReached
                 }
             }
         }

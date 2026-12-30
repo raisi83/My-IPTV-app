@@ -276,7 +276,11 @@ fun VodPlayerScreen(
                         true
                     }
 
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (!controlsVisible || rootFocused) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (rootFocused && controlsVisible) {
+                        controller.togglePlayPause()
+                        interactionTick++
+                        true
+                    } else if (!controlsVisible || rootFocused) {
                         controlsVisible = true; interactionTick++
                         runCatching { playPauseFocusRequester.requestFocus() }
                         true
