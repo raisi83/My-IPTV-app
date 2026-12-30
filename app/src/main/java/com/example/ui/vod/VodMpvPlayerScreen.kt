@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.model.BufferMode
 import com.example.model.MediaTrackOption
+import com.example.model.VideoResizeMode
 import com.example.model.VodPlaybackRequest
 import com.example.player.MpvController
 import com.example.player.MpvStatus
@@ -73,11 +74,21 @@ fun VodMpvPlayerScreen(
     onSaveProgress: (VodPlaybackRequest, Long, Long, Boolean) -> Unit,
     onPlayNextEpisode: (() -> Unit)?,
     onBack: () -> Unit,
+    defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
+    preferredAudioLanguage: String? = null,
+    preferredSubtitleLanguage: String? = null,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val controller = remember(bufferMode) { MpvController(context.applicationContext, bufferMode) }
+
+    LaunchedEffect(controller, defaultResizeMode) {
+        controller.setResizeMode(defaultResizeMode)
+    }
+    LaunchedEffect(controller, preferredAudioLanguage, preferredSubtitleLanguage) {
+        controller.setPreferredLanguages(preferredAudioLanguage, preferredSubtitleLanguage)
+    }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }

@@ -63,6 +63,7 @@ import com.example.model.Channel
 import com.example.model.ChannelQualityVariant
 import com.example.model.EpgNowNext
 import com.example.model.EpgProgramme
+import com.example.model.VideoResizeMode
 import com.example.model.activeQualityLabel
 import com.example.model.matchesFavorite
 import com.example.parser.ChannelMerger
@@ -98,6 +99,7 @@ import com.example.ui.tv.TvPlayerBottomInfoBar
 import com.example.ui.tv.TvPlayerChannelDrawer
 import com.example.ui.tv.TvPlayerOptionsDialog
 import com.example.ui.tv.rememberBrightnessSummary
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -123,6 +125,9 @@ fun MpvPlayerScreen(
     onSelectChannel: ((Channel) -> Unit)? = null,
     onToggleFavorite: ((Channel) -> Unit)? = null,
     onOpenEpgGrid: (() -> Unit)? = null,
+    defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
+    preferredAudioLanguage: String? = null,
+    preferredSubtitleLanguage: String? = null,
     sourceStore: ChannelSourceStore? = null,
 ) {
     val context = LocalContext.current
@@ -153,6 +158,10 @@ fun MpvPlayerScreen(
     val pipState = LocalPipPlaybackState.current
     val showPipButton = remember(context) { canUsePictureInPicture(context) }
     val controller = remember(bufferMode) { MpvController(context.applicationContext, bufferMode) }
+    var resizeMode by remember(defaultResizeMode) { mutableStateOf(defaultResizeMode) }
+    var videoResolution by remember(channel.id, channel.streamUrl) { mutableStateOf<String?>(null) }
+    var isProbing by remember(channel.id, channel.streamUrl) { mutableStateOf(false) }
+    val playbackGenRef = remember { AtomicInteger(0) }
     val rootFocus = remember { FocusRequester() }
     val switchFocus = remember { FocusRequester() }
     val firstBarFocus = remember { FocusRequester() }
@@ -176,7 +185,7 @@ fun MpvPlayerScreen(
     var sleepSelectedMinutes by remember { mutableIntStateOf(0) }
     var sleepRemainingSeconds by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
-    val failed = exhaustedReason != null || (controller.status == MpvStatus.ERROR && orderedSources.size <= 1 && failoverManager.exhausted)
+    val failed = exhaustedReason != null || (!isProbing && controller.status == MpvStatus.ERROR && orderedSources.size <= 1 && failoverManager.exhausted)
     val retryFocus = remember { FocusRequester() }
     val activeSourceIndex = remember(allSources, activeSourceId) {
         allSources.indexOfFirst { it.id == activeSourceId }.coerceAtLeast(0)
@@ -216,9 +225,19 @@ fun MpvPlayerScreen(
         }
     }
 
+    LaunchedEffect(controller, resizeMode) {
+        controller.setResizeMode(resizeMode)
+    }
+
+    LaunchedEffect(controller, preferredAudioLanguage, preferredSubtitleLanguage) {
+        controller.setPreferredLanguages(preferredAudioLanguage, preferredSubtitleLanguage)
+    }
+
     val isMultiSource = orderedSources.size > 1
-    // Helper to pick the first reachable candidate using a lightweight pre-playback probe when multi-source.
+    // Helper to switch directly to a user-selected source, invalidating any in-flight probe/failover.
     suspend fun switchToSource(target: StreamSourceEntry, showBanner: Boolean) {
+        playbackGenRef.incrementAndGet()
+        isProbing = false
         exhaustedReason = null
         activeSourceId = target.id
         failoverManager.onManualSelect(target.id, SystemClock.elapsedRealtime())
@@ -227,7 +246,8 @@ fun MpvPlayerScreen(
     }
 
     // Handles a failover decision emitted by either the immediate ERROR hook or the health monitor loop.
-    suspend fun handleDecision(decision: FailoverDecision) {
+    suspend fun handleDecision(decision: FailoverDecision, gen: Int) {
+        if (gen != playbackGenRef.get()) return
         when (decision) {
             FailoverDecision.None -> Unit
             is FailoverDecision.MarkStable -> {
@@ -241,22 +261,31 @@ fun MpvPlayerScreen(
             is FailoverDecision.RetrySame -> {
                 effectiveSourceStore.recordFailure(channel, decision.source.id, StreamSourceHealth.ERROR)
                 delay(1_200L)
+                if (gen != playbackGenRef.get()) return
                 controller.play(decision.source.url)
             }
             is FailoverDecision.SwitchTo -> {
                 effectiveSourceStore.recordFailure(channel, decision.fromSource.id, StreamSourceHealth.ERROR)
                 var candidate: StreamSourceEntry? = decision.toSource
                 if (isMultiSource) {
-                    while (candidate != null) {
-                        val probeRes = healthProbe.probe(candidate)
-                        effectiveSourceStore.recordProbeResult(channel, probeRes)
-                        if (probeRes.status == StreamSourceHealth.ONLINE || probeRes.status == StreamSourceHealth.SLOW) {
-                            break
+                    isProbing = true
+                    try {
+                        while (candidate != null) {
+                            if (gen != playbackGenRef.get()) return
+                            val probeRes = healthProbe.probe(candidate)
+                            if (gen != playbackGenRef.get()) return
+                            effectiveSourceStore.recordProbeResult(channel, probeRes)
+                            if (probeRes.status == StreamSourceHealth.ONLINE || probeRes.status == StreamSourceHealth.SLOW) {
+                                break
+                            }
+                            failoverManager.markSourceUnreachable(candidate.id)
+                            candidate = failoverManager.pickNextCandidate()
                         }
-                        failoverManager.markSourceUnreachable(candidate.id)
-                        candidate = failoverManager.pickNextCandidate()
+                    } finally {
+                        if (gen == playbackGenRef.get()) isProbing = false
                     }
                 }
+                if (gen != playbackGenRef.get()) return
                 val finalTarget = candidate
                 if (finalTarget != null) {
                     activeSourceId = finalTarget.id
@@ -274,8 +303,9 @@ fun MpvPlayerScreen(
     }
 
     // Immediate reaction to hard playback errors from libmpv.
-    LaunchedEffect(controller, controller.status) {
-        if (controller.status == MpvStatus.ERROR && !controller.paused) {
+    LaunchedEffect(controller, controller.status, isProbing) {
+        if (!isProbing && controller.status == MpvStatus.ERROR && !controller.paused && exhaustedReason == null) {
+            val gen = playbackGenRef.get()
             val snap = controller.readHealthSnapshot()
             val decision = failoverManager.evaluate(
                 PlaybackHealthSample(
@@ -288,7 +318,7 @@ fun MpvPlayerScreen(
                     timestampMs = SystemClock.elapsedRealtime(),
                 )
             )
-            handleDecision(decision)
+            handleDecision(decision, gen)
         }
     }
 
@@ -296,8 +326,12 @@ fun MpvPlayerScreen(
     LaunchedEffect(controller, channel.id, channel.streamUrl, activeSourceId) {
         while (true) {
             delay(1_500L)
-            if (controller.paused || exhaustedReason != null) continue
+            if (controller.paused || exhaustedReason != null || isProbing) continue
+            val sampleGen = playbackGenRef.get()
             val snap = controller.readHealthSnapshot()
+            if (snap.videoWidth > 0 && snap.videoHeight > 0) {
+                videoResolution = "${snap.videoWidth}x${snap.videoHeight}"
+            }
             val decision = failoverManager.evaluate(
                 PlaybackHealthSample(
                     status = controller.status,
@@ -310,7 +344,7 @@ fun MpvPlayerScreen(
                 )
             )
             if (decision !is FailoverDecision.None) {
-                handleDecision(decision)
+                handleDecision(decision, sampleGen)
             }
         }
     }
@@ -389,25 +423,43 @@ fun MpvPlayerScreen(
     }
 
     LaunchedEffect(channel.id, channel.streamUrl) {
+        val gen = playbackGenRef.incrementAndGet()
         showControls()
+        switchingBannerText = null
+        testingSourceIds = emptySet()
+        showQualityDialog = false
+        showServersDialog = false
+        showManageSourcesDialog = false
         exhaustedReason = null
+        videoResolution = null
+        if (controller.currentUrl != null) {
+            controller.stopForSwitch()
+        }
         val candidates = effectiveSourceStore.getPlaybackOrder(channel)
         failoverManager.updateSources(candidates)
         val chosen = if (candidates.size > 1) {
-            var healthy: StreamSourceEntry? = null
-            for (candidate in candidates) {
-                val res = healthProbe.probe(candidate)
-                effectiveSourceStore.recordProbeResult(channel, res)
-                if (res.status == StreamSourceHealth.ONLINE || res.status == StreamSourceHealth.SLOW) {
-                    healthy = candidate
-                    break
+            isProbing = true
+            try {
+                var healthy: StreamSourceEntry? = null
+                for (candidate in candidates) {
+                    if (gen != playbackGenRef.get()) return@LaunchedEffect
+                    val res = healthProbe.probe(candidate)
+                    if (gen != playbackGenRef.get()) return@LaunchedEffect
+                    effectiveSourceStore.recordProbeResult(channel, res)
+                    if (res.status == StreamSourceHealth.ONLINE || res.status == StreamSourceHealth.SLOW) {
+                        healthy = candidate
+                        break
+                    }
                 }
+                // Fall back to the first priority entry if every probe failed so servers that block GET probes still play.
+                healthy ?: candidates.first()
+            } finally {
+                if (gen == playbackGenRef.get()) isProbing = false
             }
-            // Fall back to the first priority entry if every probe failed so servers that block GET probes still play.
-            healthy ?: candidates.first()
         } else {
             candidates.firstOrNull()
         }
+        if (gen != playbackGenRef.get()) return@LaunchedEffect
         val targetUrl = chosen?.url ?: channel.streamUrl
         if (chosen != null) {
             activeSourceId = chosen.id
@@ -729,8 +781,8 @@ fun MpvPlayerScreen(
                     channelNumber = channelNumber,
                     epgNowNext = epgNowNext,
                     isPlaying = !controller.paused && controller.status != MpvStatus.ERROR,
-                    isMuted = null,
-                    videoResolution = null,
+                    isMuted = controller.isMuted,
+                    videoResolution = videoResolution,
                     activeQualityLabel = if (channel.qualityVariants.size >= 2) channel.activeQualityLabel() else null,
                     bufferMode = bufferMode,
                     sleepRemainingSeconds = sleepRemainingSeconds,
@@ -755,7 +807,10 @@ fun MpvPlayerScreen(
                         controller.pause(!controller.paused)
                         showControls()
                     },
-                    onToggleMute = null,
+                    onToggleMute = {
+                        controller.mute(!controller.isMuted)
+                        showControls()
+                    },
                     activeServerLabel = activeServerSummary,
                     onOpenServers = {
                         showServersDialog = true
@@ -802,10 +857,16 @@ fun MpvPlayerScreen(
                     onOpenSleep = { showSleepDialog = true; showControls() },
                     brightnessValueLabel = brightnessSummary,
                     onOpenBrightness = { showBrightnessDialog = true; showControls() },
-                    resizeMode = null,
-                    onCycleResizeMode = null,
-                    isMuted = null,
-                    onToggleMute = null,
+                    resizeMode = resizeMode,
+                    onCycleResizeMode = {
+                        resizeMode = resizeMode.next()
+                        showControls()
+                    },
+                    isMuted = controller.isMuted,
+                    onToggleMute = {
+                        controller.mute(!controller.isMuted)
+                        showControls()
+                    },
                     switchEngineLabel = stringResource(R.string.player_use_exoplayer),
                     onSwitchEngine = onUseExoPlayer,
                     showPipButton = showPipButton,

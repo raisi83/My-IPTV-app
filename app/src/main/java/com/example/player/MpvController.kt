@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +14,7 @@ import com.example.R
 import com.example.model.BufferMode
 import com.example.model.MediaTrackKind
 import com.example.model.MediaTrackOption
+import com.example.model.VideoResizeMode
 import com.example.network.HttpClientProvider
 import com.example.storage.LocaleHelper
 import com.example.storage.PlaybackPreferences
@@ -68,16 +71,21 @@ class MpvController internal constructor(
     private var mpv: MpvEngine?,
     private val requestAudioFocus: () -> Unit,
     private val abandonAudioFocus: () -> Unit,
+    private val runOnMain: (Runnable) -> Unit = { it.run() },
 ) : MPVLib.EventObserver {
     var status by mutableStateOf(if (mpv == null) MpvStatus.ERROR else MpvStatus.LOADING)
         private set
     var paused by mutableStateOf(false)
+        private set
+    var isMuted by mutableStateOf(false)
         private set
 
     /** True while a VOD resume seek has not yet been applied and settled by mpv. */
     val isResumeSeekPending: Boolean
         get() = isVod && (pendingSeekMs > 0L || resumeSeekAwaitingTarget)
 
+    @Volatile
+    private var released = false
     private var surfaceAttached = false
     private var url: String? = null
     private var isVod = false
@@ -85,6 +93,9 @@ class MpvController internal constructor(
     private var resumeSeekAwaitingTarget = false
     private var lastPositionMs: Long = 0L
     private var lastDurationMs: Long = 0L
+    private var currentResizeMode: VideoResizeMode = VideoResizeMode.FIT
+    private var preferredAudioLang: String? = null
+    private var preferredSubtitleLang: String? = null
 
     private var resumeOnFocusGain = false
     private var trackLabel: (Int) -> String = { "Track $it" }
@@ -99,6 +110,7 @@ class MpvController internal constructor(
         mpv = null,
         requestAudioFocus = {},
         abandonAudioFocus = {},
+        runOnMain = mainThreadDispatcher(),
     ) {
         val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -225,7 +237,60 @@ class MpvController internal constructor(
         val player = mpv ?: return
         resumeOnFocusGain = false
         paused = value
-        player.setPropertyBoolean("pause", value)
+        runCatching { player.setPropertyBoolean("pause", value) }
+    }
+
+    fun mute(value: Boolean) {
+        isMuted = value
+        val player = mpv ?: return
+        runCatching { player.setPropertyBoolean("mute", value) }
+    }
+
+    fun setResizeMode(mode: VideoResizeMode) {
+        currentResizeMode = mode
+        applyResizeMode(mpv ?: return, mode)
+    }
+
+    fun setPreferredLanguages(audioIso: String?, subtitleIso: String?) {
+        preferredAudioLang = audioIso
+        preferredSubtitleLang = subtitleIso
+        applyPreferredLanguages(mpv ?: return, audioIso, subtitleIso)
+    }
+
+    /** Stops the active stream cleanly before probing/switching to a new channel on a reused engine. */
+    fun stopForSwitch() {
+        val player = mpv ?: return
+        isVod = false
+        pendingSeekMs = 0L
+        resumeSeekAwaitingTarget = false
+        lastPositionMs = 0L
+        lastDurationMs = 0L
+        paused = false
+        resumeOnFocusGain = false
+        url = null
+        status = MpvStatus.LOADING
+        runCatching { player.command(arrayOf("stop")) }
+    }
+
+    private fun applyResizeMode(player: MpvEngine, mode: VideoResizeMode) {
+        val (keepAspect, panscan, aspectOverride) = when (mode) {
+            VideoResizeMode.FIT -> Triple("yes", "0.0", "-1")
+            VideoResizeMode.ZOOM -> Triple("yes", "1.0", "-1")
+            VideoResizeMode.FILL -> Triple("no", "0.0", "-1")
+            VideoResizeMode.RATIO_16_9 -> Triple("yes", "0.0", "16:9")
+        }
+        runCatching {
+            player.setPropertyString("keepaspect", keepAspect)
+            player.setPropertyString("panscan", panscan)
+            player.setPropertyString("video-aspect-override", aspectOverride)
+        }
+    }
+
+    private fun applyPreferredLanguages(player: MpvEngine, audioIso: String?, subtitleIso: String?) {
+        runCatching {
+            player.setPropertyString("alang", mpvLanguagePreference(audioIso))
+            player.setPropertyString("slang", mpvLanguagePreference(subtitleIso))
+        }
     }
 
     fun getPositionMs(): Long {
@@ -396,11 +461,12 @@ class MpvController internal constructor(
     }
 
     fun release() {
+        released = true
         detach()
         val player = mpv ?: return
         mpv = null
-        player.removeObserver(this)
-        player.destroy()
+        runCatching { player.removeObserver(this) }
+        runCatching { player.destroy() }
         releaseAudioFocus()
     }
 
@@ -410,37 +476,46 @@ class MpvController internal constructor(
         status = MpvStatus.LOADING
         val shouldPause = preservePause && paused
         paused = shouldPause
-        player.setPropertyBoolean("pause", shouldPause)
-        player.command(arrayOf("loadfile", target, "replace"))
+        runCatching {
+            player.setPropertyBoolean("mute", isMuted)
+            applyResizeMode(player, currentResizeMode)
+            applyPreferredLanguages(player, preferredAudioLang, preferredSubtitleLang)
+            player.setPropertyBoolean("pause", shouldPause)
+            player.command(arrayOf("loadfile", target, "replace"))
+        }
     }
 
     override fun event(eventId: Int) {
-        when (eventId) {
-            MPVLib.MpvEvent.MPV_EVENT_START_FILE -> {
-                if (!(isVod && status == MpvStatus.ENDED)) {
-                    status = MpvStatus.LOADING
+        if (released) return
+        runOnMain {
+            if (released || mpv == null) return@runOnMain
+            when (eventId) {
+                MPVLib.MpvEvent.MPV_EVENT_START_FILE -> {
+                    if (!(isVod && status == MpvStatus.ENDED)) {
+                        status = MpvStatus.LOADING
+                    }
                 }
-            }
 
-            MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                status = MpvStatus.PLAYING
-                if (isVod && pendingSeekMs > 0L) {
-                    val seekTarget = pendingSeekMs
-                    pendingSeekMs = 0L
-                    lastPositionMs = seekTarget
-                    resumeSeekAwaitingTarget = true
-                    performSeekTo(seekTarget)
+                MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                    status = MpvStatus.PLAYING
+                    if (isVod && pendingSeekMs > 0L) {
+                        val seekTarget = pendingSeekMs
+                        pendingSeekMs = 0L
+                        lastPositionMs = seekTarget
+                        resumeSeekAwaitingTarget = true
+                        performSeekTo(seekTarget)
+                    }
                 }
-            }
 
-            MPVLib.MpvEvent.MPV_EVENT_END_FILE -> if (surfaceAttached) {
-                if (isVod) {
-                    if (status == MpvStatus.ENDED) return
-                    val eof = runCatching { mpv?.getPropertyString("eof-reached") }.getOrNull() == "yes"
-                    val nearEnd = lastDurationMs > 0L && lastPositionMs >= (lastDurationMs - 5_000L)
-                    status = if (eof || nearEnd) MpvStatus.ENDED else MpvStatus.ERROR
-                } else {
-                    status = MpvStatus.ERROR
+                MPVLib.MpvEvent.MPV_EVENT_END_FILE -> if (surfaceAttached && !released) {
+                    if (isVod) {
+                        if (status == MpvStatus.ENDED) return@runOnMain
+                        val eof = runCatching { mpv?.getPropertyString("eof-reached") }.getOrNull() == "yes"
+                        val nearEnd = lastDurationMs > 0L && lastPositionMs >= (lastDurationMs - 5_000L)
+                        status = if (eof || nearEnd) MpvStatus.ENDED else MpvStatus.ERROR
+                    } else {
+                        status = MpvStatus.ERROR
+                    }
                 }
             }
         }
@@ -454,5 +529,25 @@ class MpvController internal constructor(
 
     companion object {
         private const val RESUME_SETTLE_TOLERANCE_MS = 3_000L
+
+        private fun mainThreadDispatcher(): (Runnable) -> Unit {
+            val handler = Handler(Looper.getMainLooper())
+            return { runnable ->
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    runnable.run()
+                } else {
+                    handler.post(runnable)
+                }
+            }
+        }
+
+        private fun mpvLanguagePreference(iso: String?): String = when (iso?.lowercase()) {
+            "fa" -> "fa,fas,per"
+            "en" -> "en,eng"
+            "ar" -> "ar,ara"
+            "tr" -> "tr,tur"
+            null, "" -> ""
+            else -> iso.lowercase()
+        }
     }
 }

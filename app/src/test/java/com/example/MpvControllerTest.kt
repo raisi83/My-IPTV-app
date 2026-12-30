@@ -209,6 +209,58 @@ class MpvControllerTest {
         assertTrue("Live TV must not issue resume seek", fakeEngine.commands.none { it[0] == "seek" })
     }
 
+    @Test
+    fun eventsDispatchThroughMainRunnerAndIgnoreAfterRelease() {
+        val queued = mutableListOf<Runnable>()
+        val deferredEngine = FakeMpvEngine()
+        val deferredController = MpvController(
+            mpv = deferredEngine,
+            requestAudioFocus = {},
+            abandonAudioFocus = {},
+            runOnMain = { queued.add(it) },
+        )
+        deferredController.play("https://example.test/live.ts")
+        deferredController.attach(surface)
+
+        deferredController.event(MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART)
+        assertEquals(MpvStatus.LOADING, deferredController.status)
+        assertEquals(1, queued.size)
+
+        queued.removeAt(0).run()
+        assertEquals(MpvStatus.PLAYING, deferredController.status)
+
+        deferredController.event(MPVLib.MpvEvent.MPV_EVENT_END_FILE)
+        deferredController.release()
+        queued.removeAt(0).run()
+        assertEquals(MpvStatus.PLAYING, deferredController.status)
+    }
+
+    @Test
+    fun muteResizeLanguagesAndStopForSwitchApplyToEngine() {
+        controller.mute(true)
+        assertTrue(controller.isMuted)
+        assertEquals(true, fakeEngine.boolProps["mute"])
+
+        controller.setResizeMode(com.example.model.VideoResizeMode.RATIO_16_9)
+        assertEquals("yes", fakeEngine.stringProps["keepaspect"])
+        assertEquals("0.0", fakeEngine.stringProps["panscan"])
+        assertEquals("16:9", fakeEngine.stringProps["video-aspect-override"])
+
+        controller.setPreferredLanguages("fa", "en")
+        assertEquals("fa,fas,per", fakeEngine.stringProps["alang"])
+        assertEquals("en,eng", fakeEngine.stringProps["slang"])
+
+        controller.play("https://example.test/ch1.ts")
+        controller.attach(surface)
+        controller.event(MPVLib.MpvEvent.MPV_EVENT_END_FILE)
+        assertEquals(MpvStatus.ERROR, controller.status)
+
+        controller.stopForSwitch()
+        assertEquals(MpvStatus.LOADING, controller.status)
+        assertEquals(null, controller.currentUrl)
+        assertEquals("stop", fakeEngine.commands.last().first())
+    }
+
     private class FakeMpvEngine : MpvEngine {
         var timePosSec: Double? = 0.0
         var durationSec: Double? = 0.0

@@ -248,6 +248,9 @@ fun MyIptvApp(
                     onSaveProgress = { _, _, _, _ -> },
                     onPlayNextEpisode = null,
                     onBack = { activeCatchupPlayback = null },
+                    defaultResizeMode = playbackSettings.defaultResizeMode,
+                    preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
+                    preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                 )
             } else {
                 VodPlayerScreen(
@@ -294,6 +297,9 @@ fun MyIptvApp(
                     onSaveProgress = vodViewModel::savePlaybackProgress,
                     onPlayNextEpisode = activeVodPlayback.nextEpisode?.let { { vodViewModel.playNextEpisode() } },
                     onBack = vodViewModel::closePlayback,
+                    defaultResizeMode = playbackSettings.defaultResizeMode,
+                    preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
+                    preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                 )
             } else {
                 VodPlayerScreen(
@@ -361,7 +367,7 @@ fun MyIptvApp(
             channelId = activeChannel.id,
             suggestedTitle = activeEpg?.current?.title.orEmpty(),
         ) {
-            key(bufferMode, activeChannel.id, useMpvNow) {
+            key(bufferMode, useMpvNow) {
                 if (useMpvNow) {
                     MpvPlayerScreen(
                         channel = activeChannel,
@@ -387,37 +393,42 @@ fun MyIptvApp(
                         onSelectChannel = viewModel::openChannel,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onOpenEpgGrid = epgGridOpener,
+                        defaultResizeMode = playbackSettings.defaultResizeMode,
+                        preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
+                        preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                         sourceStore = channelSourceStore,
                     )
-                } else PlayerScreen(
-                    channel = activeChannel,
-                    onAutoFallback = { if (!engineChosenForChannel) fallbackToMpv = true },
-                    onUseMpv = {
-                        // Remember the choice for this channel only; the global default stays in Settings.
-                        viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.MPV)
-                    },
-                    canZapChannels = canZap,
-                    onPreviousChannel = viewModel::playPreviousChannel,
-                    onNextChannel = viewModel::playNextChannel,
-                    onBack = viewModel::closePlayer,
-                    bufferMode = bufferMode,
-                    onSelectBufferMode = ::selectBufferMode,
-                    epgNowNext = activeEpg,
-                    onOpenMultiView = multiViewOpener,
-                    onOpenCatchup = catchupOpener,
-                    onSelectQualityVariant = viewModel::switchActiveChannelQuality,
-                    channels = loadedChannels,
-                    epgByChannelId = epgState.epgByChannelId,
-                    nowEpochMs = nowEpochMs,
-                    favoriteStreamUrls = state.favoriteStreamUrls,
-                    onSelectChannel = viewModel::openChannel,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onOpenEpgGrid = epgGridOpener,
-                    defaultResizeMode = playbackSettings.defaultResizeMode,
-                    preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
-                    preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
-                    sourceStore = channelSourceStore,
-                )
+                } else key(activeChannel.id) {
+                    PlayerScreen(
+                        channel = activeChannel,
+                        onAutoFallback = { if (!engineChosenForChannel) fallbackToMpv = true },
+                        onUseMpv = {
+                            // Remember the choice for this channel only; the global default stays in Settings.
+                            viewModel.applyEngineToChannel(activeChannel, ChannelPlayerEngine.MPV)
+                        },
+                        canZapChannels = canZap,
+                        onPreviousChannel = viewModel::playPreviousChannel,
+                        onNextChannel = viewModel::playNextChannel,
+                        onBack = viewModel::closePlayer,
+                        bufferMode = bufferMode,
+                        onSelectBufferMode = ::selectBufferMode,
+                        epgNowNext = activeEpg,
+                        onOpenMultiView = multiViewOpener,
+                        onOpenCatchup = catchupOpener,
+                        onSelectQualityVariant = viewModel::switchActiveChannelQuality,
+                        channels = loadedChannels,
+                        epgByChannelId = epgState.epgByChannelId,
+                        nowEpochMs = nowEpochMs,
+                        favoriteStreamUrls = state.favoriteStreamUrls,
+                        onSelectChannel = viewModel::openChannel,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onOpenEpgGrid = epgGridOpener,
+                        defaultResizeMode = playbackSettings.defaultResizeMode,
+                        preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
+                        preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
+                        sourceStore = channelSourceStore,
+                    )
+                }
             }
         }
         val dialogCh = catchupDialogChannel
