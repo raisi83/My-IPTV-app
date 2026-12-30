@@ -377,6 +377,14 @@ fun PlayerScreen(
             playbackStatus is PlaybackStatus.Ended
         )
 
+    LaunchedEffect(showOptionsDialog) {
+        if (!showOptionsDialog) {
+            okLongPressJob?.cancel()
+            okLongPressJob = null
+            okLongPressFired = false
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -402,11 +410,13 @@ fun PlayerScreen(
                             okLongPressJob = scope.launch {
                                 delay(550L)
                                 okLongPressFired = true
+                                okLongPressJob = null
                                 showOptionsDialog = true
                                 interactionTick++
                             }
                         } else if (!okLongPressFired) {
                             okLongPressJob?.cancel()
+                            okLongPressJob = null
                             okLongPressFired = true
                             showOptionsDialog = true
                             interactionTick++
@@ -431,12 +441,32 @@ fun PlayerScreen(
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 
                 when (keyEvent.key) {
-                    Key.ChannelUp -> if (canZapChannels && !showChannelDrawer) {
+                    Key.MediaPlayPause -> if (errorState == null) {
+                        controller.togglePlayPause(); controlsVisible = true; interactionTick++; true
+                    } else false
+
+                    Key.MediaPlay -> if (errorState == null) {
+                        controller.setPaused(false); controlsVisible = true; interactionTick++; true
+                    } else false
+
+                    Key.MediaPause -> if (errorState == null) {
+                        controller.setPaused(true); controlsVisible = true; interactionTick++; true
+                    } else false
+
+                    Key.MediaNext, Key.ChannelUp -> if (canZapChannels && !showChannelDrawer) {
                         controlsVisible = true; interactionTick++; onNextChannel(); true
                     } else false
 
-                    Key.ChannelDown -> if (canZapChannels && !showChannelDrawer) {
+                    Key.MediaPrevious, Key.ChannelDown -> if (canZapChannels && !showChannelDrawer) {
                         controlsVisible = true; interactionTick++; onPreviousChannel(); true
+                    } else false
+
+                    Key.Menu -> if (isTvDevice && !showChannelDrawer && !showOptionsDialog && errorState == null) {
+                        showOptionsDialog = true; interactionTick++; true
+                    } else false
+
+                    Key.Info -> if (errorState == null) {
+                        controlsVisible = true; interactionTick++; true
                     } else false
 
                     Key.DirectionUp -> if (canZapChannels && !showChannelDrawer && errorState == null && (!controlsVisible || rootIsDirectlyFocused)) {

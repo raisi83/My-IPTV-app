@@ -1,6 +1,9 @@
 package com.example.ui.tv
 
+import android.os.SystemClock
 import com.example.subtitles.LocalOnlineSubtitles
+import com.example.ui.playlist.CarryoverConfirmKeyGate
+import com.example.ui.playlist.swallowCarryoverConfirmKeys
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -97,6 +100,7 @@ fun TvPlayerOptionsDialog(
     onDismiss: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
+    val keyGate = remember { CarryoverConfirmKeyGate(SystemClock.uptimeMillis()) }
     // Read outside the Dialog, where the player's locals are in scope.
     val openOnlineSubtitles = LocalOnlineSubtitles.current
     LaunchedEffect(Unit) {
@@ -112,6 +116,7 @@ fun TvPlayerOptionsDialog(
             modifier = Modifier
                 .fillMaxWidth(0.82f)
                 .widthIn(max = 420.dp)
+                .swallowCarryoverConfirmKeys(keyGate)
                 .testTag("tv_player_options_dialog"),
             shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,

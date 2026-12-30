@@ -112,3 +112,39 @@ fun Modifier.dpadTextFieldExit(isEmpty: Boolean): Modifier = composed {
         direction != null && focusManager.moveFocus(direction)
     }
 }
+
+class CarryoverConfirmKeyGate(
+    val openedAtUptimeMs: Long,
+    var armed: Boolean = false,
+)
+
+/**
+ * Swallows OK/Enter KeyDown repeats and KeyUp events carried over from the long-press
+ * that opened a dialog so the focused first option is never activated automatically.
+ */
+fun Modifier.swallowCarryoverConfirmKeys(
+    gate: CarryoverConfirmKeyGate,
+): Modifier = onPreviewKeyEvent { keyEvent ->
+    when (keyEvent.key) {
+        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+            val native = keyEvent.nativeKeyEvent
+            val fromBeforeOpen = native.downTime in 1L..gate.openedAtUptimeMs
+            when (keyEvent.type) {
+                KeyEventType.KeyDown -> {
+                    if (fromBeforeOpen || (!gate.armed && native.repeatCount > 0)) {
+                        true
+                    } else if (native.repeatCount == 0) {
+                        gate.armed = true
+                        false
+                    } else {
+                        !gate.armed
+                    }
+                }
+                KeyEventType.KeyUp -> fromBeforeOpen || !gate.armed
+                else -> !gate.armed
+            }
+        }
+        else -> false
+    }
+}
+

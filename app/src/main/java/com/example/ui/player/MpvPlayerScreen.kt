@@ -451,6 +451,11 @@ fun MpvPlayerScreen(
     val showBar = !isInPipMode && (controlsVisible || failed || controller.paused)
 
     LaunchedEffect(showBar, showChannelDrawer, showOptionsDialog, showServersDialog, showManageSourcesDialog, failed) {
+        if (!showOptionsDialog) {
+            okLongPressJob?.cancel()
+            okLongPressJob = null
+            okLongPressFired = false
+        }
         delay(80L)
         runCatching {
             when {
@@ -487,11 +492,13 @@ fun MpvPlayerScreen(
                             okLongPressJob = scope.launch {
                                 delay(550L)
                                 okLongPressFired = true
+                                okLongPressJob = null
                                 showOptionsDialog = true
                                 showControls()
                             }
                         } else if (!okLongPressFired) {
                             okLongPressJob?.cancel()
+                            okLongPressJob = null
                             okLongPressFired = true
                             showOptionsDialog = true
                             showControls()
@@ -516,6 +523,48 @@ fun MpvPlayerScreen(
                 val zapKey = event.key == Key.ChannelUp || event.key == Key.ChannelDown ||
                     (rootFocused && !showChannelDrawer && (event.key == Key.DirectionUp || event.key == Key.DirectionDown))
                 when {
+                    event.key == Key.MediaPlayPause && !failed -> {
+                        controller.pause(!controller.paused)
+                        showControls()
+                        true
+                    }
+
+                    event.key == Key.MediaPlay && !failed -> {
+                        controller.pause(false)
+                        showControls()
+                        true
+                    }
+
+                    event.key == Key.MediaPause && !failed -> {
+                        controller.pause(true)
+                        showControls()
+                        true
+                    }
+
+                    event.key == Key.MediaNext && canZapChannels && !showChannelDrawer -> {
+                        onNextChannel()
+                        showControls()
+                        true
+                    }
+
+                    event.key == Key.MediaPrevious && canZapChannels && !showChannelDrawer -> {
+                        onPreviousChannel()
+                        showControls()
+                        true
+                    }
+
+                    event.key == Key.Menu && isTvDevice && !showChannelDrawer && !showOptionsDialog &&
+                        !showServersDialog && !showManageSourcesDialog && !failed -> {
+                        showOptionsDialog = true
+                        showControls()
+                        true
+                    }
+
+                    event.key == Key.Info && !failed -> {
+                        showControls()
+                        true
+                    }
+
                     zapKey && canZapChannels && !showChannelDrawer -> {
                         if (event.key == Key.ChannelUp || event.key == Key.DirectionDown) {
                             onNextChannel()
@@ -535,7 +584,7 @@ fun MpvPlayerScreen(
                         true
                     }
 
-                    rootFocused && (event.key == Key.DirectionCenter || event.key == Key.Enter) -> {
+                    rootFocused && isOkKey -> {
                         controller.pause(!controller.paused)
                         showControls()
                         true

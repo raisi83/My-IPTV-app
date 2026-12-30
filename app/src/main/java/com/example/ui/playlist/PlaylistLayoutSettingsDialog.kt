@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
@@ -226,7 +227,7 @@ fun PlaylistLayoutSettingsDialog(
                                     .heightIn(min = 52.dp)
                                     .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.01f)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onToggleRemoveNamePrefixes(!removeNamePrefixes) }
+                                    .clickable(role = Role.Switch) { onToggleRemoveNamePrefixes(!removeNamePrefixes) }
                                     .testTag("toggle_remove_prefixes"),
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -253,7 +254,7 @@ fun PlaylistLayoutSettingsDialog(
                                     }
                                     Switch(
                                         checked = removeNamePrefixes,
-                                        onCheckedChange = onToggleRemoveNamePrefixes,
+                                        onCheckedChange = null,
                                     )
                                 }
                             }
@@ -526,7 +527,7 @@ private fun ChannelMergeOptionRow(
             .heightIn(min = 52.dp)
             .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.015f)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(12.dp),
         color = if (selected) {
@@ -552,7 +553,7 @@ private fun ChannelMergeOptionRow(
         ) {
             RadioButton(
                 selected = selected,
-                onClick = onClick,
+                onClick = null,
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(

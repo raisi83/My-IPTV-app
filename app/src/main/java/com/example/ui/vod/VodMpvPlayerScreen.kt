@@ -201,6 +201,43 @@ fun VodMpvPlayerScreen(
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type != KeyEventType.KeyDown || isEnded || isError) return@onPreviewKeyEvent false
                 when (keyEvent.key) {
+                    Key.MediaPlayPause -> {
+                        controller.pause(!controller.paused)
+                        controlsVisible = true; interactionTick++
+                        true
+                    }
+
+                    Key.MediaPlay -> {
+                        controller.pause(false)
+                        controlsVisible = true; interactionTick++
+                        true
+                    }
+
+                    Key.MediaPause -> {
+                        controller.pause(true)
+                        controlsVisible = true; interactionTick++
+                        true
+                    }
+
+                    Key.MediaRewind -> {
+                        controller.seekBy(-10_000L)
+                        positionMs = controller.getPositionMs()
+                        controlsVisible = true; interactionTick++
+                        true
+                    }
+
+                    Key.MediaFastForward -> {
+                        controller.seekBy(10_000L)
+                        positionMs = controller.getPositionMs()
+                        controlsVisible = true; interactionTick++
+                        true
+                    }
+
+                    Key.Info -> {
+                        controlsVisible = true; interactionTick++
+                        true
+                    }
+
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (!controlsVisible || rootFocused) {
                         controlsVisible = true; interactionTick++
                         runCatching { playPauseFocusRequester.requestFocus() }

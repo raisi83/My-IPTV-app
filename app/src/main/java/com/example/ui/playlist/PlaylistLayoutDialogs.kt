@@ -362,41 +362,6 @@ fun CategoryActionsDialog(
     }
 }
 
-private class CarryoverConfirmKeyGate(
-    val openedAtUptimeMs: Long,
-    var armed: Boolean = false,
-)
-
-/**
- * Swallows OK/Enter KeyDown repeats and KeyUp events carried over from the long-press
- * that opened the dialog so the focused first option is never activated automatically.
- */
-private fun Modifier.swallowCarryoverConfirmKeys(
-    gate: CarryoverConfirmKeyGate,
-): Modifier = onPreviewKeyEvent { keyEvent ->
-    when (keyEvent.key) {
-        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-            val native = keyEvent.nativeKeyEvent
-            val fromBeforeOpen = native.downTime in 1L..gate.openedAtUptimeMs
-            when (keyEvent.type) {
-                KeyEventType.KeyDown -> {
-                    if (fromBeforeOpen || (!gate.armed && native.repeatCount > 0)) {
-                        true
-                    } else if (native.repeatCount == 0) {
-                        gate.armed = true
-                        false
-                    } else {
-                        !gate.armed
-                    }
-                }
-                KeyEventType.KeyUp -> fromBeforeOpen || !gate.armed
-                else -> !gate.armed
-            }
-        }
-        else -> false
-    }
-}
-
 @Composable
 internal fun ActionMenuRow(
     icon: ImageVector,

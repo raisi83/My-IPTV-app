@@ -297,6 +297,20 @@ class PlayerController(
         updatePlaybackStatus()
     }
 
+    fun setPaused(paused: Boolean) {
+        val player = _exoPlayer ?: return
+        if (paused) {
+            player.pause()
+        } else {
+            if (player.playbackState == Player.STATE_ENDED) {
+                retry()
+                return
+            }
+            player.play()
+        }
+        updatePlaybackStatus()
+    }
+
     fun toggleMute() {
         setMuted(!_isMuted.value)
     }

@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
@@ -165,7 +166,7 @@ fun PlaybackEnginePickerDialog(
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp, scaleOnFocus = 1.01f)
-                            .clickable { overrideChannels = !overrideChannels }
+                            .clickable(role = Role.Checkbox) { overrideChannels = !overrideChannels }
                             .padding(horizontal = 4.dp)
                             .testTag("engine_override_channels_row"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -173,7 +174,7 @@ fun PlaybackEnginePickerDialog(
                     ) {
                         Checkbox(
                             checked = overrideChannels,
-                            onCheckedChange = { overrideChannels = it },
+                            onCheckedChange = null,
                             modifier = Modifier.testTag("engine_override_channels_checkbox"),
                         )
                         Text(
@@ -226,7 +227,7 @@ private fun EngineOptionRow(
             .heightIn(min = 52.dp)
             .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.015f)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(12.dp),
         color = if (selected) {
@@ -250,7 +251,7 @@ private fun EngineOptionRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            RadioButton(selected = selected, onClick = onClick)
+            RadioButton(selected = selected, onClick = null)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
