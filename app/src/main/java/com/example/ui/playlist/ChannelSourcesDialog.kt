@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -94,12 +95,12 @@ fun ChannelSourcesDialog(
     var testingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val scope = rememberCoroutineScope()
-    val closeFocus = remember { FocusRequester() }
+    val testAllFocus = remember { FocusRequester() }
     val defaultLabel = stringResource(R.string.sources_default_label)
 
     LaunchedEffect(Unit) {
         delay(60L)
-        runCatching { closeFocus.requestFocus() }
+        runCatching { testAllFocus.requestFocus() }
     }
 
     fun nextPriority(current: StreamSourcePriority): StreamSourcePriority = when (current) {
@@ -155,7 +156,6 @@ fun ChannelSourcesDialog(
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
-                            .focusRequester(closeFocus)
                             .dpadIconFocusRing()
                             .testTag("channel_sources_close_button"),
                     ) {
@@ -308,6 +308,7 @@ fun ChannelSourcesDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
+                        .focusRequester(testAllFocus)
                         .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp, scaleOnFocus = 1.01f)
                         .testTag("channel_sources_test_all_button"),
                 ) {
@@ -457,19 +458,25 @@ private fun PriorityCycleChip(
     val fg = if (focused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
     Surface(
         modifier = modifier
-            .heightIn(min = 36.dp)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(6.dp))
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick),
         color = bg,
         shape = RoundedCornerShape(6.dp),
     ) {
-        Text(
-            text = stringResource(sourcePriorityLabelRes(priority)),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = fg,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = stringResource(sourcePriorityLabelRes(priority)),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = fg,
+            )
+        }
     }
 }
 

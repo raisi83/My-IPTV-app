@@ -37,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
@@ -60,6 +63,7 @@ import com.example.model.GroupSortMode
 import com.example.model.HiddenCategoryItem
 import com.example.model.HiddenChannelItem
 import com.example.model.resolveGroupDisplayName
+import kotlinx.coroutines.delay
 
 @Composable
 fun PlaylistLayoutSettingsDialog(
@@ -82,6 +86,11 @@ fun PlaylistLayoutSettingsDialog(
     onDismiss: () -> Unit,
 ) {
     var confirmReset by remember { mutableStateOf(false) }
+    val initialFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { initialFocus.requestFocus() }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -149,7 +158,9 @@ fun PlaylistLayoutSettingsDialog(
                                     onDismiss()
                                     onOpenCreateCategory()
                                 },
-                                modifier = Modifier.testTag("layout_create_category_button"),
+                                modifier = Modifier
+                                    .focusRequester(initialFocus)
+                                    .testTag("layout_create_category_button"),
                             )
                         }
                     }
@@ -179,7 +190,7 @@ fun PlaylistLayoutSettingsDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                GroupSortMode.entries.forEach { mode ->
+                                GroupSortMode.entries.forEachIndexed { idx, mode ->
                                     SortChipButton(
                                         label = stringResource(
                                             when (mode) {
@@ -190,7 +201,9 @@ fun PlaylistLayoutSettingsDialog(
                                         ),
                                         selected = groupSortMode == mode,
                                         onClick = { onSelectGroupSortMode(mode) },
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(if (onOpenCreateCategory == null && idx == 0) Modifier.focusRequester(initialFocus) else Modifier),
                                         testTag = "sort_group_${mode.storageValue}",
                                     )
                                 }

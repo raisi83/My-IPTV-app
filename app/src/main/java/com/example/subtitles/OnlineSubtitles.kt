@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -43,6 +48,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import com.example.ui.playlist.dpadFocusRing
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.ui.common.OkToTypeContainer
 import com.example.ui.playlist.dpadIconFocusRing
@@ -117,6 +124,7 @@ fun OnlineSubtitleHost(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SubtitlePanel(
     suggestedTitle: String,
@@ -130,6 +138,7 @@ private fun SubtitlePanel(
     val account = remember { SubtitleAccount(context) }
     val client = remember { OpenSubtitlesClient(account) }
     val scope = rememberCoroutineScope()
+    val initialFocus = remember { FocusRequester() }
     var editAccount by remember { mutableStateOf(account.apiKey.isBlank()) }
     var key by remember { mutableStateOf(account.apiKey) }
     var user by remember { mutableStateOf(account.username) }
@@ -139,6 +148,11 @@ private fun SubtitlePanel(
     var results by remember { mutableStateOf<List<SubtitleResult>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(editAccount, cues.isNotEmpty(), sync != null) {
+        delay(60L)
+        runCatching { initialFocus.requestFocus() }
+    }
 
     fun <T> run(block: () -> T, done: (T) -> Unit) {
         busy = true
@@ -160,7 +174,7 @@ private fun SubtitlePanel(
                 error?.let { Text(stringResource(R.string.online_sub_error, it)) }
                 when {
                     editAccount -> {
-                        Field(key, { key = it }, R.string.online_sub_api_key)
+                        Field(key, { key = it }, R.string.online_sub_api_key, Modifier.focusRequester(initialFocus))
                         Field(user, { user = it }, R.string.online_sub_username)
                         Field(password, { password = it }, R.string.online_sub_password)
                         Action(R.string.online_sub_save, enabled = key.isNotBlank()) {
@@ -171,20 +185,28 @@ private fun SubtitlePanel(
                         }
                     }
 
-                    cues.isNotEmpty() && sync == null -> SyncList(cues, onSync)
+                    cues.isNotEmpty() && sync == null -> SyncList(cues, initialFocus, onSync)
 
                     cues.isNotEmpty() && sync != null -> {
                         Text(stringResource(R.string.online_sub_adjust))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(-5_000L, -500L, 500L, 5_000L).forEach { step ->
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(-5_000L, -500L, 500L, 5_000L).forEachIndexed { idx, step ->
                                 TextButton(
                                     onClick = { onSync(sync.copy(anchorSubMs = sync.anchorSubMs + step)) },
-                                    modifier = Modifier.dpadIconFocusRing(),
+                                    modifier = Modifier
+                                        .then(if (idx == 0) Modifier.focusRequester(initialFocus) else Modifier)
+                                        .dpadIconFocusRing(),
                                 ) { Text((if (step > 0) "+" else "−") + (kotlin.math.abs(step) / 1000.0) + "s") }
                             }
                         }
                         Text(stringResource(R.string.online_sub_speed))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             // 25/23.976 covers films broadcast at PAL speed.
                             listOf(0.959, 1.0, 1.0427).forEach { speed ->
                                 TextButton(
@@ -199,8 +221,11 @@ private fun SubtitlePanel(
                     }
 
                     else -> {
-                        Field(query, { query = it }, R.string.online_sub_query)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Field(query, { query = it }, R.string.online_sub_query, Modifier.focusRequester(initialFocus))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             listOf("fa", "en").forEach { code ->
                                 TextButton(
                                     onClick = { language = code },
@@ -237,8 +262,9 @@ private fun SubtitlePanel(
 }
 
 /** Step 1: pick a line that is about to be spoken. Step 2: confirm the moment it is heard. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SyncList(cues: List<SubtitleCue>, onSync: (Sync) -> Unit) {
+private fun SyncList(cues: List<SubtitleCue>, initialFocus: FocusRequester, onSync: (Sync) -> Unit) {
     var picked by remember(cues) { mutableStateOf<SubtitleCue?>(null) }
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -261,9 +287,17 @@ private fun SyncList(cues: List<SubtitleCue>, onSync: (Sync) -> Unit) {
         val index = cues.indexOfFirst { it.startMs >= target }.let { if (it < 0) cues.lastIndex else it }
         scope.launch { state.scrollToItem(index) }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(-10, -1, 1, 10).forEach { minutes ->
-            TextButton(onClick = { jump(minutes) }, modifier = Modifier.dpadIconFocusRing()) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        listOf(-10, -1, 1, 10).forEachIndexed { idx, minutes ->
+            TextButton(
+                onClick = { jump(minutes) },
+                modifier = Modifier
+                    .then(if (idx == 0) Modifier.focusRequester(initialFocus) else Modifier)
+                    .dpadIconFocusRing(),
+            ) {
                 Text((if (minutes > 0) "+" else "−") + kotlin.math.abs(minutes) + " min")
             }
         }
@@ -289,7 +323,12 @@ private fun Action(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, label: Int) {
+private fun Field(
+    value: String,
+    onChange: (String) -> Unit,
+    label: Int,
+    modifier: Modifier = Modifier,
+) {
     OkToTypeContainer(isEmpty = value.isEmpty()) { okToTypeModifier, interactionSource ->
         OutlinedTextField(
             value = value,
@@ -297,8 +336,9 @@ private fun Field(value: String, onChange: (String) -> Unit, label: Int) {
             label = { Text(stringResource(label)) },
             singleLine = true,
             interactionSource = interactionSource,
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
+                .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
                 .then(okToTypeModifier),
         )
     }

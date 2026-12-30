@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +60,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val CATCHUP_DATE_FORMATTER = DateTimeFormatter.ofPattern("MM/dd HH:mm", Locale.US)
 
@@ -70,6 +73,8 @@ fun CatchupDialog(
 ) {
     val client = remember { XtreamCatchupClient() }
     var state by remember(channel.id) { mutableStateOf<CatchupResult?>(null) }
+    val firstItemFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
 
     LaunchedEffect(channel.id) {
         state = client.fetchCatchupListings(
@@ -77,6 +82,19 @@ fun CatchupDialog(
             streamId = channel.id,
             archiveDays = channel.tvArchiveDurationDays,
         )
+    }
+
+    LaunchedEffect(state) {
+        delay(60L)
+        when (val current = state) {
+            is CatchupResult.Success -> if (current.programmes.isNotEmpty()) {
+                runCatching { firstItemFocus.requestFocus() }
+            } else {
+                runCatching { closeFocus.requestFocus() }
+            }
+            CatchupResult.Empty, CatchupResult.Error -> runCatching { closeFocus.requestFocus() }
+            null -> runCatching { closeFocus.requestFocus() }
+        }
     }
 
     Dialog(
@@ -123,7 +141,13 @@ fun CatchupDialog(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.dpadIconFocusRing()) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .focusRequester(closeFocus)
+                            .dpadIconFocusRing()
+                            .testTag("catchup_close_button"),
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.cancel),
@@ -179,7 +203,7 @@ fun CatchupDialog(
                             contentPadding = PaddingValues(vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(current.programmes, key = { it.id }) { prog ->
+                            itemsIndexed(current.programmes, key = { _, it -> it.id }) { idx, prog ->
                                 val timeText = remember(prog.startMs, prog.stopMs) {
                                     val startStr = CATCHUP_DATE_FORMATTER.format(
                                         Instant.ofEpochMilli(prog.startMs).atZone(ZoneId.systemDefault())
@@ -189,6 +213,7 @@ fun CatchupDialog(
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .then(if (idx == 0) Modifier.focusRequester(firstItemFocus) else Modifier)
                                         .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {

@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
@@ -61,6 +64,7 @@ import com.example.model.ChannelPlayerEngine
 import com.example.model.ChannelSortMode
 import com.example.model.GroupSortMode
 import com.example.model.MovePlacement
+import kotlinx.coroutines.delay
 
 /**
  * Dialog for picking a real playback engine (ExoPlayer, MPV, or global Default) for a
@@ -78,9 +82,15 @@ fun PlaybackEnginePickerDialog(
 ) {
     var selectedEngine by remember(currentEngine) { mutableStateOf(currentEngine) }
     var overrideChannels by remember { mutableStateOf(false) }
+    val initialFocus = remember { FocusRequester() }
     val globalLabel = stringResource(
         if (globalUseMpv) R.string.engine_mpv_title else R.string.engine_exoplayer_title
     )
+
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { initialFocus.requestFocus() }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -142,6 +152,7 @@ fun PlaybackEnginePickerDialog(
                     description = stringResource(R.string.engine_default_desc, globalLabel),
                     selected = selectedEngine == ChannelPlayerEngine.DEFAULT,
                     onClick = { selectedEngine = ChannelPlayerEngine.DEFAULT },
+                    modifier = if (currentEngine == ChannelPlayerEngine.DEFAULT) Modifier.focusRequester(initialFocus) else Modifier,
                     testTag = "engine_option_default",
                 )
                 EngineOptionRow(
@@ -149,6 +160,7 @@ fun PlaybackEnginePickerDialog(
                     description = stringResource(R.string.engine_exoplayer_desc),
                     selected = selectedEngine == ChannelPlayerEngine.EXOPLAYER,
                     onClick = { selectedEngine = ChannelPlayerEngine.EXOPLAYER },
+                    modifier = if (currentEngine == ChannelPlayerEngine.EXOPLAYER) Modifier.focusRequester(initialFocus) else Modifier,
                     testTag = "engine_option_exoplayer",
                 )
                 EngineOptionRow(
@@ -156,6 +168,7 @@ fun PlaybackEnginePickerDialog(
                     description = stringResource(R.string.engine_mpv_desc),
                     selected = selectedEngine == ChannelPlayerEngine.MPV,
                     onClick = { selectedEngine = ChannelPlayerEngine.MPV },
+                    modifier = if (currentEngine == ChannelPlayerEngine.MPV) Modifier.focusRequester(initialFocus) else Modifier,
                     testTag = "engine_option_mpv",
                 )
 
@@ -219,10 +232,11 @@ private fun EngineOptionRow(
     description: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     testTag: String,
 ) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.015f)
@@ -279,6 +293,12 @@ fun ConfirmPermanentDeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { cancelFocus.requestFocus() }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -324,6 +344,7 @@ fun ConfirmPermanentDeleteDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .focusRequester(cancelFocus)
                             .dpadFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp, scaleOnFocus = 1.02f)
                             .testTag("confirm_delete_cancel"),
                         shape = RoundedCornerShape(12.dp),
@@ -366,6 +387,12 @@ fun BatchSortDialog(
     onMoveSelectedToBottom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val initialFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { initialFocus.requestFocus() }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -416,7 +443,10 @@ fun BatchSortDialog(
                     ) {
                         IconButton(
                             onClick = onMoveSelectedToTop,
-                            modifier = Modifier.dpadIconFocusRing().testTag("sort_dialog_move_top"),
+                            modifier = Modifier
+                                .focusRequester(initialFocus)
+                                .dpadIconFocusRing()
+                                .testTag("sort_dialog_move_top"),
                         ) {
                             Icon(Icons.Rounded.VerticalAlignTop, contentDescription = stringResource(R.string.selection_move_top_cd), tint = MaterialTheme.colorScheme.primary)
                         }
@@ -451,7 +481,7 @@ fun BatchSortDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    GroupSortMode.entries.forEach { mode ->
+                    GroupSortMode.entries.forEachIndexed { idx, mode ->
                         ManagementChoiceChip(
                             label = stringResource(
                                 when (mode) {
@@ -462,7 +492,9 @@ fun BatchSortDialog(
                             ),
                             selected = groupSortMode == mode,
                             onClick = { onSelectGroupSortMode(mode) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (!hasSelection && idx == 0) Modifier.focusRequester(initialFocus) else Modifier),
                             testTag = "batch_sort_group_${mode.storageValue}",
                         )
                     }

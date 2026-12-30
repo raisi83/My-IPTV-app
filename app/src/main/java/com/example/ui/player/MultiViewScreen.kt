@@ -58,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -91,6 +93,7 @@ import com.example.ui.playlist.displayGroupTitle
 import com.example.ui.playlist.dpadFocusRing
 import com.example.ui.playlist.dpadIconFocusRing
 import com.example.ui.playlist.rememberIsTvDevice
+import kotlinx.coroutines.delay
 
 /**
  * Multi-View live TV screen allowing 2 to 4 simultaneous live channels.
@@ -688,6 +691,11 @@ private fun MultiViewChannelPickerDialog(
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    val searchFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { searchFocus.requestFocus() }
+    }
     val filtered = remember(channels, query) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) channels.take(120)
@@ -733,7 +741,9 @@ private fun MultiViewChannelPickerDialog(
                 ChannelSearchField(
                     searchQuery = query,
                     onSearchQueryChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocus),
                 )
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false),

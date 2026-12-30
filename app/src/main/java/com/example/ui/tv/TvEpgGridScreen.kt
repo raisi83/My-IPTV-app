@@ -47,6 +47,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -133,6 +138,16 @@ fun TvEpgGridScreen(
     Surface(
         modifier = Modifier
             .fillMaxSize()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown &&
+                    (keyEvent.key == Key.Menu || keyEvent.key == Key.MoveHome)
+                ) {
+                    runCatching { backFocus.requestFocus() }
+                    true
+                } else {
+                    false
+                }
+            }
             .testTag("tv_epg_grid_screen"),
         color = MaterialTheme.colorScheme.background,
     ) {
@@ -439,6 +454,9 @@ fun TvEpgGridScreen(
                                         onFocused = {
                                             focusedChannel = channel
                                             focusedProgramme = null
+                                            scope.launch {
+                                                horizontalScrollState.animateScrollTo(0)
+                                            }
                                         },
                                         onClick = { onPlayChannel(channel) },
                                         modifier = Modifier
@@ -459,7 +477,7 @@ fun TvEpgGridScreen(
                                             onFocused = {
                                                 focusedChannel = channel
                                                 focusedProgramme = block.programme
-                                                val targetPx = with(density) { xDp.roundToPx() - 120 }
+                                                val targetPx = with(density) { (xDp - 48.dp).roundToPx() }
                                                 scope.launch {
                                                     horizontalScrollState.animateScrollTo(targetPx.coerceAtLeast(0))
                                                 }

@@ -177,11 +177,15 @@ fun TvLiveChannelRow(
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionLeft -> {
-                            if (keyEvent.type == KeyEventType.KeyDown) currentMoveToBottom()
+                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                if (isRtl) currentMoveToTop() else currentMoveToBottom()
+                            }
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionRight -> {
-                            if (keyEvent.type == KeyEventType.KeyDown) currentMoveToTop()
+                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                if (isRtl) currentMoveToBottom() else currentMoveToTop()
+                            }
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {

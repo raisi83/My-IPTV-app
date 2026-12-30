@@ -222,9 +222,11 @@ fun BackupRestoreDialog(
     }
 
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(step) {
-        delay(60L)
-        runCatching { firstFocus.requestFocus() }
+    LaunchedEffect(step, isBusy) {
+        if (!isBusy) {
+            delay(60L)
+            runCatching { firstFocus.requestFocus() }
+        }
     }
 
     Dialog(

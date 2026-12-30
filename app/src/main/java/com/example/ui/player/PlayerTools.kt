@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +48,7 @@ import com.example.R
 import com.example.model.VideoResizeMode
 import com.example.ui.playlist.dpadFocusRing
 import com.example.ui.playlist.dpadIconFocusRing
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 /** Tracks whether the Activity is currently rendered inside an Android PiP window. */
@@ -102,6 +106,15 @@ fun SleepTimerDialog(
     onSelectMinutes: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val initialFocus = remember { FocusRequester() }
+    val initialPreset = remember(selectedMinutes, remainingSeconds) {
+        if (remainingSeconds > 0L && selectedMinutes in SLEEP_TIMER_PRESETS_MINUTES) selectedMinutes else SLEEP_TIMER_PRESETS_MINUTES.first()
+    }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { initialFocus.requestFocus() }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -172,6 +185,7 @@ fun SleepTimerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                            .then(if (minutes == initialPreset) Modifier.focusRequester(initialFocus) else Modifier)
                             .dpadFocusRing(
                                 shape = RoundedCornerShape(12.dp),
                                 borderWidth = 2.dp,

@@ -100,12 +100,15 @@ fun TestAllServersDialog(
     var testingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     val scope = rememberCoroutineScope()
     val startFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
     val defaultLabel = stringResource(R.string.sources_default_label)
     val isRunning = testJob?.isActive == true
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(tasks.isEmpty()) {
         delay(60L)
-        runCatching { startFocus.requestFocus() }
+        runCatching {
+            if (tasks.isEmpty()) closeFocus.requestFocus() else startFocus.requestFocus()
+        }
     }
 
     val summaryCounts = remember(configs, revision) {
@@ -166,6 +169,7 @@ fun TestAllServersDialog(
                             onDismiss()
                         },
                         modifier = Modifier
+                            .focusRequester(closeFocus)
                             .dpadIconFocusRing()
                             .testTag("test_all_servers_close_button"),
                     ) {

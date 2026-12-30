@@ -161,11 +161,15 @@ fun TvLiveGroupRow(
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionLeft -> {
-                            if (keyEvent.type == KeyEventType.KeyDown) currentMoveToBottom?.invoke()
+                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                if (isRtl) currentMoveToTop?.invoke() else currentMoveToBottom?.invoke()
+                            }
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionRight -> {
-                            if (keyEvent.type == KeyEventType.KeyDown) currentMoveToTop?.invoke()
+                            if (keyEvent.type == KeyEventType.KeyDown) {
+                                if (isRtl) currentMoveToBottom?.invoke() else currentMoveToTop?.invoke()
+                            }
                             return@onPreviewKeyEvent true
                         }
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
