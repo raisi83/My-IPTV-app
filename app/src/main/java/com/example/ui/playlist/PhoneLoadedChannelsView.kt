@@ -26,16 +26,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
 import com.example.model.ChannelGroup
+import com.example.model.ChannelMergeMode
 import com.example.model.ChannelPlayerEngine
 import com.example.model.EpgNowNext
 import com.example.model.EpgProgramme
@@ -65,6 +61,7 @@ import com.example.model.HomeSection
 import com.example.model.MoveTarget
 import com.example.model.PlaylistUiState
 import com.example.model.matchesFavorite
+import com.example.ui.tv.TvSettingsOverlay
 import com.example.ui.vod.HomeSectionBar
 import kotlinx.coroutines.delay
 
@@ -86,10 +83,24 @@ internal fun PhoneLoadedChannelsView(
     activeSection: HomeSection = HomeSection.LIVE,
     showHomeSections: Boolean = false,
     livePreviewEnabled: Boolean = true,
+    channelMergeMode: ChannelMergeMode = ChannelMergeMode.OFF,
     onToggleLivePreview: () -> Unit = {},
     onSelectSection: (HomeSection) -> Unit = {},
     onReload: () -> Unit,
     onOpenEpgDialog: () -> Unit,
+    onClearEpgCache: (() -> Unit)? = null,
+    onOpenEpgGrid: () -> Unit = {},
+    onOpenPlaybackSettings: (() -> Unit)? = null,
+    onOpenCategoryFilter: (() -> Unit)? = null,
+    onOpenBufferSettings: () -> Unit = {},
+    onOpenBrightness: (() -> Unit)? = null,
+    onOpenAppearance: (() -> Unit)? = null,
+    onOpenBackupRestore: (() -> Unit)? = null,
+    onOpenTestAllServers: (() -> Unit)? = null,
+    onOpenAbout: (() -> Unit)? = null,
+    onOpenCreateCategoryDialog: (() -> Unit)? = null,
+    playbackSummary: String? = null,
+    bufferSummary: String? = null,
     onOpenChangeUrlSheet: () -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenLayoutSettingsDialog: () -> Unit,
@@ -136,6 +147,7 @@ internal fun PhoneLoadedChannelsView(
     onClearSelection: () -> Unit = {},
 ) {
     val showCheckboxes = isManagementMode || selectedItemCount > 0
+    var showSettingsOverlay by remember { mutableStateOf(false) }
     BackHandler(enabled = activeMoveTarget != null) {
         onCancelMove()
     }
@@ -289,28 +301,6 @@ internal fun PhoneLoadedChannelsView(
                 )
             }
             IconButton(
-                onClick = onToggleLivePreview,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("toggle_preview_button"),
-            ) {
-                Icon(
-                    imageVector = if (livePreviewEnabled) {
-                        Icons.Rounded.Visibility
-                    } else {
-                        Icons.Rounded.VisibilityOff
-                    },
-                    contentDescription = stringResource(
-                        if (livePreviewEnabled) R.string.live_preview_hide else R.string.live_preview_show
-                    ),
-                    tint = if (livePreviewEnabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            IconButton(
                 onClick = onReload,
                 modifier = Modifier
                     .dpadIconFocusRing()
@@ -323,59 +313,19 @@ internal fun PhoneLoadedChannelsView(
                 )
             }
             IconButton(
-                onClick = onOpenEpgDialog,
+                onClick = { showSettingsOverlay = true },
                 modifier = Modifier
                     .dpadIconFocusRing()
-                    .testTag("epg_button"),
+                    .testTag("phone_settings_button"),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.EventNote,
-                    contentDescription = stringResource(R.string.epg_button_cd),
-                    tint = if (epgByChannelId.isNotEmpty()) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                )
-            }
-            IconButton(
-                onClick = onOpenChangeUrlSheet,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("change_url_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Link,
-                    contentDescription = stringResource(R.string.edit_url),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-            IconButton(
-                onClick = onOpenLayoutSettingsDialog,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("customize_layout_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = stringResource(R.string.layout_settings_button_cd),
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.settings_button_cd),
                     tint = if (hasCustomLayout || hiddenCount > 0) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
-                )
-            }
-            IconButton(
-                onClick = onOpenLanguageDialog,
-                modifier = Modifier
-                    .dpadIconFocusRing()
-                    .testTag("language_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Language,
-                    contentDescription = stringResource(R.string.language_button_cd),
-                    tint = MaterialTheme.colorScheme.primary,
                 )
             }
         }
@@ -594,5 +544,37 @@ internal fun PhoneLoadedChannelsView(
                 }
             }
         }
+    }
+
+    if (showSettingsOverlay) {
+        TvSettingsOverlay(
+            livePreviewEnabled = livePreviewEnabled,
+            channelMergeMode = channelMergeMode,
+            hiddenCount = hiddenCount,
+            canOpenMultiView = loaded.channels.size >= 2,
+            canOpenEpgGrid = loaded.channels.isNotEmpty(),
+            onOpenEpgGrid = onOpenEpgGrid,
+            onOpenEpgSources = onOpenEpgDialog,
+            onClearEpgCache = onClearEpgCache,
+            onOpenLayoutAndMergeSettings = onOpenLayoutSettingsDialog,
+            onOpenCreateCategory = onOpenCreateCategoryDialog,
+            onToggleLivePreview = onToggleLivePreview,
+            onOpenMultiView = onOpenMultiView,
+            onReloadPlaylist = onReload,
+            onOpenChangeSource = onOpenChangeUrlSheet,
+            onOpenPlaybackSettings = onOpenPlaybackSettings,
+            onOpenCategoryFilter = onOpenCategoryFilter,
+            onOpenBufferSettings = onOpenBufferSettings,
+            onOpenBrightness = onOpenBrightness,
+            onOpenLanguageDialog = onOpenLanguageDialog,
+            onOpenAppearance = onOpenAppearance,
+            onOpenBackupRestore = onOpenBackupRestore,
+            onOpenTestAllServers = onOpenTestAllServers,
+            onOpenAbout = onOpenAbout,
+            playbackSummary = playbackSummary,
+            bufferSummary = bufferSummary,
+            epgChannelsCount = epgByChannelId.size,
+            onDismiss = { showSettingsOverlay = false },
+        )
     }
 }

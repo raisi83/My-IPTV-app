@@ -15,6 +15,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -47,6 +48,7 @@ class PlayerController(
     private val bufferMode: BufferMode = BufferMode.NORMAL,
     /** For preview and multi-view panes: only an unmuted player may hold audio focus. */
     private val audioFocusFollowsMute: Boolean = false,
+    private val decoderFallbackEnabled: Boolean = true,
 ) {
     private val _playbackStatus = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
     val playbackStatus: StateFlow<PlaybackStatus> = _playbackStatus.asStateFlow()
@@ -358,9 +360,20 @@ class PlayerController(
                     /* bufferForPlaybackMs = */ 1_000,
                     /* bufferForPlaybackAfterRebufferMs = */ 2_000,
                 )
+                .setBackBuffer(/* backBufferDurationMs = */ 5_000, /* retainBackBufferFromKeyframe = */ true)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
 
-            BufferMode.NORMAL -> DefaultLoadControl.Builder().build()
+            BufferMode.NORMAL -> DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    /* minBufferMs = */ 15_000,
+                    /* maxBufferMs = */ 35_000,
+                    /* bufferForPlaybackMs = */ 2_000,
+                    /* bufferForPlaybackAfterRebufferMs = */ 4_000,
+                )
+                .setBackBuffer(/* backBufferDurationMs = */ 15_000, /* retainBackBufferFromKeyframe = */ true)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
 
             BufferMode.HIGH -> DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
@@ -369,10 +382,15 @@ class PlayerController(
                     /* bufferForPlaybackMs = */ 3_000,
                     /* bufferForPlaybackAfterRebufferMs = */ 8_000,
                 )
+                .setBackBuffer(/* backBufferDurationMs = */ 30_000, /* retainBackBufferFromKeyframe = */ true)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         }
 
-        return ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(decoderFallbackEnabled)
+
+        return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(defaultMediaSourceFactory)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ handlesAudioFocus)
             .setHandleAudioBecomingNoisy(true)

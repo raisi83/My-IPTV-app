@@ -289,6 +289,14 @@ class MpvControllerTest {
         controller.setDeinterlace(false)
         assertEquals("no", fakeEngine.stringProps["deinterlace"])
         assertEquals("mediacodec,mediacodec-copy", fakeEngine.stringProps["hwdec"])
+
+        controller.setHwDecode(false)
+        assertEquals("no", fakeEngine.stringProps["hwdec"])
+        controller.setDeinterlace(true)
+        assertEquals("no", fakeEngine.stringProps["hwdec"])
+        assertEquals("yes", fakeEngine.stringProps["deinterlace"])
+        controller.setHwDecode(true)
+        assertEquals("mediacodec-copy", fakeEngine.stringProps["hwdec"])
     }
 
     private class FakeMpvEngine : MpvEngine {

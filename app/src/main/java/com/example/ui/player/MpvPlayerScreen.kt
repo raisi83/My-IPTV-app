@@ -33,6 +33,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,6 +130,8 @@ fun MpvPlayerScreen(
     preferredAudioLanguage: String? = null,
     preferredSubtitleLanguage: String? = null,
     mpvDeinterlace: Boolean = false,
+    mpvHwDecode: Boolean = true,
+    autoFailoverEnabled: Boolean = true,
     sourceStore: ChannelSourceStore? = null,
 ) {
     val context = LocalContext.current
@@ -159,6 +162,7 @@ fun MpvPlayerScreen(
     val pipState = LocalPipPlaybackState.current
     val showPipButton = remember(context) { canUsePictureInPicture(context) }
     val controller = remember(bufferMode) { MpvController(context.applicationContext, bufferMode) }
+    val currentAutoFailover by rememberUpdatedState(autoFailoverEnabled)
     var resizeMode by remember(defaultResizeMode) { mutableStateOf(defaultResizeMode) }
     var videoResolution by remember(channel.id, channel.streamUrl) { mutableStateOf<String?>(null) }
     var isProbing by remember(channel.id, channel.streamUrl) { mutableStateOf(false) }
@@ -238,8 +242,8 @@ fun MpvPlayerScreen(
         controller.setDeinterlace(mpvDeinterlace)
     }
 
-    LaunchedEffect(controller, mpvDeinterlace) {
-        controller.setDeinterlace(mpvDeinterlace)
+    LaunchedEffect(controller, mpvHwDecode) {
+        controller.setHwDecode(mpvHwDecode)
     }
 
     val isMultiSource = orderedSources.size > 1
@@ -312,8 +316,12 @@ fun MpvPlayerScreen(
     }
 
     // Immediate reaction to hard playback errors from libmpv.
-    LaunchedEffect(controller, controller.status, isProbing) {
+    LaunchedEffect(controller, controller.status, isProbing, autoFailoverEnabled) {
         if (!isProbing && controller.status == MpvStatus.ERROR && !controller.paused && exhaustedReason == null) {
+            if (!currentAutoFailover) {
+                exhaustedReason = FailoverReason.CONNECTION_ERROR
+                return@LaunchedEffect
+            }
             val gen = playbackGenRef.get()
             val snap = controller.readHealthSnapshot()
             val decision = failoverManager.evaluate(
@@ -335,7 +343,7 @@ fun MpvPlayerScreen(
     LaunchedEffect(controller, channel.id, channel.streamUrl, activeSourceId) {
         while (true) {
             delay(1_500L)
-            if (controller.paused || exhaustedReason != null || isProbing) continue
+            if (controller.paused || exhaustedReason != null || isProbing || !currentAutoFailover) continue
             val sampleGen = playbackGenRef.get()
             val snap = controller.readHealthSnapshot()
             if (snap.videoWidth > 0 && snap.videoHeight > 0) {

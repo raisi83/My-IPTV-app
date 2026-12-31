@@ -138,6 +138,8 @@ fun PlayerScreen(
     defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
     preferredAudioLanguage: String? = null,
     preferredSubtitleLanguage: String? = null,
+    decoderFallbackEnabled: Boolean = true,
+    autoFailoverEnabled: Boolean = true,
     sourceStore: ChannelSourceStore? = null,
 ) {
     val context = LocalContext.current
@@ -197,8 +199,12 @@ fun PlayerScreen(
     val pipState = LocalPipPlaybackState.current
     val showPipButton = remember(context) { canUsePictureInPicture(context) }
 
-    val controller = remember(context, bufferMode) {
-        PlayerController(context.applicationContext, bufferMode)
+    val controller = remember(context, bufferMode, decoderFallbackEnabled) {
+        PlayerController(
+            context = context.applicationContext,
+            bufferMode = bufferMode,
+            decoderFallbackEnabled = decoderFallbackEnabled,
+        )
     }
     val playbackStatus by controller.playbackStatus.collectAsState()
     val isMuted by controller.isMuted.collectAsState()
@@ -225,6 +231,7 @@ fun PlayerScreen(
     val currentOrderedSources by rememberUpdatedState(orderedSources)
     val currentPreferredAudio by rememberUpdatedState(preferredAudioLanguage)
     val currentPreferredSubtitle by rememberUpdatedState(preferredSubtitleLanguage)
+    val currentAutoFailover by rememberUpdatedState(autoFailoverEnabled)
     val rootFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
     val errorRetryFocusRequester = remember { FocusRequester() }
@@ -371,6 +378,10 @@ fun PlayerScreen(
                 status = StreamSourceHealth.ERROR,
                 errorCode = error.httpStatusCode,
             )
+        }
+
+        if (!currentAutoFailover) {
+            return@LaunchedEffect
         }
 
         val candidates = currentOrderedSources

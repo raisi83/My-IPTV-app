@@ -369,6 +369,11 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
             put("startOnLastChannel", data.settings.startOnLastChannel)
             put("preferredAudioLanguage", data.settings.preferredAudioLanguage.storageValue)
             put("preferredSubtitleLanguage", data.settings.preferredSubtitleLanguage.storageValue)
+            put("showStartupTiming", data.settings.showStartupTiming)
+            put("mpvDeinterlace", data.settings.mpvDeinterlace)
+            put("decoderFallbackEnabled", data.settings.decoderFallbackEnabled)
+            put("autoFailoverEnabled", data.settings.autoFailoverEnabled)
+            put("mpvHwDecode", data.settings.mpvHwDecode)
             put("livePreviewEnabled", data.livePreviewEnabled)
             putOpt("lastChannelHash", data.lastChannelHash)
         }
@@ -387,6 +392,11 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
                 preferredSubtitleLanguage = PreferredTrackLanguage.fromStorage(
                     json.optNullableString("preferredSubtitleLanguage")
                 ),
+                showStartupTiming = json.optBoolean("showStartupTiming", false),
+                mpvDeinterlace = json.optBoolean("mpvDeinterlace", false),
+                decoderFallbackEnabled = json.optBoolean("decoderFallbackEnabled", true),
+                autoFailoverEnabled = json.optBoolean("autoFailoverEnabled", true),
+                mpvHwDecode = json.optBoolean("mpvHwDecode", true),
             ),
             livePreviewEnabled = json.optBoolean("livePreviewEnabled", true),
             lastChannelHash = json.optNullableString("lastChannelHash"),

@@ -252,6 +252,7 @@ fun MyIptvApp(
                     preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                     preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                     mpvDeinterlace = playbackSettings.mpvDeinterlace,
+                    mpvHwDecode = playbackSettings.mpvHwDecode,
                 )
             } else {
                 VodPlayerScreen(
@@ -271,6 +272,7 @@ fun MyIptvApp(
                     defaultResizeMode = playbackSettings.defaultResizeMode,
                     preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                     preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
+                    decoderFallbackEnabled = playbackSettings.decoderFallbackEnabled,
                 )
             }
         }
@@ -305,6 +307,7 @@ fun MyIptvApp(
                     preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                     preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                     mpvDeinterlace = playbackSettings.mpvDeinterlace,
+                    mpvHwDecode = playbackSettings.mpvHwDecode,
                 )
             } else {
                 VodPlayerScreen(
@@ -324,6 +327,7 @@ fun MyIptvApp(
                     defaultResizeMode = playbackSettings.defaultResizeMode,
                     preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                     preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
+                    decoderFallbackEnabled = playbackSettings.decoderFallbackEnabled,
                 )
             }
         }
@@ -405,6 +409,8 @@ fun MyIptvApp(
                         preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                         preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                         mpvDeinterlace = playbackSettings.mpvDeinterlace,
+                        mpvHwDecode = playbackSettings.mpvHwDecode,
+                        autoFailoverEnabled = playbackSettings.autoFailoverEnabled,
                         sourceStore = channelSourceStore,
                     )
                 } else {
@@ -435,6 +441,8 @@ fun MyIptvApp(
                         defaultResizeMode = playbackSettings.defaultResizeMode,
                         preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                         preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
+                        decoderFallbackEnabled = playbackSettings.decoderFallbackEnabled,
+                        autoFailoverEnabled = playbackSettings.autoFailoverEnabled,
                         sourceStore = channelSourceStore,
                     )
                 }
@@ -677,6 +685,28 @@ fun MyIptvApp(
             onOpenAbout = { showAboutDialog = true },
             sourceStore = channelSourceStore,
             onOpenTestAllServers = { showTestAllServersDialog = true },
+            playbackSummary = run {
+                val engineName = if (playbackSettings.useMpv) {
+                    stringResource(R.string.engine_badge_mpv)
+                } else {
+                    "ExoPlayer"
+                }
+                val bufName = stringResource(
+                    when (bufferMode) {
+                        BufferMode.LOW -> R.string.player_buffer_low
+                        BufferMode.NORMAL -> R.string.player_buffer_normal
+                        BufferMode.HIGH -> R.string.player_buffer_high
+                    }
+                )
+                stringResource(R.string.settings_playback_summary, engineName, bufName)
+            },
+            bufferSummary = stringResource(
+                when (bufferMode) {
+                    BufferMode.LOW -> R.string.player_buffer_low
+                    BufferMode.NORMAL -> R.string.player_buffer_normal
+                    BufferMode.HIGH -> R.string.player_buffer_high
+                }
+            ),
             onClearEpgCache = epgViewModel::clearEpgCache,
             onOpenCreateCategoryDialog = viewModel::openCreateCategoryDialog,
             onDismissCreateCategoryDialog = viewModel::dismissCreateCategoryDialog,

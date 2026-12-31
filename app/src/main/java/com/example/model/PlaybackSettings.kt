@@ -23,6 +23,9 @@ data class PlaybackSettings(
     val preferredSubtitleLanguage: PreferredTrackLanguage = PreferredTrackLanguage.SYSTEM,
     val showStartupTiming: Boolean = false,
     val mpvDeinterlace: Boolean = false,
+    val decoderFallbackEnabled: Boolean = true,
+    val autoFailoverEnabled: Boolean = true,
+    val mpvHwDecode: Boolean = true,
 ) {
     companion object {
         val DEFAULT = PlaybackSettings()

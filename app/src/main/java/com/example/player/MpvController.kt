@@ -99,6 +99,7 @@ class MpvController internal constructor(
     private var lastDurationMs: Long = 0L
     private var currentResizeMode: VideoResizeMode = VideoResizeMode.FIT
     private var currentDeinterlace: Boolean = false
+    private var currentHwDecode: Boolean = true
     private var preferredAudioLang: String? = null
     private var preferredSubtitleLang: String? = null
 
@@ -130,8 +131,11 @@ class MpvController internal constructor(
         trackLabel = { number ->
             LocaleHelper.wrapContext(context).getString(R.string.track_numbered, number)
         }
-        val deinterlaceEnabled = PlaybackPreferences(context).load().mpvDeinterlace
+        val savedPlayback = PlaybackPreferences(context).load()
+        val deinterlaceEnabled = savedPlayback.mpvDeinterlace
+        val hwDecodeEnabled = savedPlayback.mpvHwDecode
         currentDeinterlace = deinterlaceEnabled
+        currentHwDecode = hwDecodeEnabled
         audioManager = manager
         focusRequest = request
 
@@ -142,13 +146,13 @@ class MpvController internal constructor(
                 setOptionString("vo", "gpu")
                 setOptionString("gpu-context", "android")
                 setOptionString("opengl-es", "yes")
-                if (deinterlaceEnabled) {
-                    // The deinterlace filter needs frames in memory, so decode in copy mode.
-                    setOptionString("hwdec", "mediacodec-copy")
-                    setOptionString("deinterlace", "yes")
-                } else {
-                    setOptionString("hwdec", "mediacodec,mediacodec-copy")
+                val hwdecMode = when {
+                    !hwDecodeEnabled -> "no"
+                    deinterlaceEnabled -> "mediacodec-copy"
+                    else -> "mediacodec,mediacodec-copy"
                 }
+                setOptionString("hwdec", hwdecMode)
+                setOptionString("deinterlace", if (deinterlaceEnabled) "yes" else "no")
                 setOptionString("ao", "audiotrack,opensles")
                 setOptionString("user-agent", HttpClientProvider.USER_AGENT)
                 setOptionString("network-timeout", "20")
@@ -267,15 +271,24 @@ class MpvController internal constructor(
     fun setDeinterlace(enabled: Boolean) {
         if (currentDeinterlace == enabled) return
         currentDeinterlace = enabled
-        val player = mpv ?: return
+        applyVideoDecodeOptions(mpv ?: return)
+    }
+
+    fun setHwDecode(enabled: Boolean) {
+        if (currentHwDecode == enabled) return
+        currentHwDecode = enabled
+        applyVideoDecodeOptions(mpv ?: return)
+    }
+
+    private fun applyVideoDecodeOptions(player: MpvEngine) {
+        val hwdecMode = when {
+            !currentHwDecode -> "no"
+            currentDeinterlace -> "mediacodec-copy"
+            else -> "mediacodec,mediacodec-copy"
+        }
         runCatching {
-            if (enabled) {
-                player.setPropertyString("hwdec", "mediacodec-copy")
-                player.setPropertyString("deinterlace", "yes")
-            } else {
-                player.setPropertyString("deinterlace", "no")
-                player.setPropertyString("hwdec", "mediacodec,mediacodec-copy")
-            }
+            player.setPropertyString("hwdec", hwdecMode)
+            player.setPropertyString("deinterlace", if (currentDeinterlace) "yes" else "no")
         }
     }
 

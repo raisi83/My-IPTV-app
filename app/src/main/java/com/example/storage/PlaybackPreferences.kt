@@ -25,6 +25,9 @@ class PlaybackPreferences(context: Context) {
         preferredSubtitleLanguage = PreferredTrackLanguage.fromStorage(prefs.getString(KEY_SUBTITLE_LANG, null)),
         showStartupTiming = prefs.getBoolean(KEY_SHOW_STARTUP_TIMING, false),
         mpvDeinterlace = prefs.getBoolean(KEY_MPV_DEINTERLACE, false),
+        decoderFallbackEnabled = prefs.getBoolean(KEY_DECODER_FALLBACK, true),
+        autoFailoverEnabled = prefs.getBoolean(KEY_AUTO_FAILOVER, true),
+        mpvHwDecode = prefs.getBoolean(KEY_MPV_HW_DECODE, true),
     )
 
     fun save(settings: PlaybackSettings) {
@@ -37,6 +40,9 @@ class PlaybackPreferences(context: Context) {
             .putString(KEY_SUBTITLE_LANG, settings.preferredSubtitleLanguage.storageValue)
             .putBoolean(KEY_SHOW_STARTUP_TIMING, settings.showStartupTiming)
             .putBoolean(KEY_MPV_DEINTERLACE, settings.mpvDeinterlace)
+            .putBoolean(KEY_DECODER_FALLBACK, settings.decoderFallbackEnabled)
+            .putBoolean(KEY_AUTO_FAILOVER, settings.autoFailoverEnabled)
+            .putBoolean(KEY_MPV_HW_DECODE, settings.mpvHwDecode)
             .apply()
     }
 
@@ -86,6 +92,9 @@ class PlaybackPreferences(context: Context) {
         const val PREFS_NAME = "player_engine"
         const val KEY_SHOW_STARTUP_TIMING = "show_startup_timing"
         const val KEY_MPV_DEINTERLACE = "mpv_deinterlace"
+        const val KEY_DECODER_FALLBACK = "decoder_fallback_enabled"
+        const val KEY_AUTO_FAILOVER = "auto_failover_enabled"
+        const val KEY_MPV_HW_DECODE = "mpv_hw_decode"
         const val KEY_USE_MPV = "use_mpv"
         const val KEY_BUFFER_MODE = "buffer_mode"
         const val KEY_DEFAULT_RESIZE_MODE = "default_resize_mode"

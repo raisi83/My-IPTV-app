@@ -130,6 +130,8 @@ internal fun TvLoadedChannelsView(
     onOpenAbout: (() -> Unit)? = null,
     onOpenLayoutSettingsDialog: () -> Unit,
     onOpenCreateCategoryDialog: (() -> Unit)? = null,
+    playbackSummary: String? = null,
+    bufferSummary: String? = null,
     onGroupSelected: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearFilters: () -> Unit,
@@ -824,6 +826,9 @@ internal fun TvLoadedChannelsView(
             onOpenBackupRestore = onOpenBackupRestore,
             onOpenTestAllServers = onOpenTestAllServers,
             onOpenAbout = onOpenAbout,
+            playbackSummary = playbackSummary,
+            bufferSummary = bufferSummary,
+            epgChannelsCount = epgByChannelId.size,
             onDismiss = {
                 showSettingsOverlay = false
                 runCatching { sideMenuFocus.requestFocus() }

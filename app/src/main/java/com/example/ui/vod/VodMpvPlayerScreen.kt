@@ -78,6 +78,7 @@ fun VodMpvPlayerScreen(
     preferredAudioLanguage: String? = null,
     preferredSubtitleLanguage: String? = null,
     mpvDeinterlace: Boolean = false,
+    mpvHwDecode: Boolean = true,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -92,6 +93,9 @@ fun VodMpvPlayerScreen(
     }
     LaunchedEffect(controller, mpvDeinterlace) {
         controller.setDeinterlace(mpvDeinterlace)
+    }
+    LaunchedEffect(controller, mpvHwDecode) {
+        controller.setHwDecode(mpvHwDecode)
     }
 
     var controlsVisible by remember { mutableStateOf(true) }

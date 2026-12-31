@@ -9,10 +9,14 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.test.core.app.ApplicationProvider
 import com.example.model.Channel
 import com.example.model.PlaybackErrorKind
+import com.example.model.PlaybackSettings
 import com.example.model.PlaybackStatus
 import com.example.model.StreamType
 import com.example.network.HttpClientProvider
 import com.example.player.PlayerController
+import com.example.storage.AndroidBackupStorageAdapter
+import com.example.storage.BackupPlaybackData
+import com.example.storage.PlaybackPreferences
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -195,5 +199,34 @@ class PlayerControllerTest {
         assertTrue(controller.isMuted.value)
         controller.setMuted(false)
         assertFalse(controller.isMuted.value)
+    }
+
+    @Test
+    fun playbackSettingsPersistAndRoundTripThroughBackup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = PlaybackPreferences(context)
+        val custom = PlaybackSettings(
+            useMpv = true,
+            startOnLastChannel = true,
+            showStartupTiming = true,
+            mpvDeinterlace = true,
+            decoderFallbackEnabled = false,
+            autoFailoverEnabled = false,
+            mpvHwDecode = false,
+        )
+        prefs.save(custom)
+        assertEquals(custom, prefs.load())
+
+        val encoded = AndroidBackupStorageAdapter.encodePlayback(
+            BackupPlaybackData(
+                settings = custom,
+                livePreviewEnabled = false,
+                lastChannelHash = "abc123",
+            )
+        )
+        val decoded = AndroidBackupStorageAdapter.decodePlayback(encoded)
+        assertEquals(custom, decoded.settings)
+        assertFalse(decoded.livePreviewEnabled)
+        assertEquals("abc123", decoded.lastChannelHash)
     }
 }

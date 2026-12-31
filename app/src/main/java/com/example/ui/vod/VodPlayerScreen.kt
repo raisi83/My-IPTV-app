@@ -97,11 +97,18 @@ fun VodPlayerScreen(
     defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
     preferredAudioLanguage: String? = null,
     preferredSubtitleLanguage: String? = null,
+    decoderFallbackEnabled: Boolean = true,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val controller = remember(context, bufferMode) { PlayerController(context.applicationContext, bufferMode) }
+    val controller = remember(context, bufferMode, decoderFallbackEnabled) {
+        PlayerController(
+            context = context.applicationContext,
+            bufferMode = bufferMode,
+            decoderFallbackEnabled = decoderFallbackEnabled,
+        )
+    }
     val playbackStatus by controller.playbackStatus.collectAsState()
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
