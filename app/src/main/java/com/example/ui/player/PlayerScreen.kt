@@ -342,7 +342,7 @@ fun PlayerScreen(
 
     // Live stream recovery: record healthy server, fail over across configured sources first,
     // then retry briefly and let mpv try what ExoPlayer cannot play.
-    var autoRetries by remember(channel.id, channel.streamUrl) { mutableIntStateOf(0) }
+    var autoRetries by remember(channel.id) { mutableIntStateOf(0) }
     LaunchedEffect(controller, playbackStatus, isProbing) {
         if (isProbing) return@LaunchedEffect
         val gen = playbackGenRef.get()
@@ -834,6 +834,8 @@ fun PlayerScreen(
                     retryFocusRequester = errorRetryFocusRequester,
                     onRetry = {
                         interactionTick++
+                        autoRetries = 0
+                        attemptedSourceIds.clear()
                         controller.retry()
                     },
                     onBack = {

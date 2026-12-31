@@ -9,6 +9,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -16,12 +17,16 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -136,13 +141,24 @@ fun VodPlayerScreen(
         player.trackSelectionParameters = builder.build()
     }
 
+    val releasedForExit = remember(controller) { booleanArrayOf(false) }
+
     fun saveNow(completed: Boolean = false) {
+        if (controller.exoPlayer == null) return
         currentOnSave(
             currentRequest,
             controller.getCurrentPositionMs(),
             controller.getDurationMs(),
             completed,
         )
+    }
+
+    fun saveAndReleaseOnce(completed: Boolean = false) {
+        if (releasedForExit[0]) return
+        releasedForExit[0] = true
+        saveNow(completed = completed)
+        playerViewRef?.player = null
+        controller.release()
     }
 
     BackHandler {
@@ -152,8 +168,7 @@ fun VodPlayerScreen(
             showSubtitleDialog -> { showSubtitleDialog = false; interactionTick++ }
             showBufferDialog -> { showBufferDialog = false; interactionTick++ }
             else -> {
-                saveNow()
-                controller.release()
+                saveAndReleaseOnce()
                 onBack()
             }
         }
@@ -180,7 +195,7 @@ fun VodPlayerScreen(
         var resumePosBeforeStop = 0L
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> if (stopped) {
+                Lifecycle.Event.ON_START -> if (stopped && !releasedForExit[0]) {
                     stopped = false
                     if (!endedBeforeStop) {
                         val p = controller.ensurePlayer()
@@ -194,7 +209,7 @@ fun VodPlayerScreen(
                     }
                 }
 
-                Lifecycle.Event.ON_STOP -> {
+                Lifecycle.Event.ON_STOP -> if (!releasedForExit[0]) {
                     stopped = true
                     pausedBeforeStop = currentStatus is PlaybackStatus.Paused
                     endedBeforeStop = currentStatus is PlaybackStatus.Ended
@@ -210,9 +225,12 @@ fun VodPlayerScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            saveNow()
-            playerViewRef?.player = null
-            controller.release()
+            if (!stopped) {
+                saveAndReleaseOnce()
+            } else {
+                playerViewRef?.player = null
+                controller.release()
+            }
         }
     }
 
@@ -430,8 +448,34 @@ fun VodPlayerScreen(
             modifier = Modifier.align(Alignment.Center),
         )
 
-        if (playbackStatus is PlaybackStatus.Buffering && !isInPipMode) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        AnimatedVisibility(
+            visible = playbackStatus is PlaybackStatus.Buffering && !isInPipMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.5.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = stringResource(R.string.player_buffering),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                    )
+                }
+            }
         }
 
         if (isError) {
@@ -451,8 +495,7 @@ fun VodPlayerScreen(
                 Button(
                     onClick = {
                         val pos = controller.getCurrentPositionMs().takeIf { it > 0L } ?: positionMs
-                        saveNow()
-                        controller.release()
+                        saveAndReleaseOnce()
                         onUseMpv(pos)
                     },
                     modifier = Modifier.dpadIconFocusRing(),
@@ -467,8 +510,7 @@ fun VodPlayerScreen(
                 }
                 Button(
                     onClick = {
-                        saveNow()
-                        controller.release()
+                        saveAndReleaseOnce()
                         onBack()
                     },
                     modifier = Modifier.dpadIconFocusRing(),
@@ -487,8 +529,7 @@ fun VodPlayerScreen(
                     controller.prepareAndPlayVod(request.streamUrl, 0L)
                 },
                 onBack = {
-                    saveNow(completed = true)
-                    controller.release()
+                    saveAndReleaseOnce(completed = true)
                     onBack()
                 },
             )
@@ -505,11 +546,10 @@ fun VodPlayerScreen(
                 isPlaying = playbackStatus is PlaybackStatus.Playing,
                 positionMs = positionMs,
                 durationMs = durationMs,
-                engineSwitchLabel = "mpv",
+                engineSwitchLabel = stringResource(R.string.engine_badge_mpv),
                 playPauseFocusRequester = playPauseFocusRequester,
                 onBack = {
-                    saveNow()
-                    controller.release()
+                    saveAndReleaseOnce()
                     onBack()
                 },
                 onTogglePlayPause = {
@@ -551,14 +591,13 @@ fun VodPlayerScreen(
                     showBrightnessDialog = true
                 },
                 onSwitchEngine = {
-                    val pos = controller.getCurrentPositionMs()
-                    saveNow()
-                    controller.release()
+                    val pos = controller.getCurrentPositionMs().takeIf { it > 0L } ?: positionMs
+                    saveAndReleaseOnce()
                     onUseMpv(pos)
                 },
                 onNextEpisode = if (request.nextEpisode != null && onPlayNextEpisode != null) {
                     {
-                        saveNow(completed = true)
+                        saveAndReleaseOnce(completed = true)
                         onPlayNextEpisode()
                     }
                 } else null,
@@ -597,8 +636,8 @@ fun VodPlayerScreen(
             BufferSettingsDialog(
                 selectedMode = bufferMode,
                 onSelectMode = { mode ->
-                    val pos = controller.getCurrentPositionMs()
-                    saveNow()
+                    val pos = controller.getCurrentPositionMs().takeIf { it > 0L } ?: positionMs
+                    saveAndReleaseOnce()
                     showBufferDialog = false
                     onSelectBufferMode(mode, pos)
                 },
