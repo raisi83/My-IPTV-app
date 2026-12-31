@@ -261,6 +261,36 @@ class MpvControllerTest {
         assertEquals("stop", fakeEngine.commands.last().first())
     }
 
+    @Test
+    fun vodDisconnectNearEndWithoutEofReportsErrorAndBufferingTracksCache() {
+        fakeEngine.durationSec = 600.0
+        controller.playVod("https://example.test/movie.mp4", startPositionMs = 0L)
+        controller.attach(surface)
+        controller.event(MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART)
+
+        fakeEngine.stringProps["paused-for-cache"] = "yes"
+        controller.readHealthSnapshot()
+        assertTrue(controller.isBuffering)
+
+        fakeEngine.stringProps["paused-for-cache"] = "no"
+        controller.readHealthSnapshot()
+        assertFalse(controller.isBuffering)
+
+        fakeEngine.timePosSec = 598.0
+        controller.getPositionMs()
+        fakeEngine.eofReached = false
+        controller.event(MPVLib.MpvEvent.MPV_EVENT_END_FILE)
+        assertEquals(MpvStatus.ERROR, controller.status)
+
+        controller.setDeinterlace(true)
+        assertEquals("mediacodec-copy", fakeEngine.stringProps["hwdec"])
+        assertEquals("yes", fakeEngine.stringProps["deinterlace"])
+
+        controller.setDeinterlace(false)
+        assertEquals("no", fakeEngine.stringProps["deinterlace"])
+        assertEquals("mediacodec,mediacodec-copy", fakeEngine.stringProps["hwdec"])
+    }
+
     private class FakeMpvEngine : MpvEngine {
         var timePosSec: Double? = 0.0
         var durationSec: Double? = 0.0

@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -55,11 +56,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.model.BufferMode
 import com.example.model.MediaTrackOption
 import com.example.model.PlaybackStatus
+import com.example.model.VideoResizeMode
 import com.example.model.VodPlaybackRequest
 import com.example.player.PlayerController
 import com.example.ui.player.BufferSettingsDialog
@@ -86,6 +89,9 @@ fun VodPlayerScreen(
     onSaveProgress: (VodPlaybackRequest, Long, Long, Boolean) -> Unit,
     onPlayNextEpisode: (() -> Unit)?,
     onBack: () -> Unit,
+    defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
+    preferredAudioLanguage: String? = null,
+    preferredSubtitleLanguage: String? = null,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -120,6 +126,15 @@ fun VodPlayerScreen(
     val playPauseFocusRequester = remember { FocusRequester() }
     val currentRequest by rememberUpdatedState(request)
     val currentOnSave by rememberUpdatedState(onSaveProgress)
+    val currentPreferredAudio by rememberUpdatedState(preferredAudioLanguage)
+    val currentPreferredSubtitle by rememberUpdatedState(preferredSubtitleLanguage)
+
+    fun applyPreferredTrackLanguages(player: ExoPlayer) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        builder.setPreferredAudioLanguage(currentPreferredAudio)
+        builder.setPreferredTextLanguage(currentPreferredSubtitle)
+        player.trackSelectionParameters = builder.build()
+    }
 
     fun saveNow(completed: Boolean = false) {
         currentOnSave(
@@ -155,19 +170,35 @@ fun VodPlayerScreen(
         }
     }
 
+    val currentStatus by rememberUpdatedState(playbackStatus)
+    val currentPosition by rememberUpdatedState(positionMs)
+
     DisposableEffect(lifecycleOwner, controller) {
         var stopped = false
+        var pausedBeforeStop = false
+        var endedBeforeStop = false
+        var resumePosBeforeStop = 0L
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> if (stopped) {
                     stopped = false
-                    val p = controller.ensurePlayer()
-                    playerViewRef?.player = p
-                    controller.prepareAndPlayVod(currentRequest.streamUrl, positionMs)
+                    if (!endedBeforeStop) {
+                        val p = controller.ensurePlayer()
+                        applyPreferredTrackLanguages(p)
+                        playerViewRef?.player = p
+                        controller.prepareAndPlayVod(
+                            streamUrl = currentRequest.streamUrl,
+                            startPositionMs = resumePosBeforeStop,
+                            playWhenReady = !pausedBeforeStop,
+                        )
+                    }
                 }
 
                 Lifecycle.Event.ON_STOP -> {
                     stopped = true
+                    pausedBeforeStop = currentStatus is PlaybackStatus.Paused
+                    endedBeforeStop = currentStatus is PlaybackStatus.Ended
+                    resumePosBeforeStop = controller.getCurrentPositionMs().takeIf { it > 0L } ?: currentPosition
                     saveNow()
                     playerViewRef?.player = null
                     controller.release()
@@ -185,28 +216,39 @@ fun VodPlayerScreen(
         }
     }
 
+    LaunchedEffect(controller, preferredAudioLanguage, preferredSubtitleLanguage) {
+        controller.exoPlayer?.let(::applyPreferredTrackLanguages)
+    }
+
     LaunchedEffect(request.contentId, request.contentType) {
         controlsVisible = true
         interactionTick++
         positionMs = request.startPositionMs
         durationMs = 0L
         val p = controller.ensurePlayer()
+        applyPreferredTrackLanguages(p)
         playerViewRef?.player = p
         controller.prepareAndPlayVod(request.streamUrl, request.startPositionMs)
     }
 
-    // Poll position/duration for seek bar & save progress periodically
-    LaunchedEffect(controller, request.contentId, playbackStatus) {
+    // Poll position/duration for seek bar & save progress periodically using live status
+    LaunchedEffect(controller, request.contentId) {
         var tickCount = 0
+        var endedSaved = false
         while (true) {
             positionMs = controller.getCurrentPositionMs()
             durationMs = controller.getDurationMs()
-            if (playbackStatus is PlaybackStatus.Ended) {
-                saveNow(completed = true)
-                break
-            }
-            if (tickCount > 0 && tickCount % 10 == 0 && playbackStatus is PlaybackStatus.Playing) {
-                saveNow()
+            val liveStatus = controller.playbackStatus.value
+            if (liveStatus is PlaybackStatus.Ended) {
+                if (!endedSaved) {
+                    saveNow(completed = true)
+                    endedSaved = true
+                }
+            } else {
+                endedSaved = false
+                if (tickCount > 0 && tickCount % 10 == 0 && liveStatus is PlaybackStatus.Playing) {
+                    saveNow()
+                }
             }
             tickCount++
             delay(500L)
@@ -241,6 +283,7 @@ fun VodPlayerScreen(
                 when (keyEvent.key) {
                     Key.MediaPlayPause -> {
                         controller.togglePlayPause()
+                        if (controller.playbackStatus.value is PlaybackStatus.Paused) saveNow()
                         controlsVisible = true; interactionTick++
                         true
                     }
@@ -253,6 +296,7 @@ fun VodPlayerScreen(
 
                     Key.MediaPause -> {
                         controller.setPaused(true)
+                        saveNow()
                         controlsVisible = true; interactionTick++
                         true
                     }
@@ -260,6 +304,7 @@ fun VodPlayerScreen(
                     Key.MediaRewind -> {
                         controller.seekBy(-10_000L)
                         positionMs = controller.getCurrentPositionMs()
+                        saveNow()
                         controlsVisible = true; interactionTick++
                         true
                     }
@@ -267,6 +312,7 @@ fun VodPlayerScreen(
                     Key.MediaFastForward -> {
                         controller.seekBy(10_000L)
                         positionMs = controller.getCurrentPositionMs()
+                        saveNow()
                         controlsVisible = true; interactionTick++
                         true
                     }
@@ -278,6 +324,7 @@ fun VodPlayerScreen(
 
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (rootFocused && controlsVisible) {
                         controller.togglePlayPause()
+                        if (controller.playbackStatus.value is PlaybackStatus.Paused) saveNow()
                         interactionTick++
                         true
                     } else if (!controlsVisible || rootFocused) {
@@ -326,7 +373,13 @@ fun VodPlayerScreen(
     ) {
         AndroidView(
             modifier = Modifier
-                .fillMaxSize()
+                .then(
+                    if (defaultResizeMode == VideoResizeMode.RATIO_16_9) {
+                        Modifier.aspectRatio(16f / 9f).align(Alignment.Center)
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+                )
                 .testTag("vod_media3_view"),
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -340,6 +393,7 @@ fun VodPlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
                     player = controller.ensurePlayer()
+                    resizeMode = defaultResizeMode.toMedia3ResizeMode()
                     playerViewRef = this
                 }
             },
@@ -347,6 +401,10 @@ fun VodPlayerScreen(
                 playerViewRef = view
                 val expected = controller.exoPlayer
                 if (view.player !== expected) view.player = expected
+                val targetResize = defaultResizeMode.toMedia3ResizeMode()
+                if (view.resizeMode != targetResize) {
+                    view.resizeMode = targetResize
+                }
                 val targetSubtitleVis = if (brightnessSettings.isDimmed) {
                     android.view.View.INVISIBLE
                 } else {
@@ -391,7 +449,12 @@ fun VodPlayerScreen(
                     color = Color.White,
                 )
                 Button(
-                    onClick = { onUseMpv(controller.getCurrentPositionMs()) },
+                    onClick = {
+                        val pos = controller.getCurrentPositionMs().takeIf { it > 0L } ?: positionMs
+                        saveNow()
+                        controller.release()
+                        onUseMpv(pos)
+                    },
                     modifier = Modifier.dpadIconFocusRing(),
                 ) {
                     Text(text = stringResource(R.string.player_use_mpv))
@@ -452,7 +515,7 @@ fun VodPlayerScreen(
                 onTogglePlayPause = {
                     interactionTick++
                     controller.togglePlayPause()
-                    if (playbackStatus is PlaybackStatus.Playing) saveNow()
+                    if (controller.playbackStatus.value is PlaybackStatus.Paused) saveNow()
                 },
                 onRewind10s = {
                     interactionTick++

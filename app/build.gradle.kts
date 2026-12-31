@@ -46,6 +46,7 @@ android {
       isCrunchPngs = true
       isMinifyEnabled = true
       isShrinkResources = true
+      ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
@@ -56,6 +57,7 @@ android {
     create("tv") {
       initWith(getByName("debug"))
       isDebuggable = false
+      ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
       matchingFallbacks += "release"
     }
   }
@@ -102,7 +104,7 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.exoplayer.hls)
   implementation(libs.androidx.media3.ui)
-  implementation("dev.jdtech.mpv:libmpv:1.0.0")
+  implementation(libs.dev.jdtech.libmpv)
   implementation(libs.coil.compose)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)

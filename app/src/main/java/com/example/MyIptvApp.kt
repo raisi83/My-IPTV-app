@@ -251,6 +251,7 @@ fun MyIptvApp(
                     defaultResizeMode = playbackSettings.defaultResizeMode,
                     preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                     preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
+                    mpvDeinterlace = playbackSettings.mpvDeinterlace,
                 )
             } else {
                 VodPlayerScreen(
@@ -267,6 +268,9 @@ fun MyIptvApp(
                     onSaveProgress = { _, _, _, _ -> },
                     onPlayNextEpisode = null,
                     onBack = { activeCatchupPlayback = null },
+                    defaultResizeMode = playbackSettings.defaultResizeMode,
+                    preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
+                    preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                 )
             }
         }
@@ -300,6 +304,7 @@ fun MyIptvApp(
                     defaultResizeMode = playbackSettings.defaultResizeMode,
                     preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                     preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
+                    mpvDeinterlace = playbackSettings.mpvDeinterlace,
                 )
             } else {
                 VodPlayerScreen(
@@ -316,6 +321,9 @@ fun MyIptvApp(
                     onSaveProgress = vodViewModel::savePlaybackProgress,
                     onPlayNextEpisode = activeVodPlayback.nextEpisode?.let { { vodViewModel.playNextEpisode() } },
                     onBack = vodViewModel::closePlayback,
+                    defaultResizeMode = playbackSettings.defaultResizeMode,
+                    preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
+                    preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
                 )
             }
         }
@@ -396,9 +404,10 @@ fun MyIptvApp(
                         defaultResizeMode = playbackSettings.defaultResizeMode,
                         preferredAudioLanguage = playbackSettings.preferredAudioLanguage.isoCode,
                         preferredSubtitleLanguage = playbackSettings.preferredSubtitleLanguage.isoCode,
+                        mpvDeinterlace = playbackSettings.mpvDeinterlace,
                         sourceStore = channelSourceStore,
                     )
-                } else key(activeChannel.id) {
+                } else {
                     PlayerScreen(
                         channel = activeChannel,
                         onAutoFallback = { if (!engineChosenForChannel) fallbackToMpv = true },

@@ -77,6 +77,7 @@ fun VodMpvPlayerScreen(
     defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
     preferredAudioLanguage: String? = null,
     preferredSubtitleLanguage: String? = null,
+    mpvDeinterlace: Boolean = false,
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -88,6 +89,9 @@ fun VodMpvPlayerScreen(
     }
     LaunchedEffect(controller, preferredAudioLanguage, preferredSubtitleLanguage) {
         controller.setPreferredLanguages(preferredAudioLanguage, preferredSubtitleLanguage)
+    }
+    LaunchedEffect(controller, mpvDeinterlace) {
+        controller.setDeinterlace(mpvDeinterlace)
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
@@ -174,6 +178,7 @@ fun VodMpvPlayerScreen(
         while (true) {
             positionMs = controller.getPositionMs()
             durationMs = controller.getDurationMs()
+            controller.refreshBufferingState()
             if (controller.status == MpvStatus.ENDED) {
                 saveNow(completed = true)
                 break
@@ -311,7 +316,9 @@ fun VodMpvPlayerScreen(
 
         AppBrightnessDimmerOverlay()
 
-        if (controller.status == MpvStatus.LOADING) {
+        if (controller.status == MpvStatus.LOADING ||
+            (controller.status == MpvStatus.PLAYING && !controller.paused && controller.isBuffering)
+        ) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 

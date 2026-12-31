@@ -64,6 +64,7 @@ class PlayerController(
     private var currentChannel: Channel? = null
     private var currentVodUrl: String? = null
     private var currentVodStartMs: Long = 0L
+    private var behindLiveWindowRetries: Int = 0
 
     private val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
@@ -74,7 +75,7 @@ class PlayerController(
         get() = !audioFocusFollowsMute || !_isMuted.value
 
     private val dataSourceFactory by lazy {
-        val okHttpDataSourceFactory = OkHttpDataSource.Factory(HttpClientProvider.client)
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(HttpClientProvider.streamingClient)
             .setUserAgent(HttpClientProvider.USER_AGENT)
         DefaultDataSource.Factory(context, okHttpDataSourceFactory)
     }
@@ -121,8 +122,8 @@ class PlayerController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            // A live HLS stream moved past our position: jump back to the live edge.
-            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            // A live HLS stream moved past our position: jump back to the live edge (capped).
+            if (consumeBehindLiveWindowRetry(error.errorCode)) {
                 _exoPlayer?.let { player ->
                     player.seekToDefaultPosition()
                     player.prepare()
@@ -137,6 +138,7 @@ class PlayerController(
         currentChannel = channel
         currentVodUrl = null
         currentVodStartMs = 0L
+        behindLiveWindowRetries = 0
         _videoResolution.value = null
 
         if (!M3uParser.isValidHttpUrl(channel.streamUrl)) {
@@ -159,10 +161,15 @@ class PlayerController(
         player.prepare()
     }
 
-    fun prepareAndPlayVod(streamUrl: String, startPositionMs: Long = 0L) {
+    fun prepareAndPlayVod(
+        streamUrl: String,
+        startPositionMs: Long = 0L,
+        playWhenReady: Boolean = true,
+    ) {
         currentChannel = null
         currentVodUrl = streamUrl
         currentVodStartMs = startPositionMs.coerceAtLeast(0L)
+        behindLiveWindowRetries = 0
         _videoResolution.value = null
 
         if (!M3uParser.isValidHttpUrl(streamUrl)) {
@@ -176,7 +183,7 @@ class PlayerController(
         }
 
         val player = ensurePlayer()
-        _playbackStatus.value = PlaybackStatus.Buffering
+        _playbackStatus.value = if (playWhenReady) PlaybackStatus.Buffering else PlaybackStatus.Paused
 
         val mediaSource = buildVodMediaSource(streamUrl)
         if (currentVodStartMs > 0L) {
@@ -185,8 +192,19 @@ class PlayerController(
             player.setMediaSource(mediaSource)
         }
         player.volume = if (_isMuted.value) 0f else 1f
-        player.playWhenReady = true
+        player.playWhenReady = playWhenReady
         player.prepare()
+    }
+
+    /** Stops the active stream cleanly before probing/switching to a new channel on a reused engine. */
+    fun stopForSwitch() {
+        behindLiveWindowRetries = 0
+        _videoResolution.value = null
+        _playbackStatus.value = PlaybackStatus.Buffering
+        _exoPlayer?.let { player ->
+            player.stop()
+            player.clearMediaItems()
+        }
     }
 
     fun retry() {
@@ -368,6 +386,7 @@ class PlayerController(
     }
 
     fun release() {
+        behindLiveWindowRetries = 0
         val player = _exoPlayer ?: return
         _exoPlayer = null
         player.removeListener(playerListener)
@@ -425,6 +444,10 @@ class PlayerController(
         }
         if (player.playerError != null) return
 
+        if (player.playbackState == Player.STATE_READY) {
+            behindLiveWindowRetries = 0
+        }
+
         _playbackStatus.value = when (player.playbackState) {
             Player.STATE_IDLE -> PlaybackStatus.Idle
             Player.STATE_BUFFERING -> PlaybackStatus.Buffering
@@ -436,57 +459,85 @@ class PlayerController(
         }
     }
 
-    private fun mapPlaybackError(error: PlaybackException): PlaybackError {
-        val cause = error.cause
-        val kind = when {
-            cause is SocketTimeoutException ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> {
-                PlaybackErrorKind.TIMEOUT
-            }
+    internal fun consumeBehindLiveWindowRetry(errorCode: Int): Boolean {
+        if (errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return false
+        if (behindLiveWindowRetries >= MAX_BEHIND_LIVE_WINDOW_RETRIES) return false
+        behindLiveWindowRetries++
+        return true
+    }
 
-            cause is UnknownHostException ||
-                cause is HttpDataSource.HttpDataSourceException ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
-                PlaybackErrorKind.NETWORK
-            }
+    internal companion object {
+        const val MAX_BEHIND_LIVE_WINDOW_RETRIES = 3
 
-            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> {
-                PlaybackErrorKind.INVALID_SOURCE
+        internal fun collectCauses(root: Throwable?, maxDepth: Int = 8): List<Throwable> {
+            if (root == null) return emptyList()
+            val visited = HashSet<Throwable>()
+            val result = mutableListOf<Throwable>()
+            var current: Throwable? = root
+            while (current != null && result.size < maxDepth && visited.add(current)) {
+                result.add(current)
+                current = current.cause
             }
-
-            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
-                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> {
-                PlaybackErrorKind.CODEC
-            }
-
-            else -> PlaybackErrorKind.UNKNOWN
+            return result
         }
 
-        val httpStatusCode = if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
-            val httpCause = cause as? HttpDataSource.InvalidResponseCodeException
-            httpCause?.responseCode
-        } else {
-            null
-        }
+        internal fun mapPlaybackError(error: PlaybackException): PlaybackError {
+            val causes = collectCauses(error.cause)
+            val httpStatusCause = causes.firstOrNull {
+                it is HttpDataSource.InvalidResponseCodeException
+            } as? HttpDataSource.InvalidResponseCodeException
+            val hasTimeout = causes.any { it is SocketTimeoutException }
+            val hasNetworkCause = causes.any {
+                it is UnknownHostException ||
+                    it is HttpDataSource.CleartextNotPermittedException ||
+                    it is HttpDataSource.HttpDataSourceException
+            }
 
-        val detail = if (httpStatusCode != null) {
-            ""
-        } else {
-            error.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: error.errorCodeName
-        }
+            val kind = when {
+                hasTimeout ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> {
+                    PlaybackErrorKind.TIMEOUT
+                }
 
-        return PlaybackError(
-            kind = kind,
-            detail = detail,
-            errorCodeName = error.errorCodeName,
-            httpStatusCode = httpStatusCode,
-        )
+                hasNetworkCause ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                    PlaybackErrorKind.NETWORK
+                }
+
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> {
+                    PlaybackErrorKind.INVALID_SOURCE
+                }
+
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> {
+                    PlaybackErrorKind.CODEC
+                }
+
+                else -> PlaybackErrorKind.UNKNOWN
+            }
+
+            val httpStatusCode = httpStatusCause?.responseCode
+
+            val detail = if (httpStatusCode != null) {
+                ""
+            } else {
+                error.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: error.errorCodeName
+            }
+
+            return PlaybackError(
+                kind = kind,
+                detail = detail,
+                errorCodeName = error.errorCodeName,
+                httpStatusCode = httpStatusCode,
+            )
+        }
     }
 }

@@ -128,6 +128,7 @@ fun MpvPlayerScreen(
     defaultResizeMode: VideoResizeMode = VideoResizeMode.FIT,
     preferredAudioLanguage: String? = null,
     preferredSubtitleLanguage: String? = null,
+    mpvDeinterlace: Boolean = false,
     sourceStore: ChannelSourceStore? = null,
 ) {
     val context = LocalContext.current
@@ -231,6 +232,14 @@ fun MpvPlayerScreen(
 
     LaunchedEffect(controller, preferredAudioLanguage, preferredSubtitleLanguage) {
         controller.setPreferredLanguages(preferredAudioLanguage, preferredSubtitleLanguage)
+    }
+
+    LaunchedEffect(controller, mpvDeinterlace) {
+        controller.setDeinterlace(mpvDeinterlace)
+    }
+
+    LaunchedEffect(controller, mpvDeinterlace) {
+        controller.setDeinterlace(mpvDeinterlace)
     }
 
     val isMultiSource = orderedSources.size > 1
@@ -412,8 +421,19 @@ fun MpvPlayerScreen(
     }
 
     DisposableEffect(controller, lifecycleOwner) {
+        var pausedByStop = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) controller.pause(true)
+            when (event) {
+                Lifecycle.Event.ON_STOP -> if (!controller.paused) {
+                    pausedByStop = true
+                    controller.pause(true)
+                }
+                Lifecycle.Event.ON_START -> if (pausedByStop) {
+                    pausedByStop = false
+                    controller.pause(false)
+                }
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -688,7 +708,9 @@ fun MpvPlayerScreen(
 
         AppBrightnessDimmerOverlay()
 
-        if (controller.status == MpvStatus.LOADING) {
+        if (controller.status == MpvStatus.LOADING ||
+            (controller.status == MpvStatus.PLAYING && !controller.paused && controller.isBuffering)
+        ) {
             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
         }
 

@@ -209,9 +209,14 @@ class MultiSourceFailoverManager(
                     }
                 }
             } else {
-                // No time-pos yet right after PLAYING event; use lastPosAdvancedAtMs grace window.
+                // Live TS/HLS streams may not report time-pos promptly while frames play smoothly.
+                val graceMs = if (sample.videoWidth > 0 && sample.videoHeight > 0) {
+                    maxOf(freezeThresholdMs * 2L, 20_000L)
+                } else {
+                    freezeThresholdMs
+                }
                 val lastAdvance = lastPosAdvancedAtMs ?: now.also { lastPosAdvancedAtMs = it }
-                if (now - lastAdvance >= freezeThresholdMs) {
+                if (now - lastAdvance >= graceMs) {
                     return handleFailure(current, FailoverReason.FRAME_FREEZE, now)
                 }
             }

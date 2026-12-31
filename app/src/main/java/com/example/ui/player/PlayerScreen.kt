@@ -21,12 +21,18 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -92,13 +98,16 @@ import com.example.ui.tv.LocalBrightnessSettings
 import com.example.ui.tv.TvPlayerBottomInfoBar
 import com.example.ui.tv.TvPlayerChannelDrawer
 import com.example.ui.tv.TvPlayerOptionsDialog
-import androidx.compose.runtime.collectAsState
 import com.example.model.StreamSourceDefaults
+import com.example.model.StreamSourceEntry
+import com.example.model.StreamSourceHealth
+import com.example.model.StreamSourcePriority
 import com.example.player.StreamHealthProbe
 import com.example.storage.ChannelSourceStore
 import com.example.ui.playlist.ChannelSourcesDialog
 import com.example.ui.tv.UndimmedMedia3SubtitleOverlay
 import com.example.ui.tv.rememberBrightnessSummary
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -139,18 +148,44 @@ fun PlayerScreen(
     val allSources = remember(channel, sourceConfig) {
         StreamSourceDefaults.buildAllSources(channel, sourceConfig)
     }
+    val orderedSources = remember(allSources, sourceConfig.lastSuccessfulSourceId) {
+        StreamSourceDefaults.buildPlaybackOrder(allSources, sourceConfig.lastSuccessfulSourceId)
+    }
     var showServersDialog by remember { mutableStateOf(false) }
     var showManageSourcesDialog by remember { mutableStateOf(false) }
     var testingSourceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var activeSourceId by remember(channel.id, channel.streamUrl) {
-        mutableStateOf(StreamSourceDefaults.PLAYLIST_DEFAULT_ID)
+        mutableStateOf(orderedSources.firstOrNull()?.id ?: StreamSourceDefaults.PLAYLIST_DEFAULT_ID)
     }
+    var activeStreamUrl by remember(channel.id, channel.streamUrl) {
+        mutableStateOf(orderedSources.firstOrNull()?.url ?: channel.streamUrl)
+    }
+    var switchingBannerText by remember(channel.id, channel.streamUrl) { mutableStateOf<String?>(null) }
+    var isProbing by remember(channel.id, channel.streamUrl) { mutableStateOf(false) }
+    val playbackGenRef = remember { AtomicInteger(0) }
+    val attemptedSourceIds = remember(channel.id, channel.streamUrl) { mutableSetOf<String>() }
     val activeServerSummary = remember(allSources, activeSourceId) {
         if (allSources.size > 1) {
             val idx = allSources.indexOfFirst { it.id == activeSourceId }.coerceAtLeast(0)
             context.getString(R.string.sources_active_short, idx + 1, allSources.size)
         } else {
             null
+        }
+    }
+    val switchTargetText: (StreamSourceEntry) -> String = { entry ->
+        val priorityName = context.getString(
+            when (entry.priority) {
+                StreamSourcePriority.PRIMARY -> R.string.sources_priority_primary
+                StreamSourcePriority.BACKUP -> R.string.sources_priority_backup
+                StreamSourcePriority.EMERGENCY -> R.string.sources_priority_emergency
+            }
+        )
+        context.getString(R.string.sources_failover_switching, priorityName)
+    }
+    LaunchedEffect(switchingBannerText) {
+        if (switchingBannerText != null) {
+            delay(3_200L)
+            switchingBannerText = null
         }
     }
     val view = LocalView.current
@@ -185,10 +220,22 @@ fun PlayerScreen(
     var interactionTick by remember { mutableIntStateOf(0) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     val currentChannel by rememberUpdatedState(channel)
+    val currentActiveStreamUrl by rememberUpdatedState(activeStreamUrl)
+    val currentActiveSourceId by rememberUpdatedState(activeSourceId)
+    val currentOrderedSources by rememberUpdatedState(orderedSources)
+    val currentPreferredAudio by rememberUpdatedState(preferredAudioLanguage)
+    val currentPreferredSubtitle by rememberUpdatedState(preferredSubtitleLanguage)
     val rootFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
     val errorRetryFocusRequester = remember { FocusRequester() }
     var rootIsDirectlyFocused by remember { mutableStateOf(false) }
+
+    fun applyPreferredTrackLanguages(player: androidx.media3.exoplayer.ExoPlayer) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        builder.setPreferredAudioLanguage(currentPreferredAudio)
+        builder.setPreferredTextLanguage(currentPreferredSubtitle)
+        player.trackSelectionParameters = builder.build()
+    }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val openDrawerKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
     val scope = rememberCoroutineScope()
@@ -222,6 +269,8 @@ fun PlayerScreen(
     // Keep back gesture / button stepping cleanly one level up on TV, or returning on phone
     BackHandler {
         when {
+            showManageSourcesDialog -> { showManageSourcesDialog = false; interactionTick++ }
+            showServersDialog -> { showServersDialog = false; interactionTick++ }
             showOptionsDialog -> { showOptionsDialog = false; interactionTick++ }
             showBrightnessDialog -> { showBrightnessDialog = false; interactionTick++ }
             showBufferDialog -> { showBufferDialog = false; interactionTick++ }
@@ -263,8 +312,9 @@ fun PlayerScreen(
                     if (releasedOnStop) {
                         releasedOnStop = false
                         val player = controller.ensurePlayer()
+                        applyPreferredTrackLanguages(player)
                         playerViewRef?.player = player
-                        controller.prepareAndPlay(currentChannel)
+                        controller.prepareAndPlay(currentChannel.copy(streamUrl = currentActiveStreamUrl))
                     }
                 }
 
@@ -285,16 +335,78 @@ fun PlayerScreen(
         }
     }
 
-    // Live stream recovery: reconnect a few times, then let mpv try what ExoPlayer cannot play.
-    var autoRetries by remember(channel.streamUrl) { mutableIntStateOf(0) }
-    LaunchedEffect(controller, playbackStatus) {
+    // Apply live preferred audio/subtitle language updates on the active ExoPlayer instance.
+    LaunchedEffect(controller, preferredAudioLanguage, preferredSubtitleLanguage) {
+        controller.exoPlayer?.let(::applyPreferredTrackLanguages)
+    }
+
+    // Live stream recovery: record healthy server, fail over across configured sources first,
+    // then retry briefly and let mpv try what ExoPlayer cannot play.
+    var autoRetries by remember(channel.id, channel.streamUrl) { mutableIntStateOf(0) }
+    LaunchedEffect(controller, playbackStatus, isProbing) {
+        if (isProbing) return@LaunchedEffect
+        val gen = playbackGenRef.get()
         val status = playbackStatus
         if (status is PlaybackStatus.Playing) {
             delay(10_000L)
+            if (gen != playbackGenRef.get()) return@LaunchedEffect
             autoRetries = 0
+            attemptedSourceIds.clear()
+            effectiveSourceStore.recordSuccess(
+                channel = currentChannel,
+                sourceId = currentActiveSourceId,
+                latencyMs = null,
+                detectedQuality = videoResolution,
+            )
             return@LaunchedEffect
         }
         val error = (status as? PlaybackStatus.Error)?.error
+        val failedOrEnded = status is PlaybackStatus.Ended || error != null
+        if (!failedOrEnded) return@LaunchedEffect
+
+        if (error != null) {
+            effectiveSourceStore.recordFailure(
+                channel = currentChannel,
+                sourceId = currentActiveSourceId,
+                status = StreamSourceHealth.ERROR,
+                errorCode = error.httpStatusCode,
+            )
+        }
+
+        val candidates = currentOrderedSources
+        if (candidates.size > 1) {
+            attemptedSourceIds.add(currentActiveSourceId)
+            var nextCandidate = candidates.firstOrNull { it.id !in attemptedSourceIds }
+            if (nextCandidate != null) {
+                isProbing = true
+                try {
+                    while (nextCandidate != null) {
+                        if (gen != playbackGenRef.get()) return@LaunchedEffect
+                        val probeRes = healthProbe.probe(nextCandidate)
+                        if (gen != playbackGenRef.get()) return@LaunchedEffect
+                        effectiveSourceStore.recordProbeResult(currentChannel, probeRes)
+                        if (probeRes.status == StreamSourceHealth.ONLINE || probeRes.status == StreamSourceHealth.SLOW) {
+                            break
+                        }
+                        attemptedSourceIds.add(nextCandidate.id)
+                        nextCandidate = candidates.firstOrNull { it.id !in attemptedSourceIds }
+                    }
+                } finally {
+                    if (gen == playbackGenRef.get()) isProbing = false
+                }
+                if (gen != playbackGenRef.get()) return@LaunchedEffect
+                val chosen = nextCandidate
+                if (chosen != null) {
+                    activeSourceId = chosen.id
+                    activeStreamUrl = chosen.url
+                    autoRetries = 0
+                    switchingBannerText = switchTargetText(chosen)
+                    controller.prepareAndPlay(currentChannel.copy(streamUrl = chosen.url))
+                    return@LaunchedEffect
+                }
+            }
+        }
+
         // Bad addresses and HTTP refusals would fail the same way in either engine.
         if (error != null && (error.kind == PlaybackErrorKind.INVALID_URL || error.httpStatusCode != null)) {
             return@LaunchedEffect
@@ -303,35 +415,85 @@ fun PlayerScreen(
             error?.kind == PlaybackErrorKind.NETWORK || error?.kind == PlaybackErrorKind.TIMEOUT
         if (connectionLost && autoRetries < 2) {
             delay(3_000L)
+            if (gen != playbackGenRef.get()) return@LaunchedEffect
             autoRetries++
             controller.retry()
         } else if (error != null) {
             delay(1_000L)
+            if (gen != playbackGenRef.get()) return@LaunchedEffect
             onAutoFallback()
         }
     }
 
     // Prepare selected channel whenever the user taps/zaps to a new channel or switches quality
-    LaunchedEffect(channel.id, channel.streamUrl, preferredAudioLanguage, preferredSubtitleLanguage) {
+    LaunchedEffect(channel.id, channel.streamUrl) {
+        val gen = playbackGenRef.incrementAndGet()
         controlsVisible = true
         interactionTick++
-        val player = controller.ensurePlayer()
-        if (preferredAudioLanguage != null || preferredSubtitleLanguage != null) {
-            val builder = player.trackSelectionParameters.buildUpon()
-            preferredAudioLanguage?.let { builder.setPreferredAudioLanguage(it) }
-            preferredSubtitleLanguage?.let { builder.setPreferredTextLanguage(it) }
-            player.trackSelectionParameters = builder.build()
+        switchingBannerText = null
+        testingSourceIds = emptySet()
+        showQualityDialog = false
+        showServersDialog = false
+        showManageSourcesDialog = false
+        autoRetries = 0
+        attemptedSourceIds.clear()
+        controller.stopForSwitch()
+
+        val candidates = effectiveSourceStore.getPlaybackOrder(channel)
+        val chosen = if (candidates.size > 1) {
+            isProbing = true
+            try {
+                var healthy: StreamSourceEntry? = null
+                for (candidate in candidates) {
+                    if (gen != playbackGenRef.get()) return@LaunchedEffect
+                    val res = healthProbe.probe(candidate)
+                    if (gen != playbackGenRef.get()) return@LaunchedEffect
+                    effectiveSourceStore.recordProbeResult(channel, res)
+                    if (res.status == StreamSourceHealth.ONLINE || res.status == StreamSourceHealth.SLOW) {
+                        healthy = candidate
+                        break
+                    }
+                }
+                // Fall back to first priority entry if every probe failed so servers that block GET still play.
+                healthy ?: candidates.first()
+            } finally {
+                if (gen == playbackGenRef.get()) isProbing = false
+            }
+        } else {
+            candidates.firstOrNull()
         }
+        if (gen != playbackGenRef.get()) return@LaunchedEffect
+
+        val targetUrl = chosen?.url ?: channel.streamUrl
+        if (chosen != null) {
+            activeSourceId = chosen.id
+            activeStreamUrl = chosen.url
+            if (candidates.size > 1 && chosen.id != candidates.first().id) {
+                switchingBannerText = switchTargetText(chosen)
+            }
+        } else {
+            activeSourceId = StreamSourceDefaults.PLAYLIST_DEFAULT_ID
+            activeStreamUrl = channel.streamUrl
+        }
+        val player = controller.ensurePlayer()
+        applyPreferredTrackLanguages(player)
         playerViewRef?.player = player
-        controller.prepareAndPlay(channel)
+        controller.prepareAndPlay(channel.copy(streamUrl = targetUrl))
     }
 
     // Ensure the player container holds remote focus when controls hide or player opens
-    LaunchedEffect(controlsVisible, showChannelDrawer, showOptionsDialog, playbackStatus is PlaybackStatus.Error) {
-        if (playbackStatus is PlaybackStatus.Error) {
+    LaunchedEffect(
+        controlsVisible,
+        showChannelDrawer,
+        showOptionsDialog,
+        showServersDialog,
+        showManageSourcesDialog,
+        playbackStatus is PlaybackStatus.Error,
+    ) {
+        if (playbackStatus is PlaybackStatus.Error && !showServersDialog && !showManageSourcesDialog) {
             delay(80L)
             runCatching { errorRetryFocusRequester.requestFocus() }
-        } else if (!controlsVisible && !showChannelDrawer && !showOptionsDialog) {
+        } else if (!controlsVisible && !showChannelDrawer && !showOptionsDialog && !showServersDialog && !showManageSourcesDialog) {
             runCatching { rootFocusRequester.requestFocus() }
         }
     }
@@ -350,6 +512,8 @@ fun PlayerScreen(
         showSleepDialog,
         showChannelDrawer,
         showOptionsDialog,
+        showServersDialog,
+        showManageSourcesDialog,
         playbackStatus,
         interactionTick,
     ) {
@@ -361,6 +525,8 @@ fun PlayerScreen(
             !showSleepDialog &&
             !showChannelDrawer &&
             !showOptionsDialog &&
+            !showServersDialog &&
+            !showManageSourcesDialog &&
             playbackStatus is PlaybackStatus.Playing
         ) {
             delay(4_500L)
@@ -399,7 +565,7 @@ fun PlayerScreen(
                     keyEvent.key == Key.Enter ||
                     keyEvent.key == Key.NumPadEnter
 
-                if (isTvDevice && isOkKey && !showChannelDrawer && !showOptionsDialog && errorState == null &&
+                if (isTvDevice && isOkKey && !showChannelDrawer && !showOptionsDialog && !showServersDialog && !showManageSourcesDialog && errorState == null &&
                     (!controlsVisible || rootIsDirectlyFocused)
                 ) {
                     if (keyEvent.type == KeyEventType.KeyDown) {
@@ -461,7 +627,7 @@ fun PlayerScreen(
                         controlsVisible = true; interactionTick++; onPreviousChannel(); true
                     } else false
 
-                    Key.Menu -> if (isTvDevice && !showChannelDrawer && !showOptionsDialog && errorState == null) {
+                    Key.Menu -> if (isTvDevice && !showChannelDrawer && !showOptionsDialog && !showServersDialog && !showManageSourcesDialog && errorState == null) {
                         showOptionsDialog = true; interactionTick++; true
                     } else false
 
@@ -610,6 +776,35 @@ fun PlayerScreen(
                         text = stringResource(R.string.player_buffering),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+        }
+
+        switchingBannerText?.let { bannerText ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 18.dp)
+                    .testTag("exo_failover_banner"),
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xD90F172A),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Dns,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = bannerText,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
@@ -912,8 +1107,14 @@ fun PlayerScreen(
                 statsBySourceId = sourceConfig.statsBySourceId,
                 testingSourceIds = testingSourceIds,
                 onSelectSource = { selected ->
+                    playbackGenRef.incrementAndGet()
+                    isProbing = false
+                    attemptedSourceIds.clear()
+                    autoRetries = 0
                     showServersDialog = false
                     activeSourceId = selected.id
+                    activeStreamUrl = selected.url
+                    switchingBannerText = switchTargetText(selected)
                     interactionTick++
                     controller.prepareAndPlay(currentChannel.copy(streamUrl = selected.url))
                 },

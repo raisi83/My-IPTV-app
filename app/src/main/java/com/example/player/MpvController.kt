@@ -39,6 +39,7 @@ internal interface MpvEngine {
     fun getPropertyString(name: String): String?
     fun command(cmd: Array<String>)
     fun removeObserver(observer: MPVLib.EventObserver)
+    fun removeLogObserver(observer: MPVLib.LogObserver) = Unit
     fun destroy()
 }
 
@@ -63,6 +64,7 @@ private class LibMpvEngine(private val lib: MPVLib) : MpvEngine {
     }
 
     override fun removeObserver(observer: MPVLib.EventObserver) = lib.removeObserver(observer)
+    override fun removeLogObserver(observer: MPVLib.LogObserver) = lib.removeLogObserver(observer)
     override fun destroy() = lib.destroy()
 }
 
@@ -72,12 +74,14 @@ class MpvController internal constructor(
     private val requestAudioFocus: () -> Unit,
     private val abandonAudioFocus: () -> Unit,
     private val runOnMain: (Runnable) -> Unit = { it.run() },
-) : MPVLib.EventObserver {
+) : MPVLib.EventObserver, MPVLib.LogObserver {
     var status by mutableStateOf(if (mpv == null) MpvStatus.ERROR else MpvStatus.LOADING)
         private set
     var paused by mutableStateOf(false)
         private set
     var isMuted by mutableStateOf(false)
+        private set
+    var isBuffering by mutableStateOf(false)
         private set
 
     /** True while a VOD resume seek has not yet been applied and settled by mpv. */
@@ -94,6 +98,7 @@ class MpvController internal constructor(
     private var lastPositionMs: Long = 0L
     private var lastDurationMs: Long = 0L
     private var currentResizeMode: VideoResizeMode = VideoResizeMode.FIT
+    private var currentDeinterlace: Boolean = false
     private var preferredAudioLang: String? = null
     private var preferredSubtitleLang: String? = null
 
@@ -126,6 +131,7 @@ class MpvController internal constructor(
             LocaleHelper.wrapContext(context).getString(R.string.track_numbered, number)
         }
         val deinterlaceEnabled = PlaybackPreferences(context).load().mpvDeinterlace
+        currentDeinterlace = deinterlaceEnabled
         audioManager = manager
         focusRequest = request
 
@@ -149,11 +155,12 @@ class MpvController internal constructor(
                 setOptionString("cache-secs", bufferMode.mpvCacheSecs.toString())
                 setOptionString("demuxer-max-bytes", bufferMode.mpvDemuxerMaxBytes)
                 setOptionString("demuxer-max-back-bytes", "8MiB")
-                setOptionString("msg-level", "all=no")
-                init()
+                setOptionString("msg-level", "all=error")
                 setOptionString("force-window", "no")
                 setOptionString("idle", "yes")
+                init()
                 addObserver(this@MpvController)
+                addLogObserver(this@MpvController)
             }?.let(::LibMpvEngine)
         } catch (e: Throwable) {
             AppLogger.e("MpvController", "Failed to initialize libmpv", e)
@@ -257,6 +264,21 @@ class MpvController internal constructor(
         applyPreferredLanguages(mpv ?: return, audioIso, subtitleIso)
     }
 
+    fun setDeinterlace(enabled: Boolean) {
+        if (currentDeinterlace == enabled) return
+        currentDeinterlace = enabled
+        val player = mpv ?: return
+        runCatching {
+            if (enabled) {
+                player.setPropertyString("hwdec", "mediacodec-copy")
+                player.setPropertyString("deinterlace", "yes")
+            } else {
+                player.setPropertyString("deinterlace", "no")
+                player.setPropertyString("hwdec", "mediacodec,mediacodec-copy")
+            }
+        }
+    }
+
     /** Stops the active stream cleanly before probing/switching to a new channel on a reused engine. */
     fun stopForSwitch() {
         val player = mpv ?: return
@@ -266,6 +288,7 @@ class MpvController internal constructor(
         lastPositionMs = 0L
         lastDurationMs = 0L
         paused = false
+        isBuffering = false
         resumeOnFocusGain = false
         url = null
         status = MpvStatus.LOADING
@@ -335,6 +358,7 @@ class MpvController internal constructor(
         val pausedForCache = runCatching {
             player.getPropertyString("paused-for-cache") == "yes"
         }.getOrDefault(false)
+        isBuffering = pausedForCache
         val width = runCatching {
             player.getPropertyString("width")?.toIntOrNull() ?: 0
         }.getOrDefault(0)
@@ -347,6 +371,13 @@ class MpvController internal constructor(
             videoWidth = width,
             videoHeight = height,
         )
+    }
+
+    fun refreshBufferingState() {
+        val player = mpv ?: return
+        isBuffering = runCatching {
+            player.getPropertyString("paused-for-cache") == "yes"
+        }.getOrDefault(false)
     }
 
     fun seekTo(positionMs: Long) {
@@ -430,7 +461,7 @@ class MpvController internal constructor(
     fun attach(surface: Surface) {
         val player = mpv ?: return
         player.attachSurface(surface)
-        player.setOptionString("force-window", "yes")
+        player.setPropertyString("force-window", "yes")
         player.setPropertyString("vo", "gpu")
         surfaceAttached = true
         if (isVod && status == MpvStatus.ENDED) {
@@ -454,9 +485,10 @@ class MpvController internal constructor(
             getPositionMs()
         }
         surfaceAttached = false
+        isBuffering = false
         player.command(arrayOf("stop"))
         player.setPropertyString("vo", "null")
-        player.setOptionString("force-window", "no")
+        player.setPropertyString("force-window", "no")
         player.detachSurface()
     }
 
@@ -465,6 +497,7 @@ class MpvController internal constructor(
         detach()
         val player = mpv ?: return
         mpv = null
+        runCatching { player.removeLogObserver(this) }
         runCatching { player.removeObserver(this) }
         runCatching { player.destroy() }
         releaseAudioFocus()
@@ -508,16 +541,24 @@ class MpvController internal constructor(
                 }
 
                 MPVLib.MpvEvent.MPV_EVENT_END_FILE -> if (surfaceAttached && !released) {
+                    isBuffering = false
                     if (isVod) {
                         if (status == MpvStatus.ENDED) return@runOnMain
                         val eof = runCatching { mpv?.getPropertyString("eof-reached") }.getOrNull() == "yes"
-                        val nearEnd = lastDurationMs > 0L && lastPositionMs >= (lastDurationMs - 5_000L)
-                        status = if (eof || nearEnd) MpvStatus.ENDED else MpvStatus.ERROR
+                        status = if (eof) MpvStatus.ENDED else MpvStatus.ERROR
                     } else {
                         status = MpvStatus.ERROR
                     }
                 }
             }
+        }
+    }
+
+    override fun logMessage(prefix: String, level: Int, text: String) {
+        if (released) return
+        val trimmed = text.trim()
+        if (trimmed.isNotEmpty()) {
+            AppLogger.e("libmpv/$prefix", trimmed)
         }
     }
 

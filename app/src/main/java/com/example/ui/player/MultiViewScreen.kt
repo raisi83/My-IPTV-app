@@ -158,16 +158,32 @@ fun MultiViewScreen(
         }
     }
 
+    val latestPaneCount by androidx.compose.runtime.rememberUpdatedState(paneCount)
+    val latestSlotChannels by androidx.compose.runtime.rememberUpdatedState(slotChannels)
+    val latestActiveAudioIndex by androidx.compose.runtime.rememberUpdatedState(activeAudioIndex)
+    val latestAllMuted by androidx.compose.runtime.rememberUpdatedState(allMuted)
+
     DisposableEffect(lifecycleOwner, controllers) {
+        var releasedOnStop = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> controllers.forEach { it.release() }
+                Lifecycle.Event.ON_STOP -> {
+                    releasedOnStop = true
+                    controllers.forEach { it.release() }
+                }
                 Lifecycle.Event.ON_START -> {
-                    for (i in 0 until paneCount) {
-                        val ch = slotChannels[i]
-                        if (ch != null) {
-                            controllers[i].setMuted(allMuted || i != activeAudioIndex)
-                            controllers[i].prepareAndPlay(ch)
+                    if (releasedOnStop) {
+                        releasedOnStop = false
+                        val count = latestPaneCount
+                        val channels = latestSlotChannels
+                        val audioIdx = latestActiveAudioIndex
+                        val muted = latestAllMuted
+                        for (i in 0 until count) {
+                            val ch = channels[i]
+                            if (ch != null) {
+                                controllers[i].setMuted(muted || i != audioIdx)
+                                controllers[i].prepareAndPlay(ch)
+                            }
                         }
                     }
                 }
