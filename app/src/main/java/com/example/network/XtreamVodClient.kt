@@ -459,13 +459,7 @@ class XtreamVodClient(
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val body = response.body ?: return null
-                if (body.contentLength() > MAX_VOD_API_BYTES) return null
-                val bytes = body.source().use { source ->
-                    source.request(MAX_VOD_API_BYTES + 1)
-                    if (source.buffer.size > MAX_VOD_API_BYTES) return null
-                    source.readByteArray()
-                }
-                bytes.toString(Charsets.UTF_8)
+                (HttpClientProvider.readBoundedUtf8(body, MAX_VOD_API_BYTES) as? HttpClientProvider.BoundedReadResult.Success)?.text
             }
         } catch (e: IOException) {
             AppLogger.w("XtreamVodClient", "VOD API request I/O error", e)

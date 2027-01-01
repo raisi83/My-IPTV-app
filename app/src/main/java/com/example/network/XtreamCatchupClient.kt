@@ -173,13 +173,7 @@ class XtreamCatchupClient(
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val body = response.body ?: return null
-                if (body.contentLength() > MAX_BYTES) return null
-                val bytes = body.source().use { source ->
-                    source.request(MAX_BYTES + 1)
-                    if (source.buffer.size > MAX_BYTES) return null
-                    source.readByteArray()
-                }
-                bytes.toString(Charsets.UTF_8)
+                (HttpClientProvider.readBoundedUtf8(body, MAX_BYTES) as? HttpClientProvider.BoundedReadResult.Success)?.text
             }
         } catch (e: IOException) {
             AppLogger.w("XtreamCatchupClient", "Catch-up API request I/O error", e)

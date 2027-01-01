@@ -325,6 +325,7 @@ class EpgRepository(
                             inputStream = boundedXml,
                             channels = channels,
                             nowMs = nowMs,
+                            maxTotalProgrammes = maxTotalProgrammes,
                             shouldContinue = { callerContext.isActive },
                         )
                     }

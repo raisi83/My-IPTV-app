@@ -70,6 +70,11 @@ class M3uListCache(
 
     fun clear() {
         file.delete()
+        runCatching {
+            dir.listFiles { entry ->
+                entry.isFile && entry.name.startsWith("playlist") && entry.name.endsWith(".tmp")
+            }?.forEach { it.delete() }
+        }
     }
 
     inner class Writer internal constructor(

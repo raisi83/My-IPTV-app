@@ -183,8 +183,24 @@ class EpgCacheStore(
                     }
                 }
             }
-            if (targetFile.exists()) targetFile.delete()
-            stagingFile.renameTo(targetFile)
+            if (stagingFile.renameTo(targetFile)) {
+                true
+            } else {
+                val backupFile = File(targetFile.parentFile, "${targetFile.name}.bak")
+                runCatching { if (backupFile.exists()) backupFile.delete() }
+                val hadTarget = targetFile.exists()
+                val backedUp = !hadTarget || targetFile.renameTo(backupFile)
+                if (backedUp && stagingFile.renameTo(targetFile)) {
+                    runCatching { if (backupFile.exists()) backupFile.delete() }
+                    true
+                } else {
+                    if (hadTarget && backupFile.exists() && !targetFile.exists()) {
+                        backupFile.renameTo(targetFile)
+                    }
+                    runCatching { stagingFile.delete() }
+                    false
+                }
+            }
         } catch (e: Exception) {
             AppLogger.w("EpgCacheStore", "Failed to write EPG cache", e)
             runCatching { stagingFile.delete() }

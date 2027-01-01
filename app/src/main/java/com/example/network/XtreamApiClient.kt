@@ -250,22 +250,12 @@ class XtreamApiClient(
                         PlaylistLoadResult.XtreamError(XtreamAuthErrorKind.SERVER_UNREACHABLE)
                     )
 
-                if (body.contentLength() > MAX_API_BYTES) {
-                    return ApiFetchResult.Failure(
+                when (val read = HttpClientProvider.readBoundedUtf8(body, MAX_API_BYTES)) {
+                    is HttpClientProvider.BoundedReadResult.Success -> ApiFetchResult.Success(read.text)
+                    HttpClientProvider.BoundedReadResult.TooLarge -> ApiFetchResult.Failure(
                         PlaylistLoadResult.NetworkError(kind = PlaylistNetworkErrorKind.FILE_TOO_LARGE)
                     )
                 }
-
-                val bytes = body.source().use { source ->
-                    source.request(MAX_API_BYTES + 1)
-                    if (source.buffer.size > MAX_API_BYTES) {
-                        return ApiFetchResult.Failure(
-                            PlaylistLoadResult.NetworkError(kind = PlaylistNetworkErrorKind.FILE_TOO_LARGE)
-                        )
-                    }
-                    source.readByteArray()
-                }
-                ApiFetchResult.Success(bytes.toString(Charsets.UTF_8))
             }
         } catch (e: UnknownHostException) {
             AppLogger.w("XtreamApiClient", "Xtream server host not found", e)

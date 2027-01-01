@@ -39,9 +39,11 @@ object XmltvParser {
         channels: List<Channel>,
         nowMs: Long = System.currentTimeMillis(),
         windowMs: Long = WINDOW_MS,
+        maxTotalProgrammes: Int = MAX_TOTAL_PROGRAMMES,
         shouldContinue: () -> Boolean = { true },
     ): ParseResult {
-        if (channels.isEmpty()) {
+        val effectiveMaxProgrammes = maxTotalProgrammes.coerceIn(0, MAX_TOTAL_PROGRAMMES)
+        if (channels.isEmpty() || effectiveMaxProgrammes == 0) {
             return ParseResult(emptyMap(), 0)
         }
 
@@ -100,7 +102,7 @@ object XmltvParser {
                             val inWindow = startMs != null && stopMs != null &&
                                 stopMs > startMs && stopMs > nowMs && startMs < windowEndMs
 
-                            if (inWindow && normalizedXmltvId.isNotEmpty() && totalKept < MAX_TOTAL_PROGRAMMES) {
+                            if (inWindow && normalizedXmltvId.isNotEmpty() && totalKept < effectiveMaxProgrammes) {
                                 val hasPotentialMatch =
                                     normalizedXmltvId in matcher.byTvgId ||
                                         normalizedXmltvId in xmltvIdToNameMatches ||
@@ -187,7 +189,7 @@ object XmltvParser {
                                     val tvgMatches = matcher.byTvgId[xmltvId]
                                     if (tvgMatches != null) {
                                         for (appChId in tvgMatches) {
-                                            if (totalKept >= MAX_TOTAL_PROGRAMMES) break
+                                            if (totalKept >= effectiveMaxProgrammes) break
                                             val list = matchedByTvgId.getOrPut(appChId) { ArrayList(16) }
                                             if (list.size < MAX_PROGRAMMES_PER_CHANNEL) {
                                                 list.add(prog)
@@ -200,7 +202,7 @@ object XmltvParser {
                                         val nameMatches = xmltvIdToNameMatches[xmltvId] ?: matcher.byName[xmltvId]
                                         if (nameMatches != null) {
                                             for (appChId in nameMatches) {
-                                                if (totalKept >= MAX_TOTAL_PROGRAMMES) break
+                                                if (totalKept >= effectiveMaxProgrammes) break
                                                 if (appChId in matchedByTvgId) continue
                                                 val list = matchedByName.getOrPut(appChId) { ArrayList(16) }
                                                 if (list.size < MAX_PROGRAMMES_PER_CHANNEL) {

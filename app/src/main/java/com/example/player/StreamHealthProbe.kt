@@ -51,7 +51,7 @@ class StreamHealthProbe(
             }
             val startMs = elapsedClockMs()
             try {
-                executeProbeRequest(trimmedUrl, useRange = true, sourceId = source.id, startMs = startMs, checkedAt = checkedAt)
+                executeProbeRequest(trimmedUrl, sourceId = source.id, startMs = startMs, checkedAt = checkedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnknownHostException) {
@@ -74,27 +74,33 @@ class StreamHealthProbe(
 
     private fun executeProbeRequest(
         url: String,
-        useRange: Boolean,
         sourceId: String,
         startMs: Long,
         checkedAt: Long,
     ): StreamSourceProbeResult {
-        val builder = Request.Builder()
-            .url(url)
-            .get()
-            .header("User-Agent", HttpClientProvider.USER_AGENT)
-            .header("Accept", "*/*")
-        if (useRange) {
-            builder.header("Range", "bytes=0-$MAX_PEEK_BYTES")
-        }
-        client.newCall(builder.build()).execute().use { response ->
-            val code = response.code
-            // Some IPTV servers reject Range headers on live streams with 416; retry once without Range.
-            if (useRange && code == 416) {
-                return executeProbeRequest(url, useRange = false, sourceId = sourceId, startMs = startMs, checkedAt = checkedAt)
+        var useRange = true
+        while (true) {
+            val builder = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", HttpClientProvider.USER_AGENT)
+                .header("Accept", "*/*")
+            if (useRange) {
+                builder.header("Range", "bytes=0-$MAX_PEEK_BYTES")
             }
-            val latencyMs = elapsed(startMs)
-            return classifyResponse(response, sourceId, code, latencyMs, checkedAt)
+            val retryWithoutRange = client.newCall(builder.build()).execute().use { response ->
+                val code = response.code
+                // Some IPTV servers reject Range headers on live streams with 416; close first, then retry once.
+                if (useRange && code == 416) {
+                    true
+                } else {
+                    val latencyMs = elapsed(startMs)
+                    return classifyResponse(response, sourceId, code, latencyMs, checkedAt)
+                }
+            }
+            if (retryWithoutRange) {
+                useRange = false
+            }
         }
     }
 
