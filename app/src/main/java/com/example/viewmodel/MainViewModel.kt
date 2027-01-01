@@ -17,11 +17,13 @@ import com.example.model.GroupSortMode
 import com.example.model.LoginSourceMode
 import com.example.model.MainUiState
 import com.example.model.MovePlacement
+import com.example.model.MoveTarget
 import com.example.model.PlaylistErrorKind
 import com.example.model.PlaylistLoadResult
 import com.example.model.PlaylistUiState
 import com.example.model.XtreamAuthErrorKind
 import com.example.model.XtreamCredentials
+import com.example.model.favoriteOrderIndex
 import com.example.model.matchesFavorite
 import com.example.model.withSelectedVariant
 import com.example.network.PlaylistRepository
@@ -86,6 +88,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val activeXtreamCredentials: StateFlow<XtreamCredentials?> = _activeXtreamCredentials.asStateFlow()
 
     private var loadJob: Job? = null
+    private var moveOriginalFavoriteUrls: List<String>? = null
+    private var moveOriginalFavoriteKeys: List<String>? = null
+    @Volatile
+    private var latestFavoriteOrderKeys: List<String> = emptyList()
 
     init {
         StartupTiming.markAppStartIfUnset()
@@ -131,31 +137,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val loadedChannels = _uiState
                 .map { (it.playlistState as? PlaylistUiState.Loaded)?.channels }
                 .distinctUntilChanged()
-            combine(preferences.favoriteStreamUrls, loadedChannels) { keys, channels ->
-                buildSet {
-                    if (keys.isEmpty()) return@buildSet
-                    channels.orEmpty().forEach { channel ->
-                        if (preferences.favoriteKey(channel.streamUrl) in keys) {
-                            add(channel.streamUrl)
-                        }
-                        channel.qualityVariants.forEach { variant ->
-                            if (preferences.favoriteKey(variant.channel.streamUrl) in keys) {
-                                add(variant.channel.streamUrl)
-                            }
-                        }
+            combine(preferences.favoriteOrderKeys, loadedChannels) { orderedKeys, channels ->
+                latestFavoriteOrderKeys = orderedKeys
+                if (orderedKeys.isEmpty() || channels.isNullOrEmpty()) return@combine emptyList<String>()
+                val urlsByHash = HashMap<String, MutableList<String>>(channels.size)
+                channels.forEach { channel ->
+                    urlsByHash.getOrPut(preferences.favoriteKey(channel.streamUrl)) { mutableListOf() }
+                        .add(channel.streamUrl)
+                    channel.qualityVariants.forEach { variant ->
+                        val vUrl = variant.channel.streamUrl
+                        urlsByHash.getOrPut(preferences.favoriteKey(vUrl)) { mutableListOf() }
+                            .add(vUrl)
                     }
                 }
-            }.flowOn(Dispatchers.Default).collect { favorites ->
+                val orderedUrls = LinkedHashSet<String>(orderedKeys.size)
+                orderedKeys.forEach { key ->
+                    urlsByHash[key]?.forEach { url -> orderedUrls.add(url) }
+                }
+                orderedUrls.toList()
+            }.flowOn(Dispatchers.Default).collect { orderedFavorites ->
                 _uiState.update { state ->
+                    val activeFavMove = (state.activeMoveTarget as? MoveTarget.ChannelMove)?.isFavorites == true
+                    if (activeFavMove) {
+                        return@update state
+                    }
+                    val favSet = orderedFavorites.toSet()
                     val loaded = state.playlistState as? PlaylistUiState.Loaded
-                    val hasAnyFavorite = loaded?.channels?.any { it.matchesFavorite(favorites) } == true
+                    val hasAnyFavorite = loaded?.channels?.any { it.matchesFavorite(favSet) } == true
                     val nextSelectedGroup = if (loaded != null && state.selectedGroup == FAVORITES_GROUP_KEY && !hasAnyFavorite) {
                         null
                     } else {
                         state.selectedGroup
                     }
                     state.copy(
-                        favoriteStreamUrls = favorites,
+                        favoriteStreamUrls = favSet,
+                        favoriteOrderedUrls = orderedFavorites,
                         selectedGroup = nextSelectedGroup,
                     )
                 }
@@ -676,9 +692,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             if (matchedUrls.isEmpty()) {
-                preferences.toggleFavorite(channel.streamUrl)
+                preferences.addFavoritesInOrder(listOf(channel.streamUrl))
             } else {
-                matchedUrls.forEach { preferences.toggleFavorite(it) }
+                preferences.removeFavorites(matchedUrls)
             }
         }
     }
@@ -689,12 +705,125 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissCategoryMenu() = layoutController.dismissCategoryMenu()
     fun openMoveToCategoryDialog(channel: Channel) = layoutController.openMoveToCategoryDialog(channel)
     fun dismissMoveToCategoryDialog() = layoutController.dismissMoveToCategoryDialog()
-    fun startMoveChannel(channel: Channel) = layoutController.startMoveChannel(channel)
-    fun startMoveCategory(groupTitle: String) = layoutController.startMoveCategory(groupTitle)
-    fun moveActiveItem(delta: Int) = layoutController.moveActiveItem(delta)
-    fun moveActiveItemToEdge(toTop: Boolean) = layoutController.moveActiveItemToEdge(toTop)
-    fun confirmMove() = layoutController.confirmMove()
-    fun cancelMove() = layoutController.cancelMove()
+    fun startMoveChannel(channel: Channel) {
+        clearFavoriteMoveSnapshot()
+        layoutController.startMoveChannel(channel)
+    }
+    fun startMoveFavoriteChannel(channel: Channel) {
+        val state = _uiState.value
+        moveOriginalFavoriteUrls = state.favoriteOrderedUrls
+        moveOriginalFavoriteKeys = latestFavoriteOrderKeys
+        _uiState.update {
+            it.copy(
+                channelMenuTarget = null,
+                categoryMenuTarget = null,
+                activeMoveTarget = MoveTarget.ChannelMove(
+                    channelId = channel.id,
+                    channelHash = preferences.favoriteKey(channel.streamUrl),
+                    groupTitle = FAVORITES_GROUP_KEY,
+                    isFavorites = true,
+                ),
+            )
+        }
+    }
+    fun startMoveCategory(groupTitle: String) {
+        clearFavoriteMoveSnapshot()
+        layoutController.startMoveCategory(groupTitle)
+    }
+    fun moveActiveItem(delta: Int) {
+        val target = _uiState.value.activeMoveTarget
+        if ((target as? MoveTarget.ChannelMove)?.isFavorites == true) {
+            moveActiveFavorite(target = target, delta = delta, toEdgeTop = null)
+        } else {
+            layoutController.moveActiveItem(delta)
+        }
+    }
+    fun moveActiveItemToEdge(toTop: Boolean) {
+        val target = _uiState.value.activeMoveTarget
+        if ((target as? MoveTarget.ChannelMove)?.isFavorites == true) {
+            moveActiveFavorite(target = target, delta = null, toEdgeTop = toTop)
+        } else {
+            layoutController.moveActiveItemToEdge(toTop)
+        }
+    }
+    fun confirmMove() {
+        val target = _uiState.value.activeMoveTarget
+        if ((target as? MoveTarget.ChannelMove)?.isFavorites == true) {
+            val orderedUrls = _uiState.value.favoriteOrderedUrls
+            val originalKeys = moveOriginalFavoriteKeys ?: latestFavoriteOrderKeys
+            clearFavoriteMoveSnapshot()
+            _uiState.update { it.copy(activeMoveTarget = null) }
+            val reorderedKeys = buildList {
+                val seen = LinkedHashSet<String>(maxOf(orderedUrls.size, originalKeys.size))
+                orderedUrls.forEach { seen.add(preferences.favoriteKey(it)) }
+                // Preserve any saved favorites that are not present in the currently loaded playlist
+                originalKeys.forEach { seen.add(it) }
+                addAll(seen)
+            }
+            latestFavoriteOrderKeys = reorderedKeys
+            viewModelScope.launch {
+                preferences.saveFavoriteOrder(reorderedKeys)
+            }
+        } else {
+            layoutController.confirmMove()
+        }
+    }
+    fun cancelMove() {
+        val target = _uiState.value.activeMoveTarget
+        if ((target as? MoveTarget.ChannelMove)?.isFavorites == true) {
+            val originalUrls = moveOriginalFavoriteUrls
+            val originalKeys = moveOriginalFavoriteKeys
+            clearFavoriteMoveSnapshot()
+            if (originalKeys != null) {
+                latestFavoriteOrderKeys = originalKeys
+            }
+            _uiState.update { state ->
+                if (originalUrls != null) {
+                    state.copy(
+                        activeMoveTarget = null,
+                        favoriteOrderedUrls = originalUrls,
+                        favoriteStreamUrls = originalUrls.toSet(),
+                    )
+                } else {
+                    state.copy(activeMoveTarget = null)
+                }
+            }
+        } else {
+            layoutController.cancelMove()
+        }
+    }
+
+    private fun clearFavoriteMoveSnapshot() {
+        moveOriginalFavoriteUrls = null
+        moveOriginalFavoriteKeys = null
+    }
+
+    private fun moveActiveFavorite(
+        target: MoveTarget.ChannelMove,
+        delta: Int?,
+        toEdgeTop: Boolean?,
+    ) {
+        _uiState.update { state ->
+            if (state.activeMoveTarget != target) return@update state
+            val loaded = state.playlistState as? PlaylistUiState.Loaded ?: return@update state
+            val currentFavs = orderedFavoriteChannels(
+                channels = loaded.channels,
+                favoriteStreamUrls = state.favoriteStreamUrls,
+                favoriteOrderedUrls = state.favoriteOrderedUrls,
+            )
+            val reordered = reorderFavoriteUrlsForMove(
+                favoriteChannels = currentFavs,
+                currentOrderedUrls = state.favoriteOrderedUrls,
+                channelId = target.channelId,
+                delta = delta,
+                toEdgeTop = toEdgeTop,
+            ) ?: return@update state
+            state.copy(
+                favoriteOrderedUrls = reordered,
+                favoriteStreamUrls = reordered.toSet(),
+            )
+        }
+    }
     fun hideChannel(channel: Channel) = layoutController.hideChannel(channel)
     fun unhideChannel(channelHash: String) = layoutController.unhideChannel(channelHash)
     fun hideCategory(groupTitle: String) = layoutController.hideCategory(groupTitle)
@@ -772,23 +901,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val currentFavs = _uiState.value.favoriteStreamUrls
             val allAlreadyFavorite = selectedChannels.all { it.matchesFavorite(currentFavs) }
             if (allAlreadyFavorite) {
-                selectedChannels.forEach { channel ->
-                    val matchedUrls = buildList {
+                val urlsToRemove = buildList {
+                    selectedChannels.forEach { channel ->
                         if (channel.streamUrl in currentFavs) add(channel.streamUrl)
                         channel.qualityVariants.forEach { variant ->
-                            if (variant.channel.streamUrl in currentFavs && variant.channel.streamUrl !in this) {
+                            if (variant.channel.streamUrl in currentFavs) {
                                 add(variant.channel.streamUrl)
                             }
                         }
                     }
-                    matchedUrls.forEach { preferences.toggleFavorite(it) }
                 }
+                preferences.removeFavorites(urlsToRemove)
             } else {
-                selectedChannels.forEach { channel ->
-                    if (!channel.matchesFavorite(currentFavs)) {
-                        preferences.toggleFavorite(channel.streamUrl)
-                    }
-                }
+                val urlsToAdd = selectedChannels
+                    .filterNot { it.matchesFavorite(currentFavs) }
+                    .map { it.streamUrl }
+                preferences.addFavoritesInOrder(urlsToAdd)
             }
         }
     }
@@ -859,6 +987,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value.selectedGroup,
             _uiState.value.searchQuery,
             _uiState.value.favoriteStreamUrls,
+            _uiState.value.favoriteOrderedUrls,
         ).ifEmpty { loaded.channels }
         if (list.isEmpty()) return
         val currentIndex = list.indexOfFirst { it.id == current.id }
@@ -880,6 +1009,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value.selectedGroup,
             _uiState.value.searchQuery,
             _uiState.value.favoriteStreamUrls,
+            _uiState.value.favoriteOrderedUrls,
         ).ifEmpty { loaded.channels }
         if (list.isEmpty()) return
         val currentIndex = list.indexOfFirst { it.id == current.id }
@@ -894,23 +1024,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        /**
+         * Returns only favorited channels ordered by [favoriteOrderedUrls] (selection / manual order).
+         * Does NOT mutate or affect the order of regular categories or channels.
+         */
+        fun orderedFavoriteChannels(
+            channels: List<Channel>,
+            favoriteStreamUrls: Set<String>,
+            favoriteOrderedUrls: List<String> = emptyList(),
+        ): List<Channel> {
+            val matching = channels.filter { it.matchesFavorite(favoriteStreamUrls) }
+            if (favoriteOrderedUrls.isEmpty() || matching.size < 2) return matching
+            return matching.withIndex()
+                .sortedWith(
+                    compareBy<IndexedValue<Channel>>(
+                        { it.value.favoriteOrderIndex(favoriteOrderedUrls) },
+                        { it.index },
+                    )
+                )
+                .map { it.value }
+        }
+
+        /**
+         * Moves a single favorited channel within [favoriteChannels] and returns the updated
+         * ordered URL list (preserving any favorited URLs not currently in [favoriteChannels]).
+         */
+        fun reorderFavoriteUrlsForMove(
+            favoriteChannels: List<Channel>,
+            currentOrderedUrls: List<String>,
+            channelId: String,
+            delta: Int?,
+            toEdgeTop: Boolean?,
+        ): List<String>? {
+            val currentIdx = favoriteChannels.indexOfFirst { it.id == channelId }
+            if (currentIdx == -1 || favoriteChannels.size < 2) return null
+            val targetIdx = if (toEdgeTop != null) {
+                if (toEdgeTop) 0 else favoriteChannels.lastIndex
+            } else {
+                (currentIdx + (delta ?: 0)).coerceIn(0, favoriteChannels.lastIndex)
+            }
+            if (targetIdx == currentIdx) return null
+            val reorderedChannels = favoriteChannels.toMutableList().apply {
+                val moved = removeAt(currentIdx)
+                add(targetIdx, moved)
+            }
+            val currentSet = currentOrderedUrls.toHashSet()
+            val result = LinkedHashSet<String>(currentOrderedUrls.size)
+            for (ch in reorderedChannels) {
+                val matched = buildList {
+                    if (ch.streamUrl in currentSet) add(ch.streamUrl)
+                    ch.qualityVariants.forEach { variant ->
+                        val url = variant.channel.streamUrl
+                        if (url in currentSet) add(url)
+                    }
+                }.sortedBy { currentOrderedUrls.indexOf(it).let { idx -> if (idx >= 0) idx else Int.MAX_VALUE } }
+                result.addAll(matched)
+            }
+            // Keep any URLs not matched by the currently visible channels in their relative order
+            for (url in currentOrderedUrls) {
+                result.add(url)
+            }
+            return result.toList()
+        }
+
         fun filteredChannels(
             channels: List<Channel>,
             selectedGroup: String?,
             searchQuery: String,
             favoriteStreamUrls: Set<String> = emptySet(),
+            favoriteOrderedUrls: List<String> = emptyList(),
         ): List<Channel> {
             val query = searchQuery.trim()
+            fun matchesQuery(channel: Channel): Boolean = query.isEmpty() ||
+                channel.name.contains(query, ignoreCase = true) ||
+                channel.groupTitle.contains(query, ignoreCase = true)
+
+            if (selectedGroup == FAVORITES_GROUP_KEY) {
+                return orderedFavoriteChannels(
+                    channels = channels,
+                    favoriteStreamUrls = favoriteStreamUrls,
+                    favoriteOrderedUrls = favoriteOrderedUrls,
+                ).filter(::matchesQuery)
+            }
+
             return channels.filter { channel ->
-                val matchesGroup = when (selectedGroup) {
-                    null -> true
-                    FAVORITES_GROUP_KEY -> channel.matchesFavorite(favoriteStreamUrls)
-                    else -> channel.groupTitle == selectedGroup
-                }
-                val matchesQuery = query.isEmpty() ||
-                    channel.name.contains(query, ignoreCase = true) ||
-                    channel.groupTitle.contains(query, ignoreCase = true)
-                matchesGroup && matchesQuery
+                val matchesGroup = selectedGroup == null || channel.groupTitle == selectedGroup
+                matchesGroup && matchesQuery(channel)
             }
         }
     }

@@ -100,6 +100,7 @@ internal fun TvLoadedChannelsView(
     selectedGroup: String?,
     searchQuery: String,
     favoriteStreamUrls: Set<String>,
+    favoriteOrderedUrls: List<String> = emptyList(),
     epgByChannelId: Map<String, List<EpgProgramme>>,
     nowEpochMs: Long,
     lastFocusedChannelId: String?,
@@ -179,8 +180,14 @@ internal fun TvLoadedChannelsView(
     val favoriteCount = remember(loaded.channels, favoriteStreamUrls) {
         loaded.channels.count { it.matchesFavorite(favoriteStreamUrls) }
     }
-    val visibleChannels = remember(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls) {
-        MainViewModel.filteredChannels(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls)
+    val visibleChannels = remember(loaded.channels, selectedGroup, searchQuery, favoriteStreamUrls, favoriteOrderedUrls) {
+        MainViewModel.filteredChannels(
+            channels = loaded.channels,
+            selectedGroup = selectedGroup,
+            searchQuery = searchQuery,
+            favoriteStreamUrls = favoriteStreamUrls,
+            favoriteOrderedUrls = favoriteOrderedUrls,
+        )
     }
 
     val channelListState = rememberLazyListState()
@@ -758,8 +765,11 @@ internal fun TvLoadedChannelsView(
                                     key = { index, ch -> visibleChannelKeys.getOrNull(index) ?: "${ch.id}__$index" },
                                 ) { index, channel ->
                                     val isTarget = channel.id == lastFocusedChannelId
-                                    val isMovingChannel = (activeMoveTarget as? MoveTarget.ChannelMove)?.channelId == channel.id
                                     val fromFavorites = selectedGroup == FAVORITES_GROUP_KEY
+                                    val moveTarget = activeMoveTarget as? MoveTarget.ChannelMove
+                                    val isMovingChannel = moveTarget != null &&
+                                        moveTarget.channelId == channel.id &&
+                                        moveTarget.isFavorites == fromFavorites
                                     val requester = when {
                                         isMovingChannel -> moveChannelRequester
                                         isTarget -> targetChannelRequester

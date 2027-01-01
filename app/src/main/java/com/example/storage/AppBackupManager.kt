@@ -132,9 +132,14 @@ class AppBackupManager internal constructor(
 
             if (BackupSection.FAVORITES_AND_LAYOUTS in selectedSections) {
                 val favLayouts = storage.readFavoritesAndLayouts()
-                val sanitizedFavs = favLayouts.favoriteKeys.filter { it.startsWith(FAV_HASH_PREFIX) }
+                val orderedSource = favLayouts.favoriteOrderKeys.ifEmpty { favLayouts.favoriteKeys.toList() }
+                val sanitizedFavs = PlaylistPreferences.reconcileFavoriteOrder(
+                    orderedRaw = orderedSource,
+                    legacySet = favLayouts.favoriteKeys.ifEmpty { orderedSource.toSet() },
+                )
                 val json = JSONObject().apply {
                     put("favoriteKeys", JSONArray(sanitizedFavs))
+                    put("favoriteOrderKeys", JSONArray(sanitizedFavs))
                     put("channelMergeMode", favLayouts.channelMergeMode.storageValue)
                     put("layouts", JSONObject(favLayouts.layoutsByPlaylistKey))
                 }
@@ -607,10 +612,19 @@ class AppBackupManager internal constructor(
                 if (key.startsWith(FAV_HASH_PREFIX)) add(key)
             }
         }
+        val orderArr = json.optJSONArray("favoriteOrderKeys") ?: favArr
+        val rawOrder = buildList {
+            for (i in 0 until orderArr.length()) {
+                val key = orderArr.optString(i)
+                if (key.startsWith(FAV_HASH_PREFIX)) add(key)
+            }
+        }
+        val orderedKeys = PlaylistPreferences.reconcileFavoriteOrder(rawOrder, favKeys)
         return BackupFavoritesAndLayoutsData(
             favoriteKeys = favKeys,
             channelMergeMode = ChannelMergeMode.fromStorage(json.optString("channelMergeMode", null)),
             layoutsByPlaylistKey = json.optJSONObject("layouts").toValidatedSha256Map(),
+            favoriteOrderKeys = orderedKeys,
         )
     }
 

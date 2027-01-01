@@ -377,6 +377,7 @@ sealed interface MoveTarget {
         val channelId: String,
         val channelHash: String,
         val groupTitle: String,
+        val isFavorites: Boolean = false,
     ) : MoveTarget
 
     data class CategoryMove(

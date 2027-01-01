@@ -31,6 +31,24 @@ fun Channel.matchesFavorite(favoriteUrls: Set<String>): Boolean =
     streamUrl in favoriteUrls || qualityVariants.any { it.channel.streamUrl in favoriteUrls }
 
 /**
+ * Returns the earliest position of this channel (or any merged quality variant) in
+ * [orderedFavoriteUrls], or [Int.MAX_VALUE] when not present.
+ */
+fun Channel.favoriteOrderIndex(orderedFavoriteUrls: List<String>): Int {
+    if (orderedFavoriteUrls.isEmpty()) return Int.MAX_VALUE
+    var best = orderedFavoriteUrls.indexOf(streamUrl).let { if (it >= 0) it else Int.MAX_VALUE }
+    if (best == 0 || qualityVariants.isEmpty()) return best
+    for (variant in qualityVariants) {
+        val idx = orderedFavoriteUrls.indexOf(variant.channel.streamUrl)
+        if (idx in 0 until best) {
+            best = idx
+            if (best == 0) break
+        }
+    }
+    return best
+}
+
+/**
  * Returns the active quality label matching this channel's current [streamUrl], if merged.
  */
 fun Channel.activeQualityLabel(): String? =

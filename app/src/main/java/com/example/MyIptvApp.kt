@@ -648,6 +648,7 @@ fun MyIptvApp(
             onDismissMoveToCategoryDialog = viewModel::dismissMoveToCategoryDialog,
             onMoveChannelToCategory = viewModel::moveChannelToCategory,
             onStartMoveChannel = viewModel::startMoveChannel,
+            onStartMoveFavoriteChannel = viewModel::startMoveFavoriteChannel,
             onStartMoveCategory = viewModel::startMoveCategory,
             onMoveActiveItem = viewModel::moveActiveItem,
             onMoveActiveItemToEdge = viewModel::moveActiveItemToEdge,

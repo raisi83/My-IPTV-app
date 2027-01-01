@@ -99,6 +99,7 @@ fun PlaylistScreen(
     onDismissMoveToCategoryDialog: () -> Unit,
     onMoveChannelToCategory: (Channel, String, MovePlacement) -> Unit,
     onStartMoveChannel: (Channel) -> Unit,
+    onStartMoveFavoriteChannel: (Channel) -> Unit = onStartMoveChannel,
     onStartMoveCategory: (String) -> Unit,
     onMoveActiveItem: (Int) -> Unit,
     onMoveActiveItemToEdge: (Boolean) -> Unit = {},
@@ -321,14 +322,20 @@ fun PlaylistScreen(
                 ChannelActionsDialog(
                     channel = channel,
                     isFavorite = isFav,
-                    allowMove = !channelMenuFromFavorites,
+                    allowMove = true,
                     canMoveToCategory = true,
                     categoryRenames = state.categoryRenames,
                     onToggleFavorite = {
                         onDismissChannelMenu()
                         handleToggleFavorite(channel)
                     },
-                    onMove = { onStartMoveChannel(channel) },
+                    onMove = {
+                        if (channelMenuFromFavorites) {
+                            onStartMoveFavoriteChannel(channel)
+                        } else {
+                            onStartMoveChannel(channel)
+                        }
+                    },
                     onRename = { onOpenRenameChannelDialog(channel) },
                     onHide = {
                         onHideChannel(channel)
@@ -631,6 +638,7 @@ fun PlaylistScreen(
                             selectedGroup = state.selectedGroup,
                             searchQuery = state.searchQuery,
                             favoriteStreamUrls = state.favoriteStreamUrls,
+                            favoriteOrderedUrls = state.favoriteOrderedUrls,
                             epgByChannelId = epgState.epgByChannelId,
                             nowEpochMs = nowEpochMs,
                             lastFocusedChannelId = state.lastFocusedChannelId,
@@ -728,6 +736,7 @@ fun PlaylistScreen(
                                     searchQuery = state.searchQuery,
                                     collapsedGroups = state.collapsedGroups,
                                     favoriteStreamUrls = state.favoriteStreamUrls,
+                                    favoriteOrderedUrls = state.favoriteOrderedUrls,
                                     epgByChannelId = epgState.epgByChannelId,
                                     nowEpochMs = nowEpochMs,
                                     lastFocusedChannelId = state.lastFocusedChannelId,

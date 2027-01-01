@@ -63,6 +63,7 @@ import com.example.model.PlaylistUiState
 import com.example.model.matchesFavorite
 import com.example.ui.tv.TvSettingsOverlay
 import com.example.ui.vod.HomeSectionBar
+import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -73,6 +74,7 @@ internal fun PhoneLoadedChannelsView(
     searchQuery: String,
     collapsedGroups: Set<String>,
     favoriteStreamUrls: Set<String>,
+    favoriteOrderedUrls: List<String> = emptyList(),
     epgByChannelId: Map<String, List<EpgProgramme>>,
     nowEpochMs: Long,
     lastFocusedChannelId: String?,
@@ -154,8 +156,12 @@ internal fun PhoneLoadedChannelsView(
     BackHandler(enabled = activeMoveTarget == null && (selectedItemCount > 0 || isManagementMode)) {
         if (isManagementMode) onExitManagementMode() else onClearSelection()
     }
-    val favoriteChannels = remember(loaded.channels, favoriteStreamUrls) {
-        loaded.channels.filter { it.matchesFavorite(favoriteStreamUrls) }
+    val favoriteChannels = remember(loaded.channels, favoriteStreamUrls, favoriteOrderedUrls) {
+        MainViewModel.orderedFavoriteChannels(
+            channels = loaded.channels,
+            favoriteStreamUrls = favoriteStreamUrls,
+            favoriteOrderedUrls = favoriteOrderedUrls,
+        )
     }
     val visibleGroups = remember(loaded.groups, favoriteChannels, selectedGroup, searchQuery) {
         val query = searchQuery.trim()
@@ -498,8 +504,10 @@ internal fun PhoneLoadedChannelsView(
                         ) { _, channel ->
                             val isTarget = channel.id == lastFocusedChannelId
                             val attachFocusRequester = isTarget && group.title == firstMatchingGroupTitle
-                            val isMovingChannel = !isFavGroup &&
-                                (activeMoveTarget as? MoveTarget.ChannelMove)?.channelId == channel.id
+                            val moveTarget = activeMoveTarget as? MoveTarget.ChannelMove
+                            val isMovingChannel = moveTarget != null &&
+                                moveTarget.channelId == channel.id &&
+                                moveTarget.isFavorites == isFavGroup
                             val toggleMode = !isFavGroup &&
                                 (showCheckboxes || hasSelectedChannelsInCurrentGroup || selectedChannelPriorities.isNotEmpty())
                             ChannelRowCard(

@@ -31,6 +31,7 @@ internal data class BackupFavoritesAndLayoutsData(
     val favoriteKeys: Set<String>,
     val channelMergeMode: ChannelMergeMode,
     val layoutsByPlaylistKey: Map<String, String>,
+    val favoriteOrderKeys: List<String> = emptyList(),
 )
 
 internal data class BackupEpgData(
@@ -141,15 +142,25 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
     }
 
     override suspend fun readFavoritesAndLayouts(): BackupFavoritesAndLayoutsData {
+        val orderedKeys = playlistPrefs.favoriteOrderKeys.first()
         return BackupFavoritesAndLayoutsData(
-            favoriteKeys = playlistPrefs.favoriteStreamUrls.first(),
+            favoriteKeys = orderedKeys.toSet(),
             channelMergeMode = playlistPrefs.channelMergeMode.first(),
             layoutsByPlaylistKey = layoutStore.listAllRaw(),
+            favoriteOrderKeys = orderedKeys,
         )
     }
 
     override suspend fun writeFavoritesAndLayouts(data: BackupFavoritesAndLayoutsData) {
-        playlistPrefs.saveFavoriteKeys(data.favoriteKeys)
+        if (data.favoriteOrderKeys.isNotEmpty()) {
+            val reconciled = PlaylistPreferences.reconcileFavoriteOrder(
+                orderedRaw = data.favoriteOrderKeys,
+                legacySet = data.favoriteKeys.ifEmpty { data.favoriteOrderKeys.toSet() },
+            )
+            playlistPrefs.saveFavoriteOrder(reconciled)
+        } else {
+            playlistPrefs.saveFavoriteKeys(data.favoriteKeys)
+        }
         playlistPrefs.saveChannelMergeMode(data.channelMergeMode)
         layoutStore.clearAll()
         for ((playlistKey, jsonText) in data.layoutsByPlaylistKey) {
@@ -298,6 +309,7 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
                         putOpt("lastPlaylistUrl", snapshot.rawPlaylistPrefs.encryptedLastPlaylistUrl)
                         putOpt("lastSourceMode", snapshot.rawPlaylistPrefs.lastSourceMode)
                         put("favoriteKeys", JSONArray(snapshot.rawPlaylistPrefs.favoriteKeys.toList()))
+                        put("favoriteOrderKeys", JSONArray(snapshot.rawPlaylistPrefs.favoriteOrderKeys))
                         putOpt("manualEpgUrl", snapshot.rawPlaylistPrefs.encryptedManualEpgUrl)
                         putOpt("manualEpgUrls", snapshot.rawPlaylistPrefs.encryptedManualEpgUrls)
                         putOpt("playlistEpgUrl", snapshot.rawPlaylistPrefs.encryptedPlaylistEpgUrl)
@@ -333,6 +345,13 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
                     if (v.isNotEmpty()) add(v)
                 }
             }
+            val favOrderArray = rawPrefsObj.optJSONArray("favoriteOrderKeys") ?: favArray
+            val favOrderKeys = buildList {
+                for (i in 0 until favOrderArray.length()) {
+                    val v = favOrderArray.optString(i)
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
             val rawPrefs = PlaylistPreferences.RawPlaylistPrefsSnapshot(
                 encryptedLastPlaylistUrl = rawPrefsObj.optNullableString("lastPlaylistUrl"),
                 lastSourceMode = rawPrefsObj.optNullableString("lastSourceMode"),
@@ -341,6 +360,7 @@ internal class AndroidBackupStorageAdapter(private val context: Context) : Backu
                 encryptedPlaylistEpgUrl = rawPrefsObj.optNullableString("playlistEpgUrl"),
                 channelMergeMode = rawPrefsObj.optNullableString("channelMergeMode"),
                 encryptedManualEpgUrls = rawPrefsObj.optNullableString("manualEpgUrls"),
+                favoriteOrderKeys = favOrderKeys,
             )
             LocalSafetySnapshot(
                 createdAtMs = json.optLong("createdAtMs", 0L),

@@ -23,6 +23,7 @@ internal suspend fun ChannelLayoutController.executeMoveImpl(
 
         when (target) {
             is MoveTarget.ChannelMove -> {
+                if (target.isFavorites) return@withLock
                 val (generation, cache, sessionHashes, layoutBefore) = synchronized(stateLock) {
                     ChannelLayoutController.MoveChannelSnapshot(
                         generation = playlistGeneration,

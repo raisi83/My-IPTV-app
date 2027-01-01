@@ -47,6 +47,7 @@ data class MainUiState(
     val searchQuery: String = "",
     val collapsedGroups: Set<String> = emptySet(),
     val favoriteStreamUrls: Set<String> = emptySet(),
+    val favoriteOrderedUrls: List<String> = emptyList(),
     val activeChannel: Channel? = null,
     val lastFocusedChannelId: String? = null,
     val restoreChannelFocus: Boolean = false,

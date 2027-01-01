@@ -454,7 +454,9 @@ internal fun MoveModeBanner(
             displayGroupTitle(target.groupTitle),
         )
 
-        is MoveTarget.ChannelMove -> stringResource(R.string.move_mode_channel_title)
+        is MoveTarget.ChannelMove -> stringResource(
+            if (target.isFavorites) R.string.move_mode_favorite_title else R.string.move_mode_channel_title
+        )
     }
     val hint = stringResource(
         if (isTvDevice) R.string.move_mode_tv_hint else R.string.move_mode_phone_hint

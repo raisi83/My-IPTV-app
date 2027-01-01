@@ -170,6 +170,7 @@
     <string name="move_to_category_title">Move to category</string>
     <string name="move_to_category_empty">No other categories available.</string>
     <string name="move_mode_channel_title">Moving channel</string>
+    <string name="move_mode_favorite_title">Reordering favorites</string>
     <string name="move_mode_category_title">Moving %1$s</string>
     <string name="move_mode_tv_hint">Up/Down move • Left bottom • Right top • OK save • Back cancel</string>
     <string name="move_mode_phone_hint">Drag handle or use arrows, then tap check to save</string>

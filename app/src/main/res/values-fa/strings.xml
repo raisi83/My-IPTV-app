@@ -170,6 +170,7 @@
     <string name="move_to_category_title">انتقال به دسته</string>
     <string name="move_to_category_empty">دسته دیگری موجود نیست.</string>
     <string name="move_mode_channel_title">در حال جابه‌جایی شبکه</string>
+    <string name="move_mode_favorite_title">در حال مرتب‌سازی علاقه‌مندی‌ها</string>
     <string name="move_mode_category_title">در حال جابه‌جایی %1$s</string>
     <string name="move_mode_tv_hint">بالا/پایین جابه‌جایی • چپ آخرین پایین • راست بالاترین • OK ذخیره • بازگشت انصراف</string>
     <string name="move_mode_phone_hint">بکشید یا از دکمه‌های بالا/پایین استفاده کنید و سپس تأیید را بزنید</string>

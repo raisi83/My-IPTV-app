@@ -91,6 +91,7 @@ class BackupRestoreTest {
                 encryptedManualEpgUrl = "enc:${epg.manualEpgUrl}",
                 encryptedPlaylistEpgUrl = "enc:${epg.playlistEpgUrl}",
                 channelMergeMode = favoritesAndLayouts.channelMergeMode.storageValue,
+                favoriteOrderKeys = favoritesAndLayouts.favoriteOrderKeys,
             )
             return LocalSafetySnapshot(
                 createdAtMs = createdAtMs,
@@ -128,6 +129,7 @@ class BackupRestoreTest {
                     favoriteKeys = snapshot.rawPlaylistPrefs.favoriteKeys,
                     channelMergeMode = ChannelMergeMode.fromStorage(snapshot.rawPlaylistPrefs.channelMergeMode),
                     layoutsByPlaylistKey = snapshot.layoutsByPlaylistKey,
+                    favoriteOrderKeys = snapshot.rawPlaylistPrefs.favoriteOrderKeys,
                 )
             }
             if (restoreEpg) {
@@ -163,6 +165,7 @@ class BackupRestoreTest {
             favoriteKeys = setOf("sha256:$sampleHashA"),
             channelMergeMode = ChannelMergeMode.AUTO_HIGHEST,
             layoutsByPlaylistKey = mapOf(sampleHashA to """{"custom_categories":["MySports"]}"""),
+            favoriteOrderKeys = listOf("sha256:$sampleHashA"),
         )
         epg = BackupEpgData(
             manualEpgUrl = "https://epg.invalid/private.xml.gz",
