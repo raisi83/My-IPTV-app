@@ -140,7 +140,7 @@ object StreamSourceDefaults {
         return try {
             val uri = URI(trimmed)
             val scheme = uri.scheme?.takeIf { it.isNotBlank() } ?: "http"
-            val host = uri.host?.takeIf { it.isNotBlank() } ?: return trimmed.take(48)
+            val host = uri.host?.takeIf { it.isNotBlank() } ?: return sanitizeFallbackUrl(trimmed).take(48)
             val portPart = if (uri.port > 0) ":${uri.port}" else ""
             val path = uri.rawPath.orEmpty()
             val shortPath = when {
@@ -151,8 +151,20 @@ object StreamSourceDefaults {
             val querySuffix = if (!uri.rawQuery.isNullOrBlank()) "?…" else ""
             "$scheme://$host$portPart$shortPath$querySuffix"
         } catch (_: Exception) {
-            trimmed.substringBefore('?').take(48)
+            sanitizeFallbackUrl(trimmed).take(48)
         }
+    }
+
+    private fun sanitizeFallbackUrl(raw: String): String {
+        val hasScheme = "://" in raw
+        val scheme = if (hasScheme) raw.substringBefore("://").lowercase() else ""
+        val withoutScheme = if (hasScheme) raw.substringAfter("://") else raw
+        val beforeQuery = withoutScheme.substringBefore('?').substringBefore('#')
+        val authority = beforeQuery.substringBefore('/').substringAfterLast('@')
+        val path = if ('/' in beforeQuery) "/${beforeQuery.substringAfter('/')}" else ""
+        val querySuffix = if ('?' in withoutScheme) "?…" else ""
+        val prefix = if (scheme == "http" || scheme == "https") "$scheme://" else ""
+        return "$prefix$authority$path$querySuffix"
     }
 
     /** Returns only host/port for safe diagnostic logging without leaking paths or secrets. */

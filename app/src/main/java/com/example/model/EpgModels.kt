@@ -105,7 +105,12 @@ data class EpgSourceStatus(
 object EpgUrlList {
     const val MAX_MANUAL_URLS = 8
     private val SPLIT_REGEX = Regex("[\\r\\n,;\\s]+")
-    private val SENSITIVE_QUERY_KEYS = setOf("password", "pass", "pwd", "token", "key", "auth", "secret", "sig", "user", "username")
+    private val SENSITIVE_QUERY_KEYS = setOf(
+        "password", "pass", "pwd", "p",
+        "user", "username", "u",
+        "token", "access_token", "api_key", "apikey", "key",
+        "auth", "secret", "sig", "mac", "sid", "session",
+    )
 
     /** Splits pasted or typed input containing one or more URLs separated by newlines, commas, semicolons, or whitespace. */
     fun splitCandidates(raw: String): List<String> = raw
@@ -145,7 +150,7 @@ object EpgUrlList {
         if (trimmed.isEmpty()) return ""
         return try {
             val uri = java.net.URI(trimmed)
-            val host = uri.host?.takeIf { it.isNotBlank() } ?: return trimmed.take(48)
+            val host = uri.host?.takeIf { it.isNotBlank() } ?: return sanitizeFallbackUrl(trimmed).take(48)
             val path = uri.rawPath.orEmpty()
             val query = uri.rawQuery
             val suffix = if (query.isNullOrBlank()) {
@@ -160,7 +165,15 @@ object EpgUrlList {
             val label = "$host$path$suffix"
             if (label.length > 56) label.take(55) + "…" else label
         } catch (_: Exception) {
-            trimmed.substringAfter("://").substringBefore('?').take(48)
+            sanitizeFallbackUrl(trimmed).take(48)
         }
+    }
+
+    private fun sanitizeFallbackUrl(raw: String): String {
+        val withoutScheme = raw.substringAfter("://")
+        val beforeQuery = withoutScheme.substringBefore('?').substringBefore('#')
+        val authority = beforeQuery.substringBefore('/').substringAfterLast('@')
+        val path = if ('/' in beforeQuery) "/${beforeQuery.substringAfter('/')}" else ""
+        return "$authority$path"
     }
 }

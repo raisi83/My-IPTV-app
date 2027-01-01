@@ -120,6 +120,7 @@ class XtreamCredentialsStore(private val context: Context) {
         return keyStore.getKey(KEY_ALIAS, null) as? SecretKey
     }
 
+    @Synchronized
     private fun getOrCreateKey(): SecretKey {
         getExistingKey()?.let { return it }
         val keyGenerator = KeyGenerator.getInstance(

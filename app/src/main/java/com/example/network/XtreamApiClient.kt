@@ -140,18 +140,12 @@ class XtreamApiClient(
         data class Failure(val error: PlaylistLoadResult) : LiveFetch
     }
 
-    /** Sends the three requests at once instead of one after another. */
+    /** Authenticates first so invalid accounts fail fast without sending extra requests or waiting on timeouts. */
     private suspend fun fetchLiveData(baseUrl: HttpUrl, credentials: XtreamCredentials): LiveFetch =
         coroutineScope {
-            val auth = async(Dispatchers.IO) { fetchJson(buildApiUrl(baseUrl, credentials, action = null)) }
-            val categories = async(Dispatchers.IO) {
-                fetchJson(buildApiUrl(baseUrl, credentials, ACTION_GET_LIVE_CATEGORIES))
-            }
-            val streams = async(Dispatchers.IO) {
-                fetchJson(buildApiUrl(baseUrl, credentials, ACTION_GET_LIVE_STREAMS))
-            }
-
-            val authBody = when (val result = auth.await()) {
+            val authBody = when (val result = withContext(Dispatchers.IO) {
+                fetchJson(buildApiUrl(baseUrl, credentials, action = null))
+            }) {
                 is ApiFetchResult.Success -> result.body
                 is ApiFetchResult.Failure -> return@coroutineScope LiveFetch.Failure(result.error)
             }
@@ -160,11 +154,23 @@ class XtreamApiClient(
                 is AuthParseResult.Error ->
                     return@coroutineScope LiveFetch.Failure(PlaylistLoadResult.XtreamError(info.kind))
             }
-            val categoriesBody = (categories.await() as? ApiFetchResult.Success)?.body.orEmpty()
+
+            val categories = async(Dispatchers.IO) {
+                fetchJson(buildApiUrl(baseUrl, credentials, ACTION_GET_LIVE_CATEGORIES))
+            }
+            val streams = async(Dispatchers.IO) {
+                fetchJson(buildApiUrl(baseUrl, credentials, ACTION_GET_LIVE_STREAMS))
+            }
+
             when (val result = streams.await()) {
-                is ApiFetchResult.Success ->
+                is ApiFetchResult.Success -> {
+                    val categoriesBody = (categories.await() as? ApiFetchResult.Success)?.body.orEmpty()
                     LiveFetch.Success(XtreamListCache.Entry(extension, categoriesBody, result.body))
-                is ApiFetchResult.Failure -> LiveFetch.Failure(result.error)
+                }
+                is ApiFetchResult.Failure -> {
+                    categories.cancel()
+                    LiveFetch.Failure(result.error)
+                }
             }
         }
 

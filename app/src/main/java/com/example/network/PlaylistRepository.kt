@@ -160,7 +160,6 @@ class PlaylistRepository(
             DownloadResult.Failure(
                 PlaylistLoadResult.NetworkError(
                     kind = PlaylistNetworkErrorKind.IO_ERROR,
-                    detail = e.localizedMessage?.takeIf { it.isNotBlank() },
                 )
             )
         } catch (e: IllegalArgumentException) {
