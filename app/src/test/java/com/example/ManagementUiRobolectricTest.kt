@@ -79,7 +79,7 @@ class ManagementUiRobolectricTest {
         composeTestRule.onNodeWithTag("selection_move_to_category").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("selection_change_engine").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("selection_delete_permanent").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("selection_exit_management").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("selection_exit_management").performClick()
         composeTestRule.waitForIdle()
 
         assertTrue(moveToCategoryClicked)

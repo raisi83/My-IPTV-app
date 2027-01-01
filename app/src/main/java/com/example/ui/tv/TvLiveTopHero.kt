@@ -43,8 +43,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -52,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -92,6 +100,10 @@ fun TvLiveTopHero(
     onOpenEpgGrid: () -> Unit,
     nowEpochMs: Long = 0L,
     categoryRenames: Map<String, String> = emptyMap(),
+    previewFocusRequester: FocusRequester? = null,
+    guideFocusRequester: FocusRequester? = null,
+    onNavigateDownStart: (() -> Unit)? = null,
+    onNavigateDownEnd: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val appearance = LocalAppearanceSettings.current
@@ -171,12 +183,28 @@ fun TvLiveTopHero(
     ) {
         // Live Video Preview (rounded 16:9 matching the photo)
         if (livePreviewEnabled) {
+            var previewFocused by remember { mutableStateOf(false) }
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .aspectRatio(16f / 9f)
+                    .then(if (previewFocusRequester != null) Modifier.focusRequester(previewFocusRequester) else Modifier)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && onNavigateDownStart != null) {
+                            onNavigateDownStart()
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color.Black)
+                    .border(
+                        width = if (previewFocused) 2.5.dp else 0.dp,
+                        color = if (previewFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .onFocusChanged { previewFocused = it.isFocused }
                     .clickable(enabled = channel != null) { channel?.let(onWatchFullscreen) }
                     .testTag("live_preview_pane"),
                 contentAlignment = Alignment.Center,
@@ -449,6 +477,8 @@ fun TvLiveTopHero(
                         TvHeroGuideButton(
                             label = stringResource(R.string.tv_epg_grid_title),
                             iconSize = appearance.scaledIconDp(17).dp,
+                            focusRequester = guideFocusRequester,
+                            onNavigateDown = onNavigateDownEnd,
                             onClick = onOpenEpgGrid,
                         )
                     }
@@ -462,6 +492,8 @@ fun TvLiveTopHero(
 private fun TvHeroGuideButton(
     label: String,
     iconSize: androidx.compose.ui.unit.Dp,
+    focusRequester: FocusRequester? = null,
+    onNavigateDown: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -469,6 +501,15 @@ private fun TvHeroGuideButton(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .height(38.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && onNavigateDown != null) {
+                    onNavigateDown()
+                    true
+                } else {
+                    false
+                }
+            }
             .clip(RoundedCornerShape(6.dp))
             .background(
                 if (isFocused) MaterialTheme.colorScheme.primary

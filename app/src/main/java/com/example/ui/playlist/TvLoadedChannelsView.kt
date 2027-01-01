@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -191,6 +192,11 @@ internal fun TvLoadedChannelsView(
     val firstChannelRequester = remember { FocusRequester() }
     val moveChannelRequester = remember { FocusRequester() }
     val moveCategoryRequester = remember { FocusRequester() }
+    val selectionBarStartFocus = remember { FocusRequester() }
+    val selectionBarExitFocus = remember { FocusRequester() }
+    val heroPreviewFocus = remember { FocusRequester() }
+    val heroGuideFocus = remember { FocusRequester() }
+    val managementButtonFocus = remember { FocusRequester() }
 
     var showSearchOverlay by remember { mutableStateOf(false) }
     var showSettingsOverlay by remember { mutableStateOf(false) }
@@ -439,6 +445,14 @@ internal fun TvLoadedChannelsView(
                     onOpenEpgGrid = onOpenEpgGrid,
                     nowEpochMs = nowEpochMs,
                     categoryRenames = categoryRenames,
+                    previewFocusRequester = heroPreviewFocus,
+                    guideFocusRequester = heroGuideFocus,
+                    onNavigateDownStart = if (showCheckboxes && activeMoveTarget == null) {
+                        { runCatching { selectionBarStartFocus.requestFocus() } }
+                    } else null,
+                    onNavigateDownEnd = if (showCheckboxes && activeMoveTarget == null) {
+                        { runCatching { selectionBarExitFocus.requestFocus() } }
+                    } else null,
                     modifier = Modifier.weight(if (livePreviewEnabled) 0.36f else 0.24f),
                 )
 
@@ -476,6 +490,17 @@ internal fun TvLoadedChannelsView(
                         onOpenSort = onOpenBatchSortDialog,
                         onClearSelection = onClearSelection,
                         onExitManagement = onExitManagementMode,
+                        firstFocusRequester = selectionBarStartFocus,
+                        exitFocusRequester = selectionBarExitFocus,
+                        onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
+                        onNavigateDown = focusSelectedGroup,
+                        onNavigateDownFromExit = { runCatching { managementButtonFocus.requestFocus() } },
+                        onNavigateUp = if (livePreviewEnabled) {
+                            { runCatching { heroPreviewFocus.requestFocus() } }
+                        } else {
+                            { runCatching { heroGuideFocus.requestFocus() } }
+                        },
+                        onNavigateUpFromExit = { runCatching { heroGuideFocus.requestFocus() } },
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
@@ -515,6 +540,9 @@ internal fun TvLoadedChannelsView(
                                         onClick = { onGroupSelected(FAVORITES_GROUP_KEY) },
                                         onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
                                         onNavigateToChannels = focusChannels,
+                                        onNavigateUp = if (showCheckboxes && activeMoveTarget == null) {
+                                            { runCatching { selectionBarStartFocus.requestFocus() } }
+                                        } else null,
                                     )
                                 }
                             }
@@ -527,6 +555,9 @@ internal fun TvLoadedChannelsView(
                                     onClick = { onGroupSelected(null) },
                                     onNavigateToSideMenu = { runCatching { sideMenuFocus.requestFocus() } },
                                     onNavigateToChannels = focusChannels,
+                                    onNavigateUp = if (favoriteCount == 0 && showCheckboxes && activeMoveTarget == null) {
+                                        { runCatching { selectionBarStartFocus.requestFocus() } }
+                                    } else null,
                                 )
                             }
                             items(loaded.groups, key = { it.title }) { group ->
@@ -661,6 +692,19 @@ internal fun TvLoadedChannelsView(
                             IconButton(
                                 onClick = onToggleManagementMode,
                                 modifier = Modifier
+                                    .focusRequester(managementButtonFocus)
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown &&
+                                            event.key == Key.DirectionUp &&
+                                            showCheckboxes &&
+                                            activeMoveTarget == null
+                                        ) {
+                                            runCatching { selectionBarExitFocus.requestFocus() }
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
                                     .dpadIconFocusRing()
                                     .testTag("tv_management_mode_button"),
                             ) {

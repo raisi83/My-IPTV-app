@@ -90,6 +90,7 @@ fun TvLiveGroupRow(
     onCancelMove: (() -> Unit)? = null,
     onNavigateToSideMenu: (() -> Unit)? = null,
     onNavigateToChannels: (() -> Unit)? = null,
+    onNavigateUp: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -107,6 +108,7 @@ fun TvLiveGroupRow(
     val currentCancel by rememberUpdatedState(onCancelMove)
     val currentToMenu by rememberUpdatedState(onNavigateToSideMenu)
     val currentToChannels by rememberUpdatedState(onNavigateToChannels)
+    val currentNavigateUp by rememberUpdatedState(onNavigateUp)
 
     var longPressJob by remember { mutableStateOf<Job?>(null) }
     var longPressFired by remember { mutableStateOf(false) }
@@ -198,6 +200,11 @@ fun TvLiveGroupRow(
                 }
 
                 when (keyEvent.key) {
+                    Key.DirectionUp -> {
+                        val upAction = currentNavigateUp ?: return@onPreviewKeyEvent false
+                        if (keyEvent.type == KeyEventType.KeyDown) upAction()
+                        return@onPreviewKeyEvent true
+                    }
                     Key.DirectionLeft -> {
                         if (keyEvent.type == KeyEventType.KeyDown) {
                             if (isRtl) currentToChannels?.invoke() else currentToMenu?.invoke()
