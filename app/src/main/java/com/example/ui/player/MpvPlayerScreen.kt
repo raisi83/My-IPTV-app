@@ -699,6 +699,10 @@ fun MpvPlayerScreen(
                     isFocusable = false
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) {
+                            val frame = holder.surfaceFrame
+                            if (frame != null && frame.width() > 0 && frame.height() > 0) {
+                                controller.resize(frame.width(), frame.height())
+                            }
                             controller.attach(holder.surface)
                         }
 

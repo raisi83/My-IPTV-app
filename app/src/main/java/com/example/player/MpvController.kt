@@ -100,6 +100,8 @@ class MpvController internal constructor(
     private var currentResizeMode: VideoResizeMode = VideoResizeMode.FIT
     private var currentDeinterlace: Boolean = false
     private var currentHwDecode: Boolean = true
+    private var lastSurfaceWidth: Int = 0
+    private var lastSurfaceHeight: Int = 0
     private var preferredAudioLang: String? = null
     private var preferredSubtitleLang: String? = null
 
@@ -146,11 +148,12 @@ class MpvController internal constructor(
                 setOptionString("vo", "gpu")
                 setOptionString("gpu-context", "android")
                 setOptionString("opengl-es", "yes")
-                val hwdecMode = when {
-                    !hwDecodeEnabled -> "no"
-                    deinterlaceEnabled -> "mediacodec-copy"
-                    else -> "mediacodec,mediacodec-copy"
-                }
+                // Prevent green checkerboard/stride corruption common on Android TV Mali/MediaTek/Amlogic drivers
+                setOptionString("opengl-pbo", "no")
+                setOptionString("vd-lavc-dr", "no")
+                setOptionString("hwdec-codecs", "h264,hevc,vp9,av1,mpeg2video")
+                setOptionString("hwdec-software-fallback", "yes")
+                val hwdecMode = resolveHwdecMode(hwDecodeEnabled)
                 setOptionString("hwdec", hwdecMode)
                 setOptionString("deinterlace", if (deinterlaceEnabled) "yes" else "no")
                 setOptionString("ao", "audiotrack,opensles")
@@ -281,11 +284,7 @@ class MpvController internal constructor(
     }
 
     private fun applyVideoDecodeOptions(player: MpvEngine) {
-        val hwdecMode = when {
-            !currentHwDecode -> "no"
-            currentDeinterlace -> "mediacodec-copy"
-            else -> "mediacodec,mediacodec-copy"
-        }
+        val hwdecMode = resolveHwdecMode(currentHwDecode)
         runCatching {
             player.setPropertyString("hwdec", hwdecMode)
             player.setPropertyString("deinterlace", if (currentDeinterlace) "yes" else "no")
@@ -476,6 +475,9 @@ class MpvController internal constructor(
         player.attachSurface(surface)
         player.setPropertyString("force-window", "yes")
         player.setPropertyString("vo", "gpu")
+        if (lastSurfaceWidth > 0 && lastSurfaceHeight > 0) {
+            player.setPropertyString("android-surface-size", "${lastSurfaceWidth}x$lastSurfaceHeight")
+        }
         surfaceAttached = true
         if (isVod && status == MpvStatus.ENDED) {
             return
@@ -488,7 +490,11 @@ class MpvController internal constructor(
     }
 
     fun resize(width: Int, height: Int) {
-        mpv?.setPropertyString("android-surface-size", "${width}x$height")
+        if (width > 0 && height > 0) {
+            lastSurfaceWidth = width
+            lastSurfaceHeight = height
+            mpv?.setPropertyString("android-surface-size", "${width}x$height")
+        }
     }
 
     fun detach() {
@@ -583,6 +589,13 @@ class MpvController internal constructor(
 
     companion object {
         private const val RESUME_SETTLE_TOLERANCE_MS = 3_000L
+
+        /**
+         * Uses mediacodec-copy instead of zero-copy mediacodec by default to avoid
+         * green checkerboard/stride corruption on Android TV OpenGL ES drivers.
+         */
+        internal fun resolveHwdecMode(hwDecodeEnabled: Boolean): String =
+            if (hwDecodeEnabled) "mediacodec-copy" else "no"
 
         private fun mainThreadDispatcher(): (Runnable) -> Unit {
             val handler = Handler(Looper.getMainLooper())

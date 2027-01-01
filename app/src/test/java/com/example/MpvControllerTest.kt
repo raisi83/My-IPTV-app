@@ -288,7 +288,7 @@ class MpvControllerTest {
 
         controller.setDeinterlace(false)
         assertEquals("no", fakeEngine.stringProps["deinterlace"])
-        assertEquals("mediacodec,mediacodec-copy", fakeEngine.stringProps["hwdec"])
+        assertEquals("mediacodec-copy", fakeEngine.stringProps["hwdec"])
 
         controller.setHwDecode(false)
         assertEquals("no", fakeEngine.stringProps["hwdec"])
@@ -297,6 +297,13 @@ class MpvControllerTest {
         assertEquals("yes", fakeEngine.stringProps["deinterlace"])
         controller.setHwDecode(true)
         assertEquals("mediacodec-copy", fakeEngine.stringProps["hwdec"])
+
+        controller.detach()
+        fakeEngine.stringProps.remove("android-surface-size")
+        controller.resize(1920, 1080)
+        fakeEngine.stringProps.remove("android-surface-size")
+        controller.attach(surface)
+        assertEquals("1920x1080", fakeEngine.stringProps["android-surface-size"])
     }
 
     private class FakeMpvEngine : MpvEngine {
