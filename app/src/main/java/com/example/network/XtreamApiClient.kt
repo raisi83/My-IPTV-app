@@ -294,11 +294,14 @@ class XtreamApiClient(
             ?: return AuthParseResult.Error(XtreamAuthErrorKind.WRONG_CREDENTIALS)
 
         val authValue = userInfo.opt("auth")
-        val isAuthenticated = when (authValue) {
-            is Number -> authValue.toInt() == 1
-            is String -> authValue.trim() == "1"
-            is Boolean -> authValue
-            else -> false
+        val isAuthenticated = if (authValue is Number) {
+            authValue.toInt() == 1
+        } else if (authValue is String) {
+            authValue.trim() == "1"
+        } else if (authValue is Boolean) {
+            authValue
+        } else {
+            false
         }
         if (!isAuthenticated) {
             return AuthParseResult.Error(XtreamAuthErrorKind.WRONG_CREDENTIALS)
