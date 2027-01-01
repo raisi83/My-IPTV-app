@@ -30,7 +30,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
@@ -261,22 +260,7 @@ fun PlaylistScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (useTvLayout) {
-                            Modifier.background(MaterialTheme.colorScheme.background)
-                        } else {
-                            Modifier.background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f),
-                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.16f),
-                                        MaterialTheme.colorScheme.background,
-                                        MaterialTheme.colorScheme.surfaceContainerLowest,
-                                    ),
-                                )
-                            )
-                        }
-                    ),
+                    .background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.TopCenter,
             ) {
 

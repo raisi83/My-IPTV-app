@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -205,7 +206,7 @@ private fun StatusCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(8.dp),
         color = containerColor,
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
     ) {
@@ -272,7 +273,8 @@ private fun StatusCard(
                                         Modifier
                                     }
                                 )
-                                .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                                .heightIn(min = 48.dp)
+                                .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp),
                         ) {
                             Text(
                                 text = stringResource(R.string.dismiss),
@@ -284,12 +286,13 @@ private fun StatusCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
                             onClick = onRetry,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = accentColor,
                                 contentColor = MaterialTheme.colorScheme.background,
                             ),
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .then(
                                     if (retryFocusRequester != null) {
                                         Modifier.focusRequester(retryFocusRequester)
@@ -297,7 +300,7 @@ private fun StatusCard(
                                         Modifier
                                     }
                                 )
-                                .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
+                                .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
                                 .testTag("retry_playlist_button"),
                         ) {
                             Icon(

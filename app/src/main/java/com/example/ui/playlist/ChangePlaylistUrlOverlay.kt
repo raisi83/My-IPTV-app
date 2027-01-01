@@ -165,9 +165,9 @@ fun ChangePlaylistUrlOverlay(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
+                        .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp, scaleOnFocus = 1.02f)
                         .testTag("sheet_cancel_button"),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(8.dp),
                 ) {
                     Text(text = stringResource(R.string.cancel))
                 }
@@ -183,9 +183,9 @@ fun ChangePlaylistUrlOverlay(
                     modifier = Modifier
                         .weight(1.3f)
                         .height(48.dp)
-                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.03f)
+                        .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp, scaleOnFocus = 1.02f)
                         .testTag("sheet_load_button"),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -210,9 +210,9 @@ fun ChangePlaylistUrlOverlay(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth(0.75f)
-                    .widthIn(max = 640.dp),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    .widthIn(max = 600.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 content()
@@ -226,7 +226,7 @@ fun ChangePlaylistUrlOverlay(
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             content()

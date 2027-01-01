@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -80,15 +81,15 @@ internal fun SourceModeToggle(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SourceModeTab(
                 label = stringResource(R.string.source_mode_m3u),
@@ -128,25 +129,20 @@ private fun SourceModeTab(
         modifier = modifier
             .height(48.dp)
             .dpadFocusRing(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(6.dp),
                 borderWidth = 2.dp,
-                scaleOnFocus = 1.02f,
+                scaleOnFocus = 1.0f,
                 onFocusChange = { isFocused = it },
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(6.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .semantics { selected = isSelected }
             .testTag(testTag),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(6.dp),
         color = when {
-            isSelected -> MaterialTheme.colorScheme.primaryContainer
+            isSelected -> MaterialTheme.colorScheme.primary
             isFocused -> MaterialTheme.colorScheme.surfaceContainerHigh
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        border = if (isSelected) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-        } else {
-            null
+            else -> Color.Transparent
         },
     ) {
         Row(
@@ -159,7 +155,7 @@ private fun SourceModeTab(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -169,7 +165,7 @@ private fun SourceModeTab(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 ),
                 color = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                    MaterialTheme.colorScheme.onPrimary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
@@ -198,39 +194,46 @@ internal fun XtreamLoginCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 22.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(R.string.xtream_login_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (hasSavedCredentials) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.xtream_saved_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.xtream_login_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (hasSavedCredentials) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.xtream_saved_badge),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
                     }
                 }
+                Text(
+                    text = stringResource(R.string.xtream_encrypted_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             XtreamLoginFormFields(
@@ -252,10 +255,10 @@ internal fun XtreamLoginCard(
                 enabled = !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.5.dp, scaleOnFocus = 1.02f)
+                    .height(50.dp)
+                    .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp, scaleOnFocus = 1.015f)
                     .testTag("xtream_login_button"),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -265,25 +268,25 @@ internal fun XtreamLoginCard(
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.5.dp,
-                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.xtream_loading_title),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Login,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.xtream_sign_in),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     )
                 }
             }
@@ -296,25 +299,19 @@ internal fun XtreamLoginCard(
                     TextButton(
                         onClick = onClearSavedCredentials,
                         modifier = Modifier
-                            .dpadFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
+                            .heightIn(min = 48.dp)
+                            .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
                             .testTag("xtream_clear_saved_button"),
                     ) {
                         Text(
                             text = stringResource(R.string.xtream_clear_saved),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
             }
-
-            Text(
-                text = stringResource(R.string.xtream_encrypted_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }
@@ -339,9 +336,9 @@ internal fun XtreamLoginFormFields(
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         focusedBorderColor = MaterialTheme.colorScheme.primary,
-        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
         errorBorderColor = MaterialTheme.colorScheme.error,
     )
 
@@ -357,7 +354,7 @@ internal fun XtreamLoginFormFields(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (serverFocusRequester != null) Modifier.focusRequester(serverFocusRequester) else Modifier)
-                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                        .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
                         .then(okToTypeModifier)
                         .testTag("xtream_server_url_input"),
                     label = { Text(text = stringResource(R.string.xtream_server_url_label)) },
@@ -365,7 +362,7 @@ internal fun XtreamLoginFormFields(
                         Text(
                             text = stringResource(R.string.xtream_server_url_placeholder),
                             style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -422,7 +419,7 @@ internal fun XtreamLoginFormFields(
                         imeAction = ImeAction.Next,
                         autoCorrectEnabled = false,
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = fieldColors,
                 )
             }
@@ -469,7 +466,7 @@ internal fun XtreamLoginFormFields(
                     interactionSource = interactionSource,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                        .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
                         .then(okToTypeModifier)
                         .testTag("xtream_username_input"),
                     label = { Text(text = stringResource(R.string.xtream_username_label)) },
@@ -499,7 +496,7 @@ internal fun XtreamLoginFormFields(
                         imeAction = ImeAction.Next,
                         autoCorrectEnabled = false,
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = fieldColors,
                 )
             }
@@ -513,7 +510,7 @@ internal fun XtreamLoginFormFields(
                     interactionSource = interactionSource,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .dpadFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
+                        .dpadFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp, scaleOnFocus = 1.0f)
                         .then(okToTypeModifier)
                         .testTag("xtream_password_input"),
                     label = { Text(text = stringResource(R.string.xtream_password_label)) },
@@ -555,7 +552,7 @@ internal fun XtreamLoginFormFields(
                         autoCorrectEnabled = false,
                     ),
                     keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = fieldColors,
                 )
             }
@@ -576,23 +573,23 @@ private fun XtreamHelperChip(
             .minimumInteractiveComponentSize()
             .heightIn(min = 48.dp)
             .dpadFocusRing(
-                shape = RoundedCornerShape(10.dp),
-                borderWidth = 2.dp,
-                scaleOnFocus = 1.05f,
+                shape = RoundedCornerShape(8.dp),
+                borderWidth = 0.dp,
+                scaleOnFocus = 1.03f,
                 onFocusChange = { isFocused = it },
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         color = if (isFocused) {
-            MaterialTheme.colorScheme.primaryContainer
+            MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+            MaterialTheme.colorScheme.surfaceContainerLow
         },
         border = BorderStroke(
             width = 1.dp,
             color = if (isFocused) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.outlineVariant
             },
@@ -600,13 +597,16 @@ private fun XtreamHelperChip(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Content),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                textDirection = TextDirection.Content,
+            ),
             color = if (isFocused) {
-                MaterialTheme.colorScheme.onPrimaryContainer
+                MaterialTheme.colorScheme.onPrimary
             } else {
                 MaterialTheme.colorScheme.onSurface
             },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
 }
